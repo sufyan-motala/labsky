@@ -1,0 +1,11 @@
+{
+  "name": "@labsky/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@labsky/model": "*",
+    "hono": "^5.0.2"
+  }
+}

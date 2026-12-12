@@ -1,0 +1,66 @@
+import type { Adapter } from './adapters/types.ts';
+import type { Store } from './store.ts';
+
+const TIMEOUT_CAP_MS = 15000;
+
+/**
+ * Runs every adapter on its own timer. A failing adapter only marks its source as down; its last good entities stay.
+ * While no browser is connected, polls slow down by `idleFactor` so the lab is not woken for nobody.
+ */
+export class Poller {
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private running = new Set<string>();
+  private stopped = false;
+  private adapters: Adapter[];
+  private store: Store;
+  private idleFactor: number;
+
+  constructor(adapters: Adapter[], store: Store, idleFactor: number) {
+    this.adapters = adapters;
+    this.store = store;
+    this.idleFactor = Math.max(1, idleFactor);
+  }
+
+  start(): void {
+    for (const a of this.adapters) {
+      this.store.setSource({ id: a.id, label: a.label, ok: false, error: 'starting' });
+      a.start?.((e) => this.store.addEvent({ ...e, source: e.source || a.id }));
+      void this.run(a);
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    for (const t of this.timers.values()) clearTimeout(t);
+    for (const a of this.adapters) a.stop?.();
+  }
+
+  /** Poll everything now (a browser connected after an idle stretch). */
+  wake(): void {
+    for (const a of this.adapters) {
+      if (this.running.has(a.id)) continue;
+      clearTimeout(this.timers.get(a.id));
+      void this.run(a);
+    }
+  }
+
+  private async run(a: Adapter): Promise<void> {
+    if (this.stopped) return;
+    this.running.add(a.id);
+    try {
+      const res = await a.poll(AbortSignal.timeout(Math.min(a.intervalMs, TIMEOUT_CAP_MS)));
+      this.store.applyResult(a.id, res.entities, res.edges);
+      this.store.setSource({ id: a.id, label: a.label, ok: true, lastOk: Date.now() });
+    } catch (err) {
+      const prev = this.store.getSource(a.id);
+      const msg = err instanceof Error ? err.message : String(err);
+      this.store.setSource({ id: a.id, label: a.label, ok: false, error: msg.slice(0, 160), lastOk: prev?.lastOk });
+      if (prev?.ok) console.warn(`[${a.id}] poll failed: ${msg}`);
+    } finally {
+      this.running.delete(a.id);
+    }
+    if (this.stopped) return;
+    const delay = a.intervalMs * (this.store.watchers === 0 ? this.idleFactor : 1);
+    this.timers.set(a.id, setTimeout(() => void this.run(a), delay));
+  }
+}

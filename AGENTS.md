@@ -1,0 +1,67 @@
+# labsky: notes for agents and contributors
+
+labsky is a self-hosted, read-only "living galaxy" dashboard for any homelab. Data sources (adapters) report entities;
+the browser draws them as a 3D universe with a scrolling activity terminal. It is built for a wall/kiosk screen
+that people walk past, and must also look good on a desktop browser.
+
+## Non-negotiables
+- **General-purpose.** Nothing specific to one person's lab in code or defaults (no IPs, hostnames, service lists).
+  A lab with one Docker host and five containers must still look rich; `DEMO=1` must look great with zero config.
+- **Read-only.** No control actions, ever.
+- **Fast to load and cheap to run.** The reference kiosk is a Pentium N3700 / Intel HD 405 (WebGL2 via ANGLE).
+  Measured: three.js additive points + instanced planets + half-res UnrealBloom = 60 fps at 22k points, 959x1080.
+  Budget: initial JS < 250 KB gzip total, the first (shell) chunk < 30 KB gzip. No runtime CDN, no web fonts.
+- **Any aspect ratio.** Portrait 960x1080 (kiosk half-screen) and landscape 1920x1080 / 4K must both work; resizes live.
+- **Few dependencies.** Runtime deps: `hono`, `@hono/node-server` (server), `three` (web). Ask before adding any.
+- Last-good data survives adapter failures; one dead source dims one layer, never crashes the page.
+
+## Tooling conventions
+- Node >= 24 runs the server's TypeScript directly (type stripping). So server code must be **erasable syntax only**:
+  no `enum`, no `namespace`, no constructor parameter properties; `import type` for types; relative imports end in `.ts`.
+- TypeScript 7 (`tsc`) is for type-checking only (`npm run typecheck`). No build step for the server.
+- Web: Vite 8, vanilla TypeScript + three.js (no React: the HUD is plain DOM, the scene is imperative).
+- Tests: `node:test` + `node:assert/strict`, files `apps/*/test/**/*.test.ts`, run with `npm test`.
+- Style: small modules, comments explain *why*. No speculative abstractions.
+
+## Layout
+```
+packages/model/src/index.ts   types only: Entity, Edge, LabEvent, SourceStatus, Snapshot, Delta (the contract)
+apps/server/src/
+  config.ts                   env -> config (only place that reads process.env)
+  store.ts                    in-memory universe; applyResult/addEvent/flush -> Delta to subscribers
+  poller.ts                   per-adapter timers, timeouts, idle slow-down, last-good on failure
+  adapters/types.ts           Adapter interface
+  adapters/*.ts               one file per source (demo, docker, ...); adapters/index.ts builds the enabled list
+  http.ts                     Hono app (API, SSE, static)
+  main.ts                     wires it together
+apps/web/                     Vite app (index.html, src/)
+```
+
+## HTTP contract (server <-> web)
+- `GET /healthz` -> `ok`.
+- `GET /api/snapshot` -> `Snapshot` JSON.
+- `GET /api/stream` -> SSE. First message `event: snapshot` (data = Snapshot JSON), then `event: delta` (data = Delta JSON)
+  at most once per `LABSKY_FLUSH_MS` (default 1000), plus `event: ping` every 25 s. Client applies deltas in order;
+  on reconnect it gets a fresh snapshot.
+- `POST /api/events` (only when `LABSKY_EVENT_TOKEN` is set; `Authorization: Bearer <token>`): body is one object or an
+  array (max 50) of `{ text, source?, level?, actor?, target? }`. Lets any script, agent or automation put a line in the
+  terminal and, with `target`, fire a beam at an entity.
+- `GET /` (and any non-API, non-asset path): `apps/web/dist/index.html` with the placeholder comment
+  `<!--labsky:snapshot-->` replaced by `<script>window.__LABSKY__=<Snapshot JSON, "<" escaped as \u003c></script>`,
+  so first paint already has data. `Cache-Control: no-cache`.
+- `GET /assets/*`: hashed Vite output, `Cache-Control: public, max-age=31536000, immutable`, precompressed `.br`/`.gz`
+  siblings served when the client accepts them.
+
+## Cosmic mapping (renderer)
+| kind | body |
+|---|---|
+| core | sun at the centre; WAN rx/tx drive a particle stream |
+| host | spiral galaxy (dust points) placed around the core; cpu -> core brightness/pulse |
+| stack | planet orbiting its host; size from memBytes; orbit speed from activity |
+| service | moon orbiting its stack (or its host if no stack) |
+| device | satellite of the core; clients are a swarm around it |
+| disk | asteroid belt of its host, coloured by status |
+| agent | bright body with a ring; events with `actor` = agent fire a beam to `target` |
+| probe | small beacon near its parent or the core |
+Status: ok = category colour, warn = amber flare, crit = red flare + camera override, down = dim grey, unknown = faint.
+Positions are deterministic (seeded by entity id) so the universe looks the same after a reload.

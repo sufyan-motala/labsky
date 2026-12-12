@@ -1,0 +1,27 @@
+{
+  "name": "labsky",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:server": "node --watch apps/server/src/main.ts",
+    "build": "npm run build -w @labsky/web",
+    "start": "node apps/server/src/main.ts",
+    "demo": "DEMO=1 node apps/server/src/main.ts",
+    "test": "node --test \"apps/*/test/**/*.test.ts\"",
+    "typecheck": "tsc -p apps/server && tsc -p apps/web",
+    "size": "node scripts/size.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
