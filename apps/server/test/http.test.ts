@@ -52,7 +52,8 @@ test('GET /healthz', async () => {
   assert.equal(await res.text(), 'ok');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
-  assert.match(res.headers.get('content-security-policy')!, /frame-ancestors \*/);
+  // file:// kiosk pages must be able to frame it, and `frame-ancestors *` would block them
+  assert.doesNotMatch(res.headers.get('content-security-policy')!, /frame-ancestors/);
 });
 
 test('GET /api/snapshot', async () => {

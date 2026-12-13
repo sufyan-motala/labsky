@@ -53,7 +53,8 @@ export function csp(nonce?: string): string {
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
-    'frame-ancestors *', // it lives in kiosk iframes
+    // No frame-ancestors: labsky is read-only and lives in kiosk iframes, often inside a file:// page, which
+    // `frame-ancestors *` does not match (Chromium then shows a blank sad-page frame).
   ].join('; ');
 }
 
