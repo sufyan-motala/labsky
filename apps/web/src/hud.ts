@@ -6,15 +6,9 @@ import type { Store } from './state.ts';
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const MAX_LINES = 40;
 
-export function fmtBits(bytesPerSec: number): string {
-  let v = bytesPerSec * 8;
-  const u = ['b', 'Kb', 'Mb', 'Gb', 'Tb'];
-  let i = 0;
-  while (v >= 1000 && i < u.length - 1) {
-    v /= 1000;
-    i++;
-  }
-  return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+/** Rates are bytes per second everywhere (WAN, links, downloads), always with an explicit "/s". */
+export function fmtRate(bytesPerSec: number): string {
+  return fmtBytes(bytesPerSec) + '/s';
 }
 
 export function fmtBytes(b: number): string {
@@ -42,10 +36,6 @@ function line(l: Element, x1: number, y1: number, x2: number, y2: number): void 
 
 function setText(el: HTMLElement, s: string): void {
   if (el.textContent !== s) el.textContent = s;
-}
-
-export function fmtRate(bytesPerSec: number): string {
-  return fmtBytes(bytesPerSec) + '/s';
 }
 
 export function fmtWatts(w: number): string {
@@ -105,19 +95,37 @@ export class Hud {
   layout(): Layout {
     const top = $('top').getBoundingClientRect();
     const t = $('term').getBoundingClientRect();
-    this.term = { l: t.left, t: t.top, r: t.right, b: t.bottom };
+    // Portrait: the terminal's top padding is a transparent fade; the scene may use it down to the heading.
+    const portrait = innerHeight >= innerWidth;
+    const h2 = portrait ? (($('term').firstElementChild as HTMLElement | null)?.getBoundingClientRect().top ?? t.top) - 8 : t.top;
+    this.term = { l: t.left, t: Math.max(t.top, h2), r: t.right, b: t.bottom };
     return {
       top: top.bottom - 6,
       term: this.term,
-      portrait: innerHeight >= innerWidth,
+      portrait,
     };
   }
 
   /** Screen anchor for the internet gateway label (or hidden). */
   private tags = new Map<string, { x: number; y: number; on: boolean }>();
-  /** A small floating label pinned to a scene point (the internet gateway, the agent). Writes only on change. */
-  tag(id: 'gw' | 'ag', x: number, y: number, on: boolean, text?: string): void {
-    const el = $(id);
+  private tagEls = new Map<string, HTMLElement>();
+  /**
+   * A small floating label pinned to a scene point (the internet gateway, the agent, host galaxies).
+   * Unknown ids get an element created on first use. Writes only on change.
+   */
+  tag(id: string, x: number, y: number, on: boolean, text?: string): void {
+    let el = this.tagEls.get(id);
+    if (!el) {
+      el = document.getElementById(id) || undefined;
+      if (!el) {
+        if (!on) return;
+        el = document.createElement('div');
+        el.id = id;
+        el.className = 'tag host';
+        $('stage').append(el);
+      }
+      this.tagEls.set(id, el);
+    }
     let st = this.tags.get(id);
     if (!st) this.tags.set(id, (st = { x: -1, y: -1, on: false }));
     if (text !== undefined) setText(el, text);
@@ -164,7 +172,7 @@ export class Hud {
     const wan = $('st-wan');
     if (m && (m.rx != null || m.tx != null)) {
       wan.classList.remove('hide');
-      setText($('n-wan'), '↓' + fmtBits(m.rx || 0) + ' ↑' + fmtBits(m.tx || 0));
+      setText($('n-wan'), '↓' + fmtRate(m.rx || 0) + ' ↑' + fmtRate(m.tx || 0));
     } else wan.classList.add('hide');
     // Optional stats: shown only when some source reports them.
     const streams = sumMetric(s.entities.values(), 'streams', WORK);
@@ -404,7 +412,7 @@ function metricRows(e: Entity): string {
     h += bar('used', m.used > 1 ? m.used / m.size : m.used, fmtBytes(m.used > 1 ? m.used : m.used * m.size) + ' / ' + fmtBytes(m.size));
   else if (m.size != null) h += `<i>size</i><s></s><b>${fmtBytes(m.size)}</b>`;
   if (m.rx != null || m.tx != null)
-    h += `<i>net</i><s></s><b>↓${fmtBits(m.rx || 0)} ↑${fmtBits(m.tx || 0)}</b>`;
+    h += `<i>net</i><s></s><b>↓${fmtRate(m.rx || 0)} ↑${fmtRate(m.tx || 0)}</b>`;
   if (m.dl != null) h += `<i>down</i><s></s><b>${fmtRate(m.dl)}</b>`;
   if (m.streams != null) h += `<i>streams</i><s></s><b>${Math.round(m.streams)}</b>`;
   if (m.clients != null) h += `<i>clients</i><s></s><b>${Math.round(m.clients)}</b>`;

@@ -34,6 +34,7 @@ const CRIT_SPOT_S = 12;
 const CARD_DELAY_S = 2.4;
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
 const TAN = Math.tan((FOV * Math.PI) / 360);
+const HOST_TAGS = Array.from({ length: 12 }, (_, i) => 'h' + i);
 
 export function start(o: SceneOptions): void {
   const { container, store, hud } = o;
@@ -148,6 +149,9 @@ export function start(o: SceneOptions): void {
   let critPick = 0;
   let lastWasCrit = false;
   let firstFrame = true;
+  let hostTags = 0;
+  let agWorking = false;
+  let agLabel = '';
   const proj = new Vector3();
 
   function overviewDist(elev: number): number {
@@ -169,14 +173,15 @@ export function start(o: SceneOptions): void {
     if (pt.z > 1) return;
     const x = ((pt.x + 1) / 2) * W;
     const y = ((1 - pt.y) / 2) * H;
-    const pad = Math.min(W, H) * 0.03;
+    const pad = Math.min(W, H) * 0.035;
     const T = lay.term;
-    // Extents: inside the stage below the top bar (a little overlap with the terminal is fine).
+    // Extents: inside the scene box: below the top bar with breathing room, above the portrait terminal
+    // (its faded top edge may take a sliver), clear of the side edges.
     let L = pad;
     let R = W - pad;
-    let Tp = lay.top + pad * 0.5;
+    let Tp = lay.top + pad;
     let Bt = H - pad;
-    if (lay.portrait) Bt = T.t + (H - T.t) * 0.3;
+    if (lay.portrait) Bt = T.t + pad * 0.6;
     if (core) {
       Tp = lay.top + margin + pad;
       Bt = (lay.portrait ? T.t : H) - margin - pad;
@@ -201,22 +206,30 @@ export function start(o: SceneOptions): void {
       const rpx = (uni.frameDist(spot) * 0.3 * (H / 2)) / (TAN * Math.max(1, cur.dist));
       project(b.pos, true, Math.min(rpx, H * 0.12));
     } else {
+      // Extents: every galaxy rim (incl. the asteroid belt), the host ring, the core's own system, agents.
       for (const g of uni.galaxies) {
         const hb = B[g.body];
-        const R = g.radius;
-        project(hb.pos, true, (R * 0.25 * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos))));
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          pt.copy(hb.pos).addScaledVector(hb.ax, Math.cos(a) * R).addScaledVector(hb.bx, Math.sin(a) * R);
-          tmpR.copy(pt);
+        const R = g.radius * 1.12;
+        project(hb.pos, true, (g.radius * 0.25 * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos))));
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          tmpR.copy(hb.pos).addScaledVector(hb.ax, Math.cos(a) * R).addScaledVector(hb.bx, Math.sin(a) * R);
           project(tmpR, false, 0);
         }
       }
+      const rr = uni.ringR;
+      if (rr > 0)
+        for (let k = 0; k < 16; k++) {
+          tmpR.set(Math.cos((k / 16) * Math.PI * 2) * rr, 0, Math.sin((k / 16) * Math.PI * 2) * rr);
+          project(tmpR, false, 0);
+        }
       project(B[0].pos, true, H * 0.04);
-      for (let k = 0; k < 4; k++) {
-        tmpR.set(Math.cos(k * 1.57) * 9, 0, Math.sin(k * 1.57) * 9);
+      const cr = uni.coreR;
+      for (let k = 0; k < 8; k++) {
+        tmpR.set(Math.cos(k * 0.785) * cr, 0, Math.sin(k * 0.785) * cr);
         project(tmpR, false, 0);
       }
+      for (const ai of uni.agents) project(B[ai].pos, false, 0);
     }
     const k = 1 - Math.exp(-dt * 1.6);
     let slack = 1;
@@ -242,12 +255,12 @@ export function start(o: SceneOptions): void {
     }
     fit.ox = Math.max(-W * 0.35, Math.min(W * 0.35, fit.ox));
     fit.oy = Math.max(-H * 0.3, Math.min(H * 0.3, fit.oy));
-    // Zoom so there is 2-7 % slack: fills the frame without clipping.
+    // Zoom so there is 2-6 % slack: fills the frame without clipping.
     if (spot < 0 && slack < 1) {
-      const err = slack < 0.02 ? slack - 0.02 : slack > 0.07 ? slack - 0.07 : 0;
-      fit.mul = Math.max(0.5, Math.min(2, fit.mul * (1 - err * k * 1.5)));
-      // Spare height but tight width (portrait): look down more steeply so the disc fills it, and back.
-      fit.elev = Math.max(-0.2, Math.min(0.45, fit.elev + (sl[1] - sl[0]) * k * 0.5));
+      const err = slack < 0.02 ? slack - 0.02 : slack > 0.06 ? slack - 0.06 : 0;
+      fit.mul = Math.max(0.4, Math.min(2, fit.mul * (1 - err * k * 1.5)));
+      // Spare height but tight width: look down more steeply so the disc fills the box, and back.
+      fit.elev = Math.max(-0.25, Math.min(0.7, fit.elev + (sl[1] - sl[0]) * k * 0.6));
     }
     applyOffset();
   }
@@ -431,10 +444,41 @@ export function start(o: SceneOptions): void {
     if (uni.agents.length) {
       const ab = uni.bodies[uni.agents[0]];
       proj.copy(ab.pos).project(camera);
-      const r = (Math.max(ab.size, 12 * uni.wpp) * 2.6 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(ab.pos));
+      const r = (Math.max(ab.size, 14 * uni.wpp) * 2.5 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(ab.pos));
       const on = !cardOn && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95;
-      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 6, on, ab.e.label);
+      // The label text only changes when the agent starts / stops working (no per-frame strings).
+      const working = ab.think > 0.02;
+      let text: string | undefined;
+      if (working !== agWorking || ab.e.label !== agLabel) {
+        agWorking = working;
+        agLabel = ab.e.label;
+        text = working ? agLabel + ' · working' : agLabel;
+      }
+      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 4, on, text);
     } else hud.tag('ag', 0, 0, false);
+    // The sun wears the gateway's name (only when a real core entity exists).
+    {
+      const cb = uni.bodies[0];
+      proj.copy(cb.pos).project(camera);
+      const off = (2.6 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(cb.pos));
+      const x = ((proj.x + 1) / 2) * W;
+      const y = ((1 - proj.y) / 2) * H + off + 4;
+      hud.tag('core', x, y, !!cb.id && phase === 'overview' && !cardOn && focus < 0.2 && proj.z < 1, cb.e.label);
+    }
+    // Galaxies wear their host name under the bulge, overview only.
+    for (let gi = 0; gi < uni.galaxies.length && gi < 12; gi++) {
+      const g = uni.galaxies[gi];
+      const hb = uni.bodies[g.body];
+      proj.copy(hb.pos).project(camera);
+      const d = Math.max(1, camera.position.distanceTo(hb.pos));
+      const off = (g.radius * 0.2 * U.uScale.value) / pr / d;
+      const x = ((proj.x + 1) / 2) * W;
+      const y = ((1 - proj.y) / 2) * H + off + 6;
+      const on = phase === 'overview' && !cardOn && focus < 0.2 && proj.z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
+      hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label);
+    }
+    for (let gi = uni.galaxies.length; gi < hostTags; gi++) hud.tag(HOST_TAGS[gi], 0, 0, false);
+    hostTags = Math.max(hostTags, Math.min(12, uni.galaxies.length));
 
     if (cardOn && spotIdx >= 0) {
       camera.updateMatrixWorld();

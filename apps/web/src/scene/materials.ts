@@ -246,11 +246,11 @@ export function bodyMaterial(): ShaderMaterial {
         float core = ndv * ndv;
         vec3 c = vC * tex * (0.5 + 0.5 * dif) * (0.42 + 0.58 * core);
         c += mix(vC, vec3(1.0), 0.6) * pow(ndv, 5.0) * 0.32;          // luminous heart
-        c += vC * pow(1.0 - ndv, 3.0) * 1.7;                            // rim hands off to the halo sprite
+        c += vC * pow(1.0 - ndv, 3.0) * 1.3;                            // rim hands off to the halo sprite
         if (vI.z > 0.5) {
           // Agent: slow iridescent swirl through a near-white core.
           float sw = sin(o.y * 7.0 + atan(o.z, o.x) * 2.0 - uTime * 0.9 + nz * 3.0);
-          c += mix(vec3(0.55, 0.45, 1.0), vec3(0.45, 0.95, 1.0), 0.5 + 0.5 * sw) * 0.35 * core;
+          c += mix(vec3(0.55, 0.45, 1.0), vec3(0.45, 0.95, 1.0), 0.5 + 0.5 * sw) * 0.22 * core;
         }
         gl_FragColor = vec4(c, 1.0);
         ${TAIL}
@@ -325,17 +325,98 @@ export function haloMaterial(color: Color, arcs: number, inner: number, outer: n
       varying vec2 vP;
       void main() {
         float r = (length(vP) - uIn) / (uOut - uIn);
-        float prof = exp(-pow((r - 0.5) * 3.2, 2.0));
+        // Thin band with soft edges: reads as a crisp line, not a fuzzy disc.
+        float prof = smoothstep(0.0, 0.35, r) * (1.0 - smoothstep(0.65, 1.0, r));
         float ang = atan(vP.y, vP.x) / 6.2832 + 0.5 + uSpin;
         float arc = 1.0;
         if (uArcs > 0.5) {
           float f = fract(ang * uArcs);
-          arc = smoothstep(0.0, 0.06, f) * (1.0 - smoothstep(0.62, 0.7, f)) * (0.35 + 0.65 * f / 0.7);
+          arc = smoothstep(0.0, 0.04, f) * (1.0 - smoothstep(0.7, 0.74, f)) * (0.45 + 0.55 * f / 0.74);
         } else {
-          arc = 0.55 + 0.45 * sin(ang * 6.2832 * 2.0);
+          // One bright travelling highlight on a dimmer continuous ring: idle motion you can see from afar.
+          float h = fract(ang * 1.0);
+          arc = 0.42 + 0.58 * pow(1.0 - abs(h - 0.5) * 2.0, 6.0);
         }
-        vec3 c = uColor * prof * arc * (0.55 + 0.9 * uThink) * uDim;
+        vec3 c = uColor * prof * arc * (0.6 + 1.1 * uThink) * uDim;
         gl_FragColor = vec4(c, 1.0);
+        ${TAIL}
+      }`,
+  });
+}
+
+/**
+ * Sun corona + rays on one camera-facing quad (PlaneGeometry(1,1), billboarded in the vertex shader).
+ * The quad sits at the sun's centre, so the opaque core sphere in front of it hides the middle and the
+ * corona only shows around the limb. uSize = quad diameter (world), uCore = core radius / quad radius.
+ */
+export function sunMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    ...additive,
+    uniforms: { uTime: U.uTime, uSize: { value: 9 }, uCore: { value: 0.14 }, uBright: { value: 1 }, uPulse: { value: 0 } },
+    vertexShader: /* glsl */ `
+      uniform float uSize;
+      varying vec2 vQ;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mv.xy += position.xy * uSize;
+        vQ = position.xy * 2.0;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uCore, uBright, uPulse;
+      varying vec2 vQ;
+      void main() {
+        float r = length(vQ);
+        if (r > 1.0) discard;
+        float a = atan(vQ.y, vQ.x);
+        float x = max(r - uCore, 0.0) / (1.0 - uCore);
+        // Corona: a bright limb that falls off fast, then a long faint skirt.
+        float limb = exp(-pow((r - uCore) / 0.035, 2.0));
+        float corona = exp(-x * 10.0) * 0.85 + exp(-x * 3.6) * 0.22;
+        // Rays: a few slowly drifting angular harmonics, sharpened into streaks of uneven length.
+        float s = 0.5 * sin(a * 9.0 + uTime * 0.05) + 0.3 * sin(a * 23.0 - uTime * 0.08 + 2.0) + 0.2 * sin(a * 5.0 + uTime * 0.03 + 4.0);
+        float ray = pow(clamp(0.5 + 0.5 * s, 0.0, 1.0), 5.0) * exp(-x * (2.6 - 0.8 * uPulse));
+        vec3 warm = vec3(1.0, 0.72, 0.42);
+        vec3 hot = vec3(1.0, 0.9, 0.75);
+        vec3 c = hot * limb * 0.55 + warm * corona * 0.55 + vec3(1.0, 0.8, 0.55) * ray * 0.24;
+        c *= uBright * (1.0 - smoothstep(0.82, 1.0, r));
+        gl_FragColor = vec4(c, 1.0);
+        ${TAIL}
+      }`,
+  });
+}
+
+/**
+ * Network links: curved paths drawn as dashes that flow from source to target (speed from the link rate),
+ * so a link never reads as an orbit. Attributes: position, color (end fade baked in), aU (0..1 along the link),
+ * aSpd = (dashes per second, dash count).
+ */
+export function edgeMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    ...additive,
+    uniforms: { uTime: U.uTime, uDim: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aU;
+      attribute vec2 aSpd;
+      varying vec3 vC;
+      varying float vU;
+      varying float vS;
+      void main() {
+        vC = color;
+        vU = aU * aSpd.y;
+        vS = aSpd.x;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uDim;
+      varying vec3 vC;
+      varying float vU;
+      varying float vS;
+      void main() {
+        float f = fract(vU - uTime * vS);
+        float dash = smoothstep(0.0, 0.1, f) * (1.0 - smoothstep(0.4, 0.5, f));
+        gl_FragColor = vec4(vC * (0.06 + 0.94 * dash) * uDim, 1.0);
         ${TAIL}
       }`,
   });

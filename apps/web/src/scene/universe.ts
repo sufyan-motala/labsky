@@ -17,6 +17,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PlaneGeometry,
   Points,
   Quaternion,
   RingGeometry,
@@ -26,7 +27,15 @@ import {
 import type { ShaderMaterial } from 'three';
 import type { Entity, Kind, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
-import { bodyMaterial, glowMaterial, haloMaterial, orbitDustMaterial, rippleMaterial } from './materials.ts';
+import {
+  bodyMaterial,
+  edgeMaterial,
+  glowMaterial,
+  haloMaterial,
+  orbitDustMaterial,
+  rippleMaterial,
+  sunMaterial,
+} from './materials.ts';
 import { GALAXY, STATUS, bodyColor, catColor, clamp, gauss, hash, rng } from './util.ts';
 
 const TAU = Math.PI * 2;
@@ -43,6 +52,11 @@ const MAX_DL = 220; // download packets from the internet gateway
 const MAX_SPARKS = 160; // DNS query sparks
 const MAX_RIPPLES = 96;
 const SPARK_LIFE = 1.5;
+const SUN_R = 0.6;
+const CORONA = 8;
+const TRAIL_SEG = 64; // segments per orbit trail
+const MAX_TRAILS = 32;
+const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 export interface Body {
   id: string;
@@ -73,6 +87,7 @@ export interface Body {
   halo?: Mesh[]; // agent rings
   think: number; // agent: 1 right after it acted, decays
   lift0: number;
+  ang: number; // current orbit angle (orbit trails read it)
   // Optional metrics, cached on refresh (0 = absent).
   streams: number;
   dl: number;
@@ -150,6 +165,10 @@ const DL_C = new Color('#7fe6ff');
 const GPU_C = new Color('#78ffc0');
 const SPARK_C = new Color('#bfe9ff');
 const COOL = new Color('#b9d4ff');
+const ORBIT_C = new Color('#8fa8d8');
+const PROBE_C = new Color('#9fe8d0');
+const TETHER_C = new Color('#a58cff');
+const LINK_C = new Color('#3fe0ff');
 const HOT = new Color('#ffb27a');
 
 function descend(store: Store, e: Entity, kind: string): Entity | undefined {
@@ -172,6 +191,10 @@ export class Universe {
   byId = new Map<string, number>();
   galaxies: Galaxy[] = [];
   extent = 40;
+  /** Radius of the host ring (0 when there is at most one host). */
+  ringR = 0;
+  /** Radius of the core's own system (devices, probe belt, orphans), for framing. */
+  coreR = 9;
   center = new Vector3();
   private planets!: InstancedMesh;
   private moons!: InstancedMesh;
@@ -189,6 +212,14 @@ export class Universe {
   private disposables: { dispose(): void }[] = [];
   private store: Store;
   private sun!: Mesh;
+  private corona!: Mesh;
+  private trailIdx: number[] = [];
+  /** Agent -> workload tethers, as id pairs (drawn as flowing links). */
+  private tethers: string[] = [];
+  private edgeMat!: ShaderMaterial;
+  private trailGeo = new BufferGeometry();
+  private trailPos!: Float32Array;
+  private trailCol!: Float32Array;
   private dustMats: ShaderMaterial[] = [];
   private dustGeos: BufferGeometry[] = [];
   /** Agent body indices (kind agent). */
@@ -248,6 +279,7 @@ export class Universe {
       for (let i = 0; i < n; i++) R = Math.max(R, (gR[i] + gR[(i + 1) % n] + 7) / (2 * s));
     }
     this.extent = R + maxG + 4;
+    this.ringR = n > 1 ? R : 0;
 
     // Core (virtual when the lab has no gateway entity: the sun is the visual anchor).
     const core: Entity = coreE || { id: '', kind: 'core', label: 'core', status: 'ok', source: '' };
@@ -294,7 +326,7 @@ export class Universe {
     const childCount = new Map<string, number>();
     for (const e of rest) {
       const p = e.parent && store.entities.has(e.parent) ? e.parent : core.id;
-      const k = p + '|' + (e.kind === 'disk' ? 'disk' : e.kind === 'client' ? 'client' : e.kind === 'device' ? 'device' : 'o');
+      const k = p + '|' + group(e.kind);
       childRank.set(e.id, childCount.get(k) || 0);
       childCount.set(k, (childCount.get(k) || 0) + 1);
     }
@@ -312,6 +344,9 @@ export class Universe {
       }
       rest = next;
     }
+
+    this.coreR = 5;
+    for (const b of this.bodies) if (b.parent === 0 && b.kind !== 'client') this.coreR = Math.max(this.coreR, b.r + 1);
 
     // Weighted centre: keeps a lopsided lab (one host) framed nicely.
     this.center.set(0, 0, 0);
@@ -370,6 +405,7 @@ export class Universe {
       tint: 0,
       think: 0,
       lift0: 0,
+      ang: theta,
       streams: 0,
       dl: 0,
       qps: 0,
@@ -390,8 +426,10 @@ export class Universe {
     const p = this.bodies[pi];
     const r = rng(hash(e.id));
     const rk = rank.get(e.id) || 0;
-    const grp = e.kind === 'disk' ? 'disk' : e.kind === 'client' ? 'client' : e.kind === 'device' ? 'device' : 'o';
-    const nk = count.get(p.id + '|' + grp) || 1;
+    const nk = count.get(p.id + '|' + group(e.kind)) || 1;
+    let theta = r() * TAU;
+    let lift = 0;
+    let orbitParent = pi;
     let ax = p.ax;
     let bx = p.bx;
     let rad: number;
@@ -399,8 +437,8 @@ export class Universe {
     let mesh: number = MESH_NONE;
     let size = 0.3;
     const pk = p.kind;
-    const tilt = (amt: number) => {
-      const qq = new Quaternion().setFromEuler(new Euler((r() - 0.5) * amt, r() * TAU, (r() - 0.5) * amt));
+    const tilt = (amt: number, rr = r) => {
+      const qq = new Quaternion().setFromEuler(new Euler((rr() - 0.5) * amt, rr() * TAU, (rr() - 0.5) * amt));
       ax = p.ax.clone().applyQuaternion(qq);
       bx = p.bx.clone().applyQuaternion(qq);
     };
@@ -409,10 +447,10 @@ export class Universe {
     if (kind === 'stack') size = 0.5;
     else if (kind === 'service') size = 0.17;
     else if (kind === 'device') size = 0.32;
-    else if (kind === 'agent') size = 0.62;
-    else if (kind === 'client') size = 0.09;
+    else if (kind === 'agent') size = 0.5;
+    else if (kind === 'client') size = 0.07;
     else if (kind === 'disk') size = 0.12;
-    else if (kind === 'probe') size = 0.14;
+    else if (kind === 'probe') size = 0.1;
     else size = 0.32;
     if (planetLike) mesh = MESH_PLANET;
     else if (kind === 'service' || kind === 'device') mesh = MESH_MOON;
@@ -428,19 +466,23 @@ export class Universe {
         rad = gr * 0.98;
         omega = 0.035;
       } else {
-        // Spread children evenly in radius so planets don't collide; jitter keeps it organic.
+        // Spread children evenly in radius so planets don't collide; jitter keeps it organic. Phases follow
+        // the golden angle by rank, so neighbours in radius never bunch up on one side of the disc.
         rad = gr * (0.26 + 0.64 * ((rk + 0.3 + r() * 0.4) / nk));
         omega = (0.05 / Math.sqrt(rad / gr)) * (0.8 + r() * 0.4);
+        theta = rk * GOLDEN * 3 + r() * 0.3;
       }
     } else if (pk === 'core') {
       ax = new Vector3(1, 0, 0);
       bx = new Vector3(0, 0, 1);
       if (kind === 'device') {
-        rad = 7 + 1.4 * rk;
+        rad = 7 + 1.6 * rk;
         omega = 0.05 + r() * 0.02;
-        tilt(0.5);
+        tilt(0.25);
+        theta = rk * GOLDEN * 2 + r() * 0.3;
       } else if (kind === 'client') {
-        rad = 3.4 + r() * 2.4;
+        // A compact swarm hugging the sun: many clients add shimmer, not clutter.
+        rad = 2.0 + r() * 1.4;
         omega = 0.15 + r() * 0.25;
         tilt(2.4);
       } else if (kind === 'agent') {
@@ -448,28 +490,65 @@ export class Universe {
         omega = 0.03;
         tilt(0.7);
       } else if (kind === 'probe') {
-        rad = R * (0.5 + r() * 0.15);
-        omega = 0.01;
-        tilt(0.6);
+        // Probes: an evenly spaced beacon belt in the core plane (calm structure, however many there are).
+        rad = Math.max(11, R * 0.52);
+        omega = 0.012;
+        theta = (rk / nk) * TAU + r() * 0.05;
+        lift = gauss(r) * 0.12;
       } else {
         rad = R * (0.25 + 0.2 * ((rk + r()) / nk));
         omega = 0.03 + r() * 0.02;
         tilt(0.4);
       }
     } else if (pk === 'device') {
-      rad = 0.9 + r() * 1.7;
+      rad = 0.7 + r() * 0.9;
       omega = (0.25 + r() * 0.5) * (r() < 0.15 ? -1 : 1);
       tilt(3);
+    } else if (kind === 'agent') {
+      // An agent attached to a workload keeps clear space: it patrols the rim of its galaxy, lifted above the
+      // disc, with a flowing tether back to the workload it runs in. Hugging the workload put body, rings
+      // and label on top of the bright bulge and the parent's moons.
+      const h = this.hostOf(pi);
+      this.tethers.push(e.id, p.id);
+      if (h >= 0) {
+        const hb = this.bodies[h];
+        const gr = this.galaxies[hb.galaxy].radius;
+        ax = hb.ax;
+        bx = hb.bx;
+        rad = gr * 1.2;
+        omega = 0.03;
+        orbitParent = h;
+        lift = gr * 0.2;
+      } else {
+        rad = Math.max(3.2, p.size * 5);
+        omega = 0.07;
+        lift = 1.6;
+      }
+    } else if (kind === 'client') {
+      rad = p.size * 1.6 + 0.3 + r() * 0.6;
+      omega = 0.4 + r() * 0.3;
+      tilt(3);
     } else {
-      // Moons / small companions of a planet-like parent.
-      const base = p.size * 1.7 + 0.35;
-      rad = base + 0.42 * rk + r() * 0.15;
-      omega = 0.5 / Math.sqrt(rad) * (0.8 + r() * 0.4);
-      tilt(kind === 'client' ? 3 : 0.7);
+      // Moons of a planet-like parent: shells of evenly spaced moons (5, 8, 11, ...), each shell in its own
+      // plane, so a stack with a dozen containers stays a tidy system instead of a long spray of rings.
+      let shell = 0;
+      let first = 0;
+      let per = 5;
+      while (rk >= first + per) {
+        first += per;
+        shell++;
+        per = 5 + 3 * shell;
+      }
+      const inShell = Math.max(1, Math.min(per, nk - first));
+      rad = p.size * 1.8 + 0.35 + shell * 0.5 + r() * 0.06;
+      omega = (0.42 / Math.sqrt(rad)) * (1 - shell * 0.12);
+      theta = ((rk - first) / inShell) * TAU + shell * 0.9;
+      tilt(0.8, rng(hash(p.id) ^ ((shell + 1) * 7919)));
     }
-    const idx = this.addBody(e, pi, rad, r() * TAU, omega, ax, bx, size, mesh);
+    const idx = this.addBody(e, orbitParent, rad, theta, omega, ax, bx, size, mesh);
     const b = this.bodies[idx];
     b.phase = r() * TAU;
+    b.lift = lift;
     if (kind === 'disk' && pk === 'host') {
       b.fixed = true;
       b.theta = (rk / nk) * TAU + r() * 0.4;
@@ -478,7 +557,8 @@ export class Universe {
     if (kind === 'agent') {
       // The agent hovers above its host's disc, like an overseer, so its halo never sinks into the dust.
       this.agents.push(idx);
-      b.lift = pk === 'host' ? this.galaxies[p.galaxy].radius * 0.16 : 1.2;
+      if (pk === 'host') b.lift = this.galaxies[p.galaxy].radius * 0.16;
+      else if (pk === 'core') b.lift = 1.2;
     }
     b.lift0 = b.lift;
   }
@@ -512,22 +592,30 @@ export class Universe {
     }
     this.disposables.push(mat, pg, mg, this.planets, this.moons);
 
-    // Sun.
-    const sg = new SphereGeometry(1.1, 32, 16);
-    const sm = new MeshBasicMaterial({ color: new Color('#ffe2b0').multiplyScalar(0.85) });
+    // Sun: a small white-hot core, a corona + slow rays billboard behind it, glow sprites in update().
+    const sg = new SphereGeometry(SUN_R, 32, 16);
+    const sm = new MeshBasicMaterial({ color: new Color('#ffe9c8').multiplyScalar(0.82) });
     this.sun = new Mesh(sg, sm);
     this.group.add(this.sun);
-    this.disposables.push(sg, sm);
+    const cg = new PlaneGeometry(1, 1);
+    const cm = sunMaterial();
+    cm.uniforms.uSize.value = CORONA;
+    cm.uniforms.uCore.value = SUN_R / (CORONA / 2);
+    this.corona = new Mesh(cg, cm);
+    this.corona.frustumCulled = false;
+    this.corona.renderOrder = 1;
+    this.group.add(this.corona);
+    this.disposables.push(sg, sm, cg, cm);
 
-    // Agent halos: an inner continuous ring and an outer ring of three arcs, counter-rotating.
+    // Agent halos: a thin inner ring with a travelling highlight and an outer ring of three arcs, counter-rotating.
     if (this.agents.length) {
-      const ga = new RingGeometry(1.35, 2.05, 128, 1);
-      const gb = new RingGeometry(2.25, 2.45, 128, 1);
+      const ga = new RingGeometry(1.62, 1.78, 128, 1);
+      const gb = new RingGeometry(2.2, 2.3, 128, 1);
       this.disposables.push(ga, gb);
       for (const i of this.agents) {
         const r = rng(hash(this.bodies[i].id) ^ 77);
-        const ma = haloMaterial(AGENT_C.clone().multiplyScalar(2.4), 0, 1.35, 2.05);
-        const mb = haloMaterial(new Color('#8fe2ff').multiplyScalar(1.8), 3, 2.25, 2.45);
+        const ma = haloMaterial(AGENT_C.clone().multiplyScalar(2.2), 0, 1.62, 1.78);
+        const mb = haloMaterial(new Color('#d8e6ff').multiplyScalar(1.3), 3, 2.2, 2.3);
         this.disposables.push(ma, mb);
         const a = new Mesh(ga, ma);
         const b = new Mesh(gb, mb);
@@ -658,44 +746,112 @@ export class Universe {
     });
   }
 
-  /** Faint instrument rings (host orbit with ticks, device orbit): calm structure, no labels. */
+  /**
+   * Orbits, one style everywhere: the host ring is a static faint circle; planets, devices and agents draw
+   * their own orbit as a trail (faint full circle, brighter just behind the body) in update(). Network links
+   * are dashed and flowing (buildEdges), so they never read as orbits.
+   */
   private buildGuides(R: number): void {
     const v: number[] = [];
-    const circle = (rad: number, seg: number) => {
+    const c: number[] = [];
+    if (this.galaxies.length > 1) {
+      const seg = 192;
       for (let i = 0; i < seg; i++) {
         const a0 = (i / seg) * TAU;
         const a1 = ((i + 1) / seg) * TAU;
-        v.push(Math.cos(a0) * rad, 0, Math.sin(a0) * rad, Math.cos(a1) * rad, 0, Math.sin(a1) * rad);
-      }
-    };
-    if (this.galaxies.length) {
-      circle(R, 160);
-      for (let i = 0; i < 72; i++) {
-        const a = (i / 72) * TAU;
-        const l = i % 6 === 0 ? 1.4 : 0.6;
-        v.push(Math.cos(a) * R, 0, Math.sin(a) * R, Math.cos(a) * (R + l), 0, Math.sin(a) * (R + l));
+        v.push(Math.cos(a0) * R, 0, Math.sin(a0) * R, Math.cos(a1) * R, 0, Math.sin(a1) * R);
+        for (let k = 0; k < 2; k++) c.push(ORBIT_C.r * 0.075, ORBIT_C.g * 0.075, ORBIT_C.b * 0.075);
       }
     }
-    if (this.bodies.some((b) => b.kind === 'device')) circle(7.5, 96);
-    circle(3, 64);
+    // Trails: planet-like bodies on a host or the core, devices, agents. A host with a crowd of bare
+    // services (no stacks) gets none: dozens of rings would be noise.
+    const direct = new Map<number, number>();
+    for (const b of this.bodies) if (b.parent > 0 && b.kind === 'service') direct.set(b.parent, (direct.get(b.parent) || 0) + 1);
+    this.trailIdx = [];
+    for (let i = 0; i < this.bodies.length && this.trailIdx.length < MAX_TRAILS; i++) {
+      const b = this.bodies[i];
+      if (b.parent < 0) continue;
+      const pk = this.bodies[b.parent].kind;
+      const top = pk === 'host' || pk === 'core';
+      if (
+        b.kind === 'agent' ||
+        b.kind === 'device' ||
+        (top && b.mesh === MESH_PLANET) ||
+        (b.kind === 'service' && pk === 'host' && (direct.get(b.parent) || 0) <= 12)
+      )
+        this.trailIdx.push(i);
+    }
+    const nT = this.trailIdx.length * TRAIL_SEG * 2;
+    this.trailPos = new Float32Array(Math.max(1, nT) * 3);
+    this.trailCol = new Float32Array(Math.max(1, nT) * 3);
+    this.trailGeo.setAttribute('position', new BufferAttribute(this.trailPos, 3).setUsage(DynamicDrawUsage));
+    this.trailGeo.setAttribute('color', new BufferAttribute(this.trailCol, 3).setUsage(DynamicDrawUsage));
+    this.trailGeo.setDrawRange(0, nT);
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(new Float32Array(v), 3));
-    const mat = new LineBasicMaterial({
-      color: new Color('#5f8fd8'),
-      transparent: true,
-      opacity: 0.16,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
-    const lines = new LineSegments(geo, mat);
-    this.group.add(lines);
-    this.disposables.push(geo, mat);
+    geo.setAttribute('color', new BufferAttribute(new Float32Array(c), 3));
+    const mat = new LineBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false });
+    const ring = new LineSegments(geo, mat);
+    const trails = new LineSegments(this.trailGeo, mat);
+    trails.frustumCulled = false;
+    this.group.add(ring, trails);
+    this.disposables.push(geo, mat, this.trailGeo);
+  }
+
+  /** Orbit trails follow their bodies (and moving parents); written into preallocated arrays. */
+  private updateTrails(): void {
+    const B = this.bodies;
+    const P = this.trailPos;
+    const C = this.trailCol;
+    let o = 0;
+    for (const i of this.trailIdx) {
+      const b = B[i];
+      const p = B[b.parent];
+      const lift = b.halo ? b.lift0 : b.lift;
+      const cx = p.pos.x + b.nx.x * lift;
+      const cy = p.pos.y + b.nx.y * lift;
+      const cz = p.pos.z + b.nx.z * lift;
+      const dir = b.omega < 0 ? 1 : -1; // trail lies behind the direction of motion
+      const d = this.dimOf(i) * (b.e.status === 'down' ? 0.3 : 1);
+      // Body colour washed towards the orbit tint: related to its body, quieter than any link.
+      const base = (b.kind === 'agent' ? 0.55 : b.kind === 'device' ? 0.2 : 0.3) * d;
+      // The agent draws only its wake (a full ring around a whole galaxy would read as its outline); the
+      // small device orbits round the sun keep only a whisper of their full circle.
+      const floor = b.kind === 'agent' ? 0 : b.kind === 'device' ? 0.07 : 0.14;
+      tmpCol.copy(b.color).lerp(ORBIT_C, 0.55);
+      let px = 0;
+      let py = 0;
+      let pz = 0;
+      for (let s = 0; s <= TRAIL_SEG; s++) {
+        const a = b.ang + dir * (s / TRAIL_SEG) * TAU;
+        const ca = Math.cos(a) * b.r;
+        const sa = Math.sin(a) * b.r;
+        const x = cx + b.ax.x * ca + b.bx.x * sa;
+        const y = cy + b.ax.y * ca + b.bx.y * sa;
+        const z = cz + b.ax.z * ca + b.bx.z * sa;
+        if (s > 0) {
+          const u = (s - 0.5) / TRAIL_SEG;
+          const f = base * (floor + (1 - floor) * (1 - u) * (1 - u) * (1 - u));
+          P[o] = px; P[o + 1] = py; P[o + 2] = pz;
+          P[o + 3] = x; P[o + 4] = y; P[o + 5] = z;
+          C[o] = C[o + 3] = tmpCol.r * f;
+          C[o + 1] = C[o + 4] = tmpCol.g * f;
+          C[o + 2] = C[o + 5] = tmpCol.b * f;
+          o += 6;
+        }
+        px = x;
+        py = y;
+        pz = z;
+      }
+    }
+    (this.trailGeo.getAttribute('position') as BufferAttribute).needsUpdate = true;
+    (this.trailGeo.getAttribute('color') as BufferAttribute).needsUpdate = true;
   }
 
   /** Corona around the sun + a faint inter-galactic disc so even one host fills the frame. */
   private buildCoreDust(q: Quality, R: number): void {
     const r = rng(1337);
-    const nC = Math.round(500 * q.dust);
+    const nC = Math.round(320 * q.dust);
     const nD = Math.round(2400 * q.dust);
     const total = nC + nD;
     const pos = new Float32Array(total * 3);
@@ -709,11 +865,11 @@ export class Universe {
       let om: number;
       let sz: number;
       if (i < nC) {
-        rr = 1.7 + Math.pow(r(), 2) * 3.2;
-        y = gauss(r) * 0.9 * (1 - (rr - 1.7) / 4);
+        rr = 1.1 + Math.pow(r(), 2) * 2.4;
+        y = gauss(r) * 0.6 * (1 - (rr - 1.1) / 3);
         om = 0.25 + r() * 0.35;
-        tmpCol.copy(WARM).lerp(ORANGE, r()).multiplyScalar(0.12 + r() * 0.2);
-        sz = 0.08 + r() * 0.16;
+        tmpCol.copy(WARM).lerp(ORANGE, r()).multiplyScalar(0.08 + r() * 0.14);
+        sz = 0.06 + r() * 0.12;
       } else {
         rr = 5 + Math.pow(r(), 0.7) * (R + 14);
         y = gauss(r) * (0.4 + rr * 0.035);
@@ -751,21 +907,35 @@ export class Universe {
   private buildEdges(): void {
     const s = this.store;
     this.edges = [];
+    // Initial positions (parents first), so link lengths are known before the first frame.
+    for (const b of this.bodies) {
+      if (b.parent < 0) continue;
+      const pp = this.bodies[b.parent].pos;
+      const c = Math.cos(b.theta) * b.r;
+      const sn = Math.sin(b.theta) * b.r;
+      b.pos.copy(pp).addScaledVector(b.ax, c).addScaledVector(b.bx, sn).addScaledVector(b.nx, b.lift);
+    }
+    // One link per pair: reported edges first, then the implicit core -> host / device uplinks they don't cover.
+    const seen = new Set<string>();
     const add = (a: number | undefined, b: number | undefined, rate: number, color: Color) => {
       if (a === undefined || b === undefined || a === b || this.edges.length >= 300) return;
+      const k = a < b ? a + '|' + b : b + '|' + a;
+      if (seen.has(k)) return;
+      seen.add(k);
       this.edges.push({ a, b, rate, color });
     };
-    const net = new Color('#4fb8ff');
-    for (const g of this.galaxies) add(0, g.body, -1, net);
-    for (let i = 0; i < this.bodies.length; i++) if (this.bodies[i].kind === 'device') add(0, i, -1, net);
-    const flow = new Color('#9f8bff');
+    const net = LINK_C;
+    const flow = new Color('#b39bff');
     for (const e of s.edges) {
       const a = this.byId.get(e.from);
       const b = this.byId.get(e.to);
       if (a === undefined || b === undefined) continue;
       if (this.bodies[a].kind === 'client' || this.bodies[b].kind === 'client') continue;
-      add(a, b, e.rate || 0, e.kind === 'flow' ? flow : net);
+      add(a, b, e.rate != null ? e.rate : -1, e.kind === 'flow' ? flow : net);
     }
+    for (const g of this.galaxies) add(0, g.body, -1, net);
+    for (let i = 0; i < this.bodies.length; i++) if (this.bodies[i].kind === 'device') add(0, i, -1, net);
+    for (let i = 0; i + 1 < this.tethers.length; i += 2) add(this.byId.get(this.tethers[i]), this.byId.get(this.tethers[i + 1]), 0, TETHER_C);
     // Packets proportional to (log) rate within a fixed pool.
     this.pkts = [];
     const r = rng(4242);
@@ -777,29 +947,38 @@ export class Universe {
         this.pkts.push({ edge: i, phase: r(), speed: 0.12 + r() * 0.12, rev: r() < 0.4 });
       }
     }
-    this.linePos = new Float32Array(this.edges.length * EDGE_SEGS * 6);
+    const nv = this.edges.length * EDGE_SEGS * 2;
+    this.linePos = new Float32Array(Math.max(1, nv) * 3);
     this.lineGeo.setAttribute('position', new BufferAttribute(this.linePos, 3).setUsage(DynamicDrawUsage));
-    const lc = new Float32Array(this.edges.length * EDGE_SEGS * 6);
+    const lc = new Float32Array(Math.max(1, nv) * 3);
+    const lu = new Float32Array(Math.max(1, nv));
+    const ls = new Float32Array(Math.max(1, nv) * 2);
     for (let i = 0; i < this.edges.length; i++) {
-      const c = this.edges[i].color;
+      const ed = this.edges[i];
+      const c = ed.color;
+      const rate = ed.rate < 0 ? this.hostRate(ed.b) : ed.rate;
+      // Dash speed grows with (log) throughput: an idle link crawls, a busy one streams. Dash length is
+      // fixed in world units (~1.6), so short and long links share one rhythm.
+      const spd = 0.4 + 0.5 * clamp(Math.log10(1 + rate / 1000), 0, 4);
+      const dashes = Math.max(3, Math.round(this.bodies[ed.a].pos.distanceTo(this.bodies[ed.b].pos) / 1.6));
       for (let k = 0; k < EDGE_SEGS * 2; k++) {
-        // Fade towards the ends so lines read as light paths, not wires.
         const t = Math.floor((k + 1) / 2) / EDGE_SEGS;
-        const f = Math.sin(t * Math.PI) * 0.75 + 0.1;
-        const o = (i * EDGE_SEGS * 2 + k) * 3;
-        lc[o] = c.r * f;
-        lc[o + 1] = c.g * f;
-        lc[o + 2] = c.b * f;
+        const o = i * EDGE_SEGS * 2 + k;
+        // Fade at both ends: links read as light paths leaving and arriving, not wires.
+        const f = 0.7 * Math.min(1, t * 6, (1 - t) * 6);
+        lc[o * 3] = c.r * f;
+        lc[o * 3 + 1] = c.g * f;
+        lc[o * 3 + 2] = c.b * f;
+        lu[o] = t;
+        ls[o * 2] = spd;
+        ls[o * 2 + 1] = dashes;
       }
     }
     this.lineGeo.setAttribute('color', new BufferAttribute(lc, 3));
-    const lm = new LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.38,
-      blending: AdditiveBlending,
-      depthWrite: false,
-    });
+    this.lineGeo.setAttribute('aU', new BufferAttribute(lu, 1));
+    this.lineGeo.setAttribute('aSpd', new BufferAttribute(ls, 2));
+    const lm = edgeMaterial();
+    this.edgeMat = lm;
     const lines = new LineSegments(this.lineGeo, lm);
     lines.frustumCulled = false;
     this.group.add(lines);
@@ -897,11 +1076,13 @@ export class Universe {
       const cpu = m.cpu ?? 0;
       const net = (m.rx || 0) + (m.tx || 0);
       b.busy = clamp(Math.max(cpu, Math.log10(1 + net) / 8), 0, 1);
-      if (b.kind === 'stack') b.targetSize = logSize(m.memBytes, 32 * 2 ** 20, 0.34, 0.16, 8) || 0.5;
+      // Planet size from memory, compressed: a 3 GB stack must not read as a second sun.
+      if (b.kind === 'stack') b.targetSize = logSize(m.memBytes, 32 * 2 ** 20, 0.32, 0.075, 8) || 0.45;
       else if (b.kind === 'service') b.targetSize = logSize(m.memBytes, 16 * 2 ** 20, 0.12, 0.04, 6) || 0.17;
       if (b.kind === 'disk' && b.e.status === 'ok') b.color.set('#8d9cb8');
       if (b.kind === 'client' && !e.category) b.color.set('#a8c8ff');
-      if (b.kind === 'agent') b.color.lerp(WHITE, 0.2).multiplyScalar(0.62);
+      // Agents wear one identity colour (the HUD's agent accent) unless something is wrong with them.
+      if (b.kind === 'agent') (e.status === 'ok' && !dim ? b.color.copy(AGENT_C) : b.color).lerp(WHITE, 0.12).multiplyScalar(0.42);
       if (e.status === 'crit' && b.kind !== 'client') this.crits.push(bi);
       // Metric-driven visuals exist only when the metric does (no placeholders).
       const alive = e.status !== 'down' && !dim;
@@ -1050,6 +1231,7 @@ export class Universe {
       if (b.parent < 0) continue; // core and hosts are fixed
       const p = B[b.parent];
       const ang = b.fixed ? b.theta + t * b.omega : (b.theta += mdt * b.omega * (0.75 + b.busy * 0.8));
+      b.ang = ang;
       const r = b.r;
       const c = Math.cos(ang) * r;
       const s = Math.sin(ang) * r;
@@ -1076,7 +1258,7 @@ export class Universe {
       const carr = b.mesh === MESH_PLANET ? pc : mc;
       const o = b.inst * 16;
       // The agent keeps a minimum on-screen size: it is the one body people look for.
-      const s = (b.halo ? Math.max(b.size, 12 * this.wpp) : b.size) * (1 + 0.08 * b.think);
+      const s = (b.halo ? Math.max(b.size, 14 * this.wpp) : b.size) * (1 + 0.1 * b.think);
       arr[o] = s; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
       arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
       arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = s; arr[o + 11] = 0;
@@ -1091,9 +1273,9 @@ export class Universe {
         for (let h = 0; h < 2; h++) {
           const ring = b.halo[h];
           ring.position.copy(b.pos);
-          ring.scale.setScalar(s * (1 + 0.06 * Math.sin(t * 0.9 + h)));
+          ring.scale.setScalar(s * (1 + 0.05 * Math.sin(t * 0.9 + h) + 0.12 * b.think * (h ? 1 : 0.5)));
           const u = (ring.material as ShaderMaterial).uniforms;
-          u.uSpin.value = (u.uSpin.value + dt * (h ? -1 : 1) * (0.03 + 0.25 * b.think)) % 1;
+          u.uSpin.value = (u.uSpin.value + dt * (h ? -1 : 1) * (0.05 + 0.35 * b.think)) % 1;
           u.uThink.value = b.think;
           u.uDim.value = d * (b.e.status === 'down' ? 0.2 : 1);
         }
@@ -1116,6 +1298,11 @@ export class Universe {
     }
     const coreCpu = B[0].e.metrics?.cpu ?? 0.2;
     this.sun.scale.setScalar(1 + Math.sin(t * 1.3) * 0.03 * (1 + coreCpu));
+    const cu = (this.corona.material as ShaderMaterial).uniforms;
+    cu.uBright.value = this.dimOf(0) * (B[0].e.status === 'down' ? 0.3 : 1);
+    cu.uPulse.value = 0.5 + 0.5 * Math.sin(t * (0.5 + coreCpu));
+    this.updateTrails();
+    this.edgeMat.uniforms.uDim.value = 1 - 0.6 * this.focus;
 
     // Glow sprites.
     const gp = this.glowPos;
@@ -1132,8 +1319,8 @@ export class Universe {
       let cc = b.color;
       switch (b.kind) {
         case 'core':
-          size = 7;
-          inten = 0.4;
+          size = 4.2;
+          inten = 0.28;
           cc = WARM;
           break;
         case 'host': {
@@ -1147,28 +1334,32 @@ export class Universe {
           break;
         }
         case 'client':
-          size = 0.5;
-          inten *= 0.8;
+          size = 0.32;
+          inten *= 0.5;
           break;
         case 'disk':
           size = 0.6;
           inten *= 0.7;
           break;
         case 'probe': {
-          const crit = b.e.status === 'crit';
-          const blink = Math.pow(Math.max(0, Math.sin(t * (crit ? 6 : 2.2) + b.phase)), crit ? 4 : 12);
+          // Healthy probes are quiet beacons (a slow, faint blink); a failing one blinks fast and big.
+          const bad = b.e.status === 'crit' || b.e.status === 'warn';
+          const blink = Math.pow(Math.max(0, Math.sin(t * (bad ? 6 : 0.9) + b.phase)), bad ? 4 : 16);
           // Screen-relative in overview, body-relative in a close-up (no red flood when spotlit).
-          size = Math.max(b.size * 3, 6 * this.wpp) * (1 + (crit ? 1.8 : 1.4) * blink);
-          inten *= 0.45 + 1.3 * blink;
+          size = Math.max(b.size * 3, (bad ? 6 : 3.5) * this.wpp) * (1 + (bad ? 1.8 : 0.6) * blink);
+          inten *= bad ? 0.45 + 1.3 * blink : 0.32 + 0.45 * blink;
+          if (!bad) cc = tmpCol.copy(b.color).lerp(PROBE_C, 0.7);
           break;
         }
         case 'agent':
-          size = Math.max(b.size, 12 * this.wpp) * (4.2 + 0.4 * Math.sin(t * 1.1 + b.phase) + 3.5 * b.think);
-          inten *= 0.48 + 0.6 * b.think;
+          // Restrained glow; acting makes it swell and brighten, the rings and ripples do the rest.
+          size = Math.max(b.size, 14 * this.wpp) * (2.6 + 0.25 * Math.sin(t * 1.1 + b.phase) + 2.4 * b.think);
+          inten *= 0.34 + 0.55 * b.think;
           break;
         default:
-          size = b.size * 3.2;
-          inten *= 0.75;
+          // Planets get a tighter, dimmer halo than moons: their own disc already carries the colour.
+          size = b.size * (b.mesh === MESH_PLANET ? 2.5 : 3.2);
+          inten *= b.mesh === MESH_PLANET ? 0.5 : 0.75;
       }
       const st = b.e.status;
       if (st === 'crit' && b.kind !== 'probe') {
@@ -1176,7 +1367,7 @@ export class Universe {
         size *= 1.8 + 1.4 * pulse;
         inten *= 0.6 + 0.6 * pulse;
       } else if (st === 'warn') size *= 1.5;
-      if (i === sp) size *= b.size < 0.3 ? 1.6 : 1.25;
+      if (i === sp) size *= b.size < 0.3 ? 1.5 : 1.1;
       inten *= this.dimOf(i);
       size *= 1 + b.flash * 2.5;
       gc[k * 3] = (cc.r + b.flashColor.r * b.flash * 1.5) * inten;
@@ -1184,21 +1375,22 @@ export class Universe {
       gc[k * 3 + 2] = (cc.b + b.flashColor.b * b.flash * 1.5) * inten;
       gs[k] = size;
     }
-    // Two extra sun halos: a broad warm one and a tight white core.
+    // Two extra sun halos: a soft warm skirt (well inside the corona) and a tight white heart.
     const sunHalo = 1 + Math.sin(t * 0.9) * 0.05 * (1 + coreCpu);
-    this.setGlow(k++, 0, 0, 0, 1.0, 0.55, 0.22, 15 * sunHalo, 0.2 * this.dimOf(0));
-    this.setGlow(k++, 0, 0, 0, 1.0, 0.92, 0.8, 3.2, 0.45 * this.dimOf(0));
+    this.setGlow(k++, 0, 0, 0, 1.0, 0.6, 0.3, 7.5 * sunHalo, 0.1 * this.dimOf(0));
+    this.setGlow(k++, 0, 0, 0, 1.0, 0.9, 0.76, 2.2, 0.36 * this.dimOf(0));
     // GPU: a second, cooler inner glow in the galaxy core, pulsing at its own pace with utilisation.
     for (const g of this.galaxies) {
       const hb = B[g.body];
       const gpu = hb.e.metrics?.gpu;
-      if (gpu == null || hb.e.status === 'down') {
+      // An idle GPU draws nothing: a tinted disc at 0 % reads as a big flat blob.
+      if (gpu == null || gpu < 0.03 || hb.e.status === 'down') {
         gs[k++] = 0;
         continue;
       }
       const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
-      const inten = (0.08 + 0.32 * gpu) * (0.55 + 0.45 * pulse) * this.dimOf(g.body);
-      this.setGlow(k++, hb.pos.x, hb.pos.y, hb.pos.z, GPU_C.r, GPU_C.g, GPU_C.b, g.radius * (0.14 + 0.1 * gpu + 0.04 * pulse), inten);
+      const inten = 0.28 * gpu * (0.55 + 0.45 * pulse) * this.dimOf(g.body);
+      this.setGlow(k++, hb.pos.x, hb.pos.y, hb.pos.z, GPU_C.r, GPU_C.g, GPU_C.b, g.radius * (0.08 + 0.08 * gpu + 0.02 * pulse), inten);
     }
 
     // Edges: curved light paths + packets.
@@ -1233,7 +1425,7 @@ export class Universe {
       bez(a, tmpC, b, u, tmpA);
       const f = Math.sin(u * Math.PI);
       const c = pk.rev ? WARM : ed.color;
-      this.setGlow(k, tmpA.x, tmpA.y, tmpA.z, c.r, c.g, c.b, 0.42, 0.9 * f * edgeDim);
+      this.setGlow(k, tmpA.x, tmpA.y, tmpA.z, c.r, c.g, c.b, Math.max(0.3, 4 * this.wpp), 0.75 * f * edgeDim);
     }
 
     // Ambient traffic: small packets hopping between bodies so a quiet lab still feels alive.
@@ -1378,8 +1570,8 @@ export class Universe {
     // The internet gateway: a small bright eye with a wide faint halo.
     const gsz = this.gwSize;
     const breathe = 0.85 + 0.15 * Math.sin(t * 0.8);
-    this.setGlow(k++, gw.x, gw.y, gw.z, 0.75, 0.9, 1, gsz * 0.35, 0.9 * breathe);
-    this.setGlow(k++, gw.x, gw.y, gw.z, 0.45, 0.55, 1, gsz * 2.2, 0.16 * breathe);
+    this.setGlow(k++, gw.x, gw.y, gw.z, 0.75, 0.9, 1, gsz * 0.3, 0.6 * breathe);
+    this.setGlow(k++, gw.x, gw.y, gw.z, 0.45, 0.55, 1, gsz * 1.8, 0.1 * breathe);
     for (const n of GLOW_ATTRS) (this.glowGeo.getAttribute(n) as BufferAttribute).needsUpdate = true;
 
     this.updateRipples(t);
@@ -1398,42 +1590,51 @@ export class Universe {
         this.put(b.pos, col, b.size * 2 * (1.5 + 4.5 * ph), 0.05, 0.55 * Math.pow(1 - ph, 1.4) * Math.min(1, ph * 6) * this.dimOf(bi));
       }
     }
-    // GPU: a cool green ring breathing around the galaxy bulge (the bulge itself is too bright to tint).
+    // GPU: a thin cool ring breathing around the galaxy bulge, only while the GPU is actually working.
     for (const g of this.galaxies) {
       const hb = B[g.body];
       const gpu = hb.e.metrics?.gpu;
-      if (gpu == null || hb.e.status === 'down') continue;
+      if (gpu == null || gpu < 0.03 || hb.e.status === 'down') continue;
       const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
-      this.put(hb.pos, GPU_C, g.radius * (0.5 + 0.12 * pulse), 0.16, (0.12 + 0.4 * gpu) * (0.6 + 0.4 * pulse) * this.dimOf(g.body));
+      this.put(hb.pos, GPU_C, g.radius * (0.36 + 0.1 * pulse), 0.035, 0.35 * gpu * (0.6 + 0.4 * pulse) * this.dimOf(g.body));
     }
-    // Agents: a "thinking" pulse right after acting, and a faint slow breath otherwise.
+    // Agents: a slow sonar breath while idle (always alive), a burst of fast rings right after acting.
     for (const bi of this.agents) {
       const b = B[bi];
       const d = this.dimOf(bi);
-      const bs = Math.max(b.size, 12 * this.wpp);
-      const breath = (t * 0.12 + b.phase) % 1;
-      this.put(b.pos, AGENT_C, bs * 2 * (2.6 + 4 * breath), 0.05, 0.22 * (1 - breath) * Math.min(1, breath * 5) * d);
+      const bs = Math.max(b.size, 14 * this.wpp);
+      const breath = (t * 0.16 + b.phase) % 1;
+      this.put(b.pos, AGENT_C, bs * 2 * (2.4 + 3.2 * breath), 0.025, 0.32 * (1 - breath) * Math.min(1, breath * 5) * d);
       if (b.think > 0) {
-        for (let j = 0; j < 2; j++) {
-          const ph = clamp((1 - b.think) * 2.2 - j * 0.3, 0, 1);
+        for (let j = 0; j < 3; j++) {
+          const ph = clamp((1 - b.think) * 2.6 - j * 0.28, 0, 1);
           if (ph <= 0 || ph >= 1) continue;
-          this.put(b.pos, AGENT_C, bs * 2 * (1.6 + 7 * ph), 0.07, 1.1 * (1 - ph) * d);
+          this.put(b.pos, AGENT_C, bs * 2 * (1.4 + 6 * ph), 0.03, 1.5 * (1 - ph) * d);
         }
       }
     }
-    // Probes: each blink sends out a ping; a failing probe pings fast and red.
+    // Impact: a body hit by an event (beam / comet arrival) rings once in the event's colour.
+    for (let i = 1; i < B.length; i++) {
+      const b = B[i];
+      if (b.flash <= 0.02) continue;
+      const ph = 1 - b.flash;
+      const base = Math.max(b.size, 6 * this.wpp);
+      this.put(b.pos, b.flashColor, base * 2 * (1.5 + 5 * ph), 0.06, 1.0 * b.flash * b.flash * this.dimOf(i));
+    }
+    // Probes: only a failing probe pings (fast, red); healthy ones stay quiet beacons.
     for (const bi of this.probes) {
       const b = B[bi];
-      const crit = b.e.status === 'crit';
-      const w = crit ? 6 : 2.2;
-      const ph = (((t * w + b.phase - Math.PI / 2) / TAU) % 1 + 1) % 1;
+      const st = b.e.status;
+      if (st !== 'crit' && st !== 'warn') continue;
+      const crit = st === 'crit';
+      const ph = (((t * (crit ? 6 : 3) + b.phase - Math.PI / 2) / TAU) % 1 + 1) % 1;
       const base = Math.max(b.size, 5 * this.wpp);
-      this.put(b.pos, crit ? STATUS.crit : b.color, base * (crit ? 2 + 6 * ph : 2 + 4.5 * ph), 0.08, (crit ? 1.2 : 0.5) * Math.pow(1 - ph, 2) * this.dimOf(bi));
+      this.put(b.pos, crit ? STATUS.crit : STATUS.warn, base * (2 + 6 * ph), 0.08, (crit ? 1.2 : 0.7) * Math.pow(1 - ph, 2) * this.dimOf(bi));
     }
     // Gateway: rings drifting outwards, like something arriving from far away.
     for (let j = 0; j < 3; j++) {
       const ph = (t * 0.09 + j / 3) % 1;
-      this.put(this.gateway, DL_C, this.gwSize * (0.5 + 2.6 * ph), 0.035, 0.32 * Math.pow(1 - ph, 1.5) * Math.min(1, ph * 5));
+      this.put(this.gateway, DL_C, this.gwSize * (0.5 + 2.4 * ph), 0.03, 0.15 * Math.pow(1 - ph, 1.5) * Math.min(1, ph * 5));
     }
     const r = this.nRip;
     for (let i = r; i < MAX_RIPPLES; i++) this.ripSize[i] = 0;
@@ -1501,7 +1702,7 @@ export class Universe {
     if (b.kind === 'core') return 26;
     let moons = 0;
     for (const x of this.bodies) if (x.parent === i) moons = Math.max(moons, x.r);
-    if (b.kind === 'agent') return Math.max(7, (Math.max(b.size * 2.6, moons) + 1) * 3.6);
+    if (b.kind === 'agent') return Math.max(9, (Math.max(b.size * 2.6, moons) + 1) * 5);
     // Leaf bodies (moons, probes, disks): close in so the subject fills a good part of the frame.
     if (!moons) return clamp(b.size * 9 + 1, 2.4, 5.5);
     return Math.max(6, (Math.max(b.size, moons) + 0.8) * 3.8);
@@ -1517,6 +1718,12 @@ export class Universe {
 const GLOW_ATTRS = ['position', 'color', 'size'];
 const RIP_ATTRS = ['position', 'color', 'size', 'aW'];
 const KNOWN = new Set(['core', 'host', 'stack', 'service', 'device', 'client', 'disk', 'agent', 'probe']);
+const OWN_GROUP = new Set(['disk', 'client', 'device', 'probe', 'agent']);
+
+/** Sibling group for rank/count: kinds laid out by their own rule are ranked among themselves. */
+function group(kind: string): string {
+  return OWN_GROUP.has(kind) ? kind : 'o';
+}
 
 function ctrl(a: Vector3, b: Vector3, out: Vector3): void {
   const d = a.distanceTo(b);

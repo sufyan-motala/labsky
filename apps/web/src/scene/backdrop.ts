@@ -38,7 +38,7 @@ function nebulaCanvas(): HTMLCanvasElement {
     const x = cx + gauss(r) * W * 0.07;
     const y = cy + gauss(r) * H * 0.07;
     const rad = 30 + r() * r() * 160;
-    const a = 0.012 + r() * 0.03;
+    const a = 0.016 + r() * 0.036;
     const c = hues[Math.floor(r() * hues.length)];
     for (const dx of [-W, 0, W]) {
       const gr = g.createRadialGradient(x + dx, y, 0, x + dx, y, rad);
@@ -61,6 +61,25 @@ function nebulaCanvas(): HTMLCanvasElement {
     g.fillStyle = gr;
     g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
+  // A handful of far-away galaxies: tiny tilted smudges with a brighter nucleus, for depth.
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 14; i++) {
+    const x = r() * W;
+    const y = H * (0.2 + r() * 0.6);
+    const s = 3 + r() * 7;
+    g.save();
+    g.translate(x, y);
+    g.rotate(r() * Math.PI);
+    g.scale(1, 0.25 + r() * 0.45);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, s);
+    const c = hues[Math.floor(r() * hues.length)];
+    gr.addColorStop(0, 'rgba(255,240,220,0.35)');
+    gr.addColorStop(0.25, `rgba(${c},0.18)`);
+    gr.addColorStop(1, `rgba(${c},0)`);
+    g.fillStyle = gr;
+    g.fillRect(-s, -s, s * 2, s * 2);
+    g.restore();
+  }
   return cv;
 }
 
@@ -82,8 +101,11 @@ export class Backdrop {
     this.group.add(sky);
     this.disposables.push(tex, sg, sm);
 
-    // Stars.
+    // Stars in three layers, interleaved so a draw-range prefix (low quality) keeps the mix: a far field,
+    // a nearer faint dust of tiny stars (parallax as the camera turns) and a few bright hero stars.
     const r = rng(7);
+    const total = Math.round(starCount * 1.6);
+    starCount = total;
     const pos = new Float32Array(starCount * 3);
     const misc = new Float32Array(starCount * 3);
     const col = new Float32Array(starCount * 3);
@@ -93,15 +115,17 @@ export class Backdrop {
       const u = r() * 2 - 1;
       const th = r() * TAU;
       const s = Math.sqrt(1 - u * u);
-      const R = 500 + r() * 300;
+      const layer = i % 8 < 3 ? 1 : 0; // 3/8 near dust
+      const hero = layer === 0 && r() < 0.025;
+      const R = layer ? 260 + r() * 160 : 500 + r() * 300;
       pos[i * 3] = Math.cos(th) * s * R;
       pos[i * 3 + 1] = u * R;
       pos[i * 3 + 2] = Math.sin(th) * s * R;
       const big = r();
-      misc[i * 3] = 0.8 + big * big * big * 2.6;
+      misc[i * 3] = hero ? 3.2 + r() * 1.6 : layer ? 0.7 + big * 0.7 : 0.9 + big * big * big * 2.6;
       misc[i * 3 + 1] = 0.3 + r() * 2;
       misc[i * 3 + 2] = r() * TAU;
-      c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(0.25 + r() * r() * 0.75);
+      c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(hero ? 0.9 + r() * 0.3 : layer ? 0.16 + r() * 0.22 : 0.3 + r() * r() * 0.75);
       col[i * 3] = c.r;
       col[i * 3 + 1] = c.g;
       col[i * 3 + 2] = c.b;

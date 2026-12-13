@@ -46,7 +46,9 @@ const CAT: Record<Category, string> = {
 const DEFAULT = '#9fb6dc';
 
 /** Galaxy tints, assigned so neighbouring hosts never share one. */
-export const GALAXY = ['#62c8ff', '#b07cff', '#46e0c0', '#ff7ab8', '#ffb35c', '#7f95ff', '#9cff8a', '#ff8a6a'];
+// No violet (lavender is reserved for agents, so an agent never blends into the galaxy it patrols) and no
+// gold (the sun's colour).
+export const GALAXY = ['#62c8ff', '#bcd7ff', '#46e0c0', '#ff7ab8', '#ffb35c', '#7f95ff', '#9cff8a', '#ff8a6a'];
 
 export const STATUS = {
   warn: new Color('#ffb02e'),
