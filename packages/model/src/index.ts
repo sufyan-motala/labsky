@@ -24,9 +24,24 @@ export interface Entity {
   label: string;
   status: Status;
   source: string; // adapter id
-  parent?: string; // id of the entity this one orbits
+  /**
+   * Id of the entity this one orbits, or a reference resolved by the server's stitcher:
+   * `key:<key>` (an entity carrying that key) or `~<text>` (first entity whose label contains text, case-insensitive).
+   */
+  parent?: string;
+  /**
+   * Merge keys. Entities from different adapters sharing any key become ONE entity on screen (the stitcher).
+   * Conventions: `host:<short hostname>`, `ip:<addr>`, `mac:<aa:bb:..>`, `svc:<container name>`, `app:<app name>`, `core`.
+   */
+  keys?: string[];
+  /** true = this entity's metrics only fill gaps when merged (e.g. Docker's host cpu is a sum of containers). */
+  weak?: boolean;
   category?: Category;
-  /** Well-known keys: cpu, mem (0..1 fractions), memBytes, rx, tx (bytes/s), temp (°C), load, size (bytes). */
+  /**
+   * Well-known keys: cpu, mem, gpu, gpuMem, disk, blocked (0..1 fractions), memBytes, memTotal, size, used (bytes),
+   * rx, tx, dl (bytes/s), temp (°C), power (W), load, qps (per second), latency (s), streams, clients, queue (counts),
+   * up (0/1), uptime (s). Adapters may add others; the renderer ignores what it does not know.
+   */
   metrics?: Record<string, number>;
   detail?: string; // one short line shown when the camera spotlights this entity
 }
@@ -48,8 +63,8 @@ export interface LabEvent {
   source: string;
   level: Level;
   text: string;
-  actor?: string; // entity id that did it (beam starts here)
-  target?: string; // entity id it happened to (beam ends / flare here)
+  actor?: string; // entity id that did it (beam starts here). Inputs may use refs (key:/~); the server resolves them.
+  target?: string; // entity id it happened to (beam ends / flare here). Same ref rules.
 }
 
 export interface SourceStatus {

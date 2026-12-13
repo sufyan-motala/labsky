@@ -52,6 +52,19 @@ apps/web/                     Vite app (index.html, src/)
 - `GET /assets/*`: hashed Vite output, `Cache-Control: public, max-age=31536000, immutable`, precompressed `.br`/`.gz`
   siblings served when the client accepts them.
 
+## Stitching (server)
+Adapters report what they see; the store builds ONE merged view before diffing/sending:
+- Entities sharing any `keys` entry merge. Primary = the non-`weak` entity from the earliest adapter in registration
+  order (docker before prometheus before the rest). Merged: primary's id/kind/label; parent = first defined (after
+  resolution); metrics = union, non-weak values win over weak; status = worst by crit > warn > down > unknown > ok,
+  except that `down`/`unknown` from a weak member never override a non-weak member's status;
+  detail = primary's or first; keys = union.
+- Every member id maps to the primary id, so `parent`, edges, `actor`, `target` pointing at any member follow it.
+- References (`parent`, edge `from`/`to`, event `actor`/`target`): exact id, `key:<k>`, or `~<text>` (label contains,
+  case-insensitive; prefer same kind for parent: host before stack before service). Unresolvable parent = root (a
+  free-floating body). Unresolvable event actor/target = dropped field (line still printed).
+- Keys are lower-cased. Hosts: Docker `/info` Name and node_exporter `node_uname_info.nodename` both give `host:<name>`.
+
 ## Cosmic mapping (renderer)
 | kind | body |
 |---|---|
