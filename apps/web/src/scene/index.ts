@@ -28,10 +28,20 @@ export interface SceneOptions {
 }
 
 const FOV = 46;
-const OVERVIEW_S = 8;
-const SPOT_S = 10;
-const CRIT_SPOT_S = 12;
-const CARD_DELAY_S = 2.4;
+// Autopilot rhythm for a wall: the overview is home (~75 % of the time, slow orbit only). A spotlight is a gentle
+// partial zoom (the subject's galaxy and the sun stay in frame): ~3 s ease in, ~8 s dwell, ~3 s ease out, at most
+// one per ~40 s. Crit alerts still take over at once.
+const OVERVIEW_S = 30; // from the start of the ease-out to the next spotlight
+const FIRST_SPOT_S = 18;
+const EASE_S = 3;
+const DWELL_S = 8;
+const SPOT_S = EASE_S + DWELL_S;
+const CRIT_SPOT_S = EASE_S + 13;
+const CARD_DELAY_S = EASE_S * 0.8;
+const ORBIT = 0.02; // overview azimuth drift, rad/s (a full turn every ~5 min)
+const SPOT_FOCUS = 0.55; // how far the rest of the sky dims while a spotlight dwells
+const SPOT_MIN = 0.42; // spotlight distance limits, as a fraction of the overview distance
+const SPOT_MAX = 0.68;
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
 const TAN = Math.tan((FOV * Math.PI) / 360);
 const HOST_TAGS = Array.from({ length: 12 }, (_, i) => 'h' + i);
@@ -116,6 +126,10 @@ export function start(o: SceneOptions): void {
     if (queued.length > 40) queued.splice(0, queued.length - 40);
   });
 
+  hud.onLayout = () => {
+    lay = hud.layout();
+  };
+
   function rebuild(): void {
     const old = uni;
     uni = new Universe(store, { dust: 1 });
@@ -127,20 +141,28 @@ export function start(o: SceneOptions): void {
     applyDust();
     spotIdx = spotId ? (uni.byId.get(spotId) ?? -1) : -1;
     if (spotIdx < 0 && spotId) endSpot();
+    else if (spotIdx >= 0) uni.setSpotlight(spotIdx);
   }
 
   // ------------------------------------------------------------ autopilot camera
-  // The camera sits at target + dir * dist; dir is smoothed as a unit vector so any switch between
-  // overview and spotlight (or between two spotlights) glides without discontinuities.
+  // The camera sits at target + dir * dist. Two poses are computed every frame: the overview (slow orbit around
+  // the whole lab) and the spotlight (same viewing direction, dollied part-way towards the subject). `zw` ramps
+  // linearly between them over EASE_S and is applied through smoothstep, so moves ease in AND out; a light
+  // exponential follow on top absorbs any target switch (e.g. a crit interrupting a spotlight).
   const cur = { dir: new Vector3(), dist: 120, target: new Vector3() };
   const want = { dir: new Vector3(), dist: 120, target: new Vector3() };
+  const spotPose = { target: new Vector3(), dist: 60 };
+  let zw = 0;
   let az = 0.6;
-  const tmpN = new Vector3();
   const tmpR = new Vector3();
-  const tmpQ = new Vector3();
+  const camR = new Vector3();
+  const camU = new Vector3();
+  const UP = new Vector3(0, 1, 0);
   let phase: 'overview' | 'spot' = 'overview';
   let phaseT = 0;
-  let phaseLen = OVERVIEW_S * 0.6; // first spotlight comes a little sooner
+  let phaseLen = FIRST_SPOT_S;
+  let dimmed = false;
+  let dbgSpeed = 1;
   let spotId: string | null = null;
   let spotIdx = -1;
   let spotCrit = false;
@@ -202,9 +224,24 @@ export function start(o: SceneOptions): void {
     camera.updateMatrixWorld();
     const B = uni.bodies;
     if (spot >= 0) {
-      const b = B[spot];
-      const rpx = (uni.frameDist(spot) * 0.3 * (H / 2)) / (TAN * Math.max(1, cur.dist));
-      project(b.pos, true, Math.min(rpx, H * 0.12));
+      // Partial zoom: keep the subject's galaxy rim and the sun's system in frame, the subject itself clear of
+      // the HUD (with room for its marker ring).
+      const h = uni.hostOf(spot);
+      const g = h >= 0 ? uni.galaxies[B[h].galaxy] : undefined;
+      if (g) {
+        const hb = B[h];
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          tmpR.copy(hb.pos).addScaledVector(hb.ax, Math.cos(a) * g.radius).addScaledVector(hb.bx, Math.sin(a) * g.radius);
+          project(tmpR, false, 0);
+        }
+      }
+      const cr = uni.coreR * 0.7;
+      for (let k = 0; k < 8; k++) {
+        tmpR.set(Math.cos(k * 0.785) * cr, 0, Math.sin(k * 0.785) * cr).add(uni.center);
+        project(tmpR, false, 0);
+      }
+      project(B[spot].pos, true, H * 0.06);
     } else {
       // Extents: every galaxy rim (incl. the asteroid belt), the host ring, the core's own system, agents.
       for (const g of uni.galaxies) {
@@ -256,7 +293,7 @@ export function start(o: SceneOptions): void {
     fit.ox = Math.max(-W * 0.35, Math.min(W * 0.35, fit.ox));
     fit.oy = Math.max(-H * 0.3, Math.min(H * 0.3, fit.oy));
     // Zoom so there is 2-6 % slack: fills the frame without clipping.
-    if (spot < 0 && slack < 1) {
+    if (spot < 0 && zw === 0 && slack < 1) {
       const err = slack < 0.02 ? slack - 0.02 : slack > 0.06 ? slack - 0.06 : 0;
       fit.mul = Math.max(0.4, Math.min(2, fit.mul * (1 - err * k * 1.5)));
       // Spare height but tight width: look down more steeply so the disc fills the box, and back.
@@ -318,7 +355,7 @@ export function start(o: SceneOptions): void {
     uni.gateway.copy(camera.position).addScaledVector(gwNdc, D);
     uni.gwSize = D * 0.055;
     backdrop.setGateway(uni.gateway);
-    hud.tag('gw', gw.x, gw.y + H * 0.05, !cardOn);
+    hud.tag('gw', gw.x, gw.y + H * 0.05, true, undefined, H * 0.05);
   }
   new ResizeObserver(() => (gw.x = -1, gw.next = 0)).observe(container);
 
@@ -353,19 +390,49 @@ export function start(o: SceneOptions): void {
     phaseT = 0;
     phaseLen = crit ? CRIT_SPOT_S : SPOT_S;
     uni.setSpotlight(i);
+    dimmed = true;
   }
 
   function endSpot(): void {
     phase = 'overview';
     phaseT = 0;
-    phaseLen = spotCrit ? 4 : OVERVIEW_S;
+    phaseLen = spotCrit ? EASE_S + 3 : OVERVIEW_S;
     lastWasCrit = spotCrit;
     spotIdx = -1;
     spotId = null;
     spotCrit = false;
-    uni.setSpotlight(-1);
+    // The dimming fades out with `focus`; the universe forgets the subject once it is fully back (see frame()).
     if (cardOn) hud.spotlight(null);
     cardOn = false;
+  }
+
+  /**
+   * Spotlight pose for body i, seen from the current overview direction: aim between the sun and the subject's
+   * galaxy (biased to the subject), and pull in only as far as keeps both in the scene box (analytic fit in
+   * camera space), clamped to a partial zoom of the overview distance.
+   */
+  function solveSpot(i: number, ovDist: number): void {
+    const B = uni.bodies;
+    const b = B[i];
+    const h = uni.hostOf(i);
+    const hb = h >= 0 ? B[h] : b;
+    const R = h >= 0 ? (uni.galaxies[hb.galaxy]?.radius ?? 6) : Math.max(4, b.size * 6);
+    const T = spotPose.target;
+    T.copy(uni.center).lerp(hb.pos, 0.62).addScaledVector(b.pos, 0.3).addScaledVector(hb.pos, -0.3);
+    camR.crossVectors(UP, want.dir).normalize(); // screen right (dir points from target to camera)
+    camU.crossVectors(want.dir, camR);
+    const boxH = Math.max(0.3, ((lay.portrait ? lay.term.t : H) - lay.top) / H);
+    const tv = TAN * boxH;
+    const th = TAN * camera.aspect;
+    let need = 0;
+    for (let n = 0; n < 3; n++) {
+      const p = n === 0 ? uni.center : n === 1 ? hb.pos : b.pos;
+      const r = n === 0 ? uni.coreR * 0.5 : n === 1 ? R : 2;
+      tmpR.subVectors(p, T);
+      const z = tmpR.dot(want.dir);
+      need = Math.max(need, (Math.abs(tmpR.dot(camR)) + r) / th + z, (Math.abs(tmpR.dot(camU)) + r) / tv + z);
+    }
+    spotPose.dist = Math.max(ovDist * SPOT_MIN, Math.min(ovDist * SPOT_MAX, need * 0.92));
   }
 
   function autopilot(dt: number, t: number): void {
@@ -386,36 +453,15 @@ export function start(o: SceneOptions): void {
         else phaseT = 0;
       }
     }
-    az += dt * motion * (phase === 'spot' ? 0.012 : 0.028);
-    if (phase === 'spot' && spotIdx >= 0 && spotIdx < uni.bodies.length) {
+    az += dt * motion * ORBIT;
+    const spotting = phase === 'spot' && spotIdx >= 0 && spotIdx < uni.bodies.length;
+    // Overview pose: slow orbit, gentle elevation sway; the framing solver keeps it filling the frame.
+    const e = 0.58 + fit.elev + Math.sin(t * 0.045) * 0.08;
+    want.dir.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
+    const ovDist = overviewDist(e) * fit.mul;
+    if (spotting) {
+      solveSpot(spotIdx, ovDist);
       const b = uni.bodies[spotIdx];
-      want.target.copy(b.pos);
-      want.dist = uni.frameDist(spotIdx);
-      const h = uni.hostOf(spotIdx);
-      if (h >= 0) {
-        // Look down onto the galaxy disc from outside, so sibling planets don't block the target
-        // and spiral arms read face-on.
-        const hb = uni.bodies[h];
-        tmpN.copy(hb.nx);
-        if (tmpN.dot(cur.dir) < 0) tmpN.negate();
-        // Moons and other small bodies: look from the side facing away from their parent, so the big
-        // parent sits behind and off to one side instead of in front of the subject.
-        const leaf = h !== spotIdx && b.parent >= 0 && b.parent !== h;
-        const from = h === spotIdx ? uni.center : leaf ? uni.bodies[b.parent].pos : hb.pos;
-        tmpR.subVectors(h === spotIdx ? hb.pos : b.pos, from);
-        if (!leaf) tmpR.y = 0;
-        if (tmpR.lengthSq() < 1e-6) tmpR.set(1, 0, 0);
-        tmpR.normalize();
-        if (leaf) {
-          // Side-on to the parent->moon line: the big parent drifts out of frame instead of filling it.
-          tmpQ.crossVectors(tmpR, tmpN);
-          if (tmpQ.dot(cur.dir) < 0) tmpQ.negate();
-          want.dir.copy(tmpN).multiplyScalar(0.45).addScaledVector(tmpQ, 0.55).addScaledVector(tmpR, 0.8).normalize();
-        } else want.dir.copy(tmpN).multiplyScalar(0.9).addScaledVector(tmpR, h === spotIdx ? 0.3 : 0.45).normalize();
-      } else {
-        const e = 0.55;
-        want.dir.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
-      }
       if (!cardOn && phaseT > CARD_DELAY_S && phaseT < phaseLen - 1) {
         cardOn = true;
         hud.spotlight(b.id);
@@ -424,13 +470,13 @@ export function start(o: SceneOptions): void {
         cardOn = false;
         hud.spotlight(null);
       }
-    } else {
-      const e = 0.58 + fit.elev + Math.sin(t * 0.045) * 0.08;
-      want.dir.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
-      want.target.copy(uni.center);
-      want.dist = overviewDist(e) * fit.mul;
     }
-    const k = firstFrame ? 1 : 1 - Math.exp(-dt * (reduced ? 0.5 : 0.85));
+    // Reduced motion: no camera moves at all, the spotlight is the card and marker ring only.
+    zw = Math.max(0, Math.min(reduced ? 0 : 1, zw + ((spotting ? dt : -dt) / EASE_S)));
+    const s = zw * zw * (3 - 2 * zw);
+    want.target.copy(uni.center).lerp(spotPose.target, s);
+    want.dist = Math.exp(Math.log(ovDist) + (Math.log(Math.min(ovDist, spotPose.dist)) - Math.log(ovDist)) * s);
+    const k = firstFrame ? 1 : 1 - Math.exp(-dt * 2.2);
     if (firstFrame) cur.dir.copy(want.dir);
     firstFrame = false;
     cur.target.lerp(want.target, k);
@@ -445,7 +491,7 @@ export function start(o: SceneOptions): void {
       const ab = uni.bodies[uni.agents[0]];
       proj.copy(ab.pos).project(camera);
       const r = (Math.max(ab.size, 14 * uni.wpp) * 2.5 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(ab.pos));
-      const on = !cardOn && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95;
+      const on = !(cardOn && spotIdx === uni.agents[0]) && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95;
       // The label text only changes when the agent starts / stops working (no per-frame strings).
       const working = ab.think > 0.02;
       let text: string | undefined;
@@ -454,7 +500,7 @@ export function start(o: SceneOptions): void {
         agLabel = ab.e.label;
         text = working ? agLabel + ' · working' : agLabel;
       }
-      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 4, on, text);
+      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 4, on, text, r + 4);
     } else hud.tag('ag', 0, 0, false);
     // The sun wears the gateway's name (only when a real core entity exists).
     {
@@ -463,19 +509,19 @@ export function start(o: SceneOptions): void {
       const off = (2.6 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(cb.pos));
       const x = ((proj.x + 1) / 2) * W;
       const y = ((1 - proj.y) / 2) * H + off + 4;
-      hud.tag('core', x, y, !!cb.id && phase === 'overview' && !cardOn && focus < 0.2 && proj.z < 1, cb.e.label);
+      hud.tag('core', x, y, !!cb.id && !(cardOn && spotIdx === 0) && proj.z < 1, cb.e.label, off + 4);
     }
-    // Galaxies wear their host name under the bulge, overview only.
+    // Galaxies wear their host name under the bulge (not the spotlit one while its card names it).
     for (let gi = 0; gi < uni.galaxies.length && gi < 12; gi++) {
       const g = uni.galaxies[gi];
       const hb = uni.bodies[g.body];
       proj.copy(hb.pos).project(camera);
       const d = Math.max(1, camera.position.distanceTo(hb.pos));
-      const off = (g.radius * 0.2 * U.uScale.value) / pr / d;
+      const off = (g.radius * 0.36 * U.uScale.value) / pr / d; // below the bright bulge, on the faint outer disc
       const x = ((proj.x + 1) / 2) * W;
       const y = ((1 - proj.y) / 2) * H + off + 6;
-      const on = phase === 'overview' && !cardOn && focus < 0.2 && proj.z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
-      hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label);
+      const on = !(cardOn && spotIdx === g.body) && proj.z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
+      hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label, off + 6);
     }
     for (let gi = uni.galaxies.length; gi < hostTags; gi++) hud.tag(HOST_TAGS[gi], 0, 0, false);
     hostTags = Math.max(hostTags, Math.min(12, uni.galaxies.length));
@@ -523,7 +569,7 @@ export function start(o: SceneOptions): void {
     const dtMs = now - last;
     last = now;
     lastFrame = now;
-    const dt = Math.min(0.1, dtMs / 1000);
+    const dt = Math.min(0.1, dtMs / 1000) * dbgSpeed;
 
     if (adaptive && dtMs < 1000) {
       samples[ns++ % samples.length] = dtMs;
@@ -557,11 +603,16 @@ export function start(o: SceneOptions): void {
     clock += dt * motion;
     U.uTime.value = clock;
     // Spotlight focus: everything else dims a little so the subject reads at a glance.
-    focus += ((phase === 'spot' && phaseT > 1 ? 1 : 0) - focus) * Math.min(1, dt * 1.2);
+    focus += ((phase === 'spot' && phaseT > 1 ? SPOT_FOCUS : 0) - focus) * Math.min(1, dt * 1.2);
+    if (dimmed && phase !== 'spot' && focus < 0.01) {
+      dimmed = false;
+      uni.setSpotlight(-1);
+    }
     uni.wpp = (cur.dist * pr) / U.uScale.value;
     U.uNear.value = 0.5 + (cur.dist * 0.55 - 0.5) * focus;
     uni.update(clock, dt, motion, focus);
     autopilot(dt, clock);
+    hud.declutter(now);
 
     if (level === 0) composer.render(dt);
     else renderer.render(scene, camera);
@@ -583,6 +634,7 @@ export function start(o: SceneOptions): void {
       extent: uni.extent,
       phase,
       phaseT: +phaseT.toFixed(1),
+      zw: +zw.toFixed(2),
       spotId,
       replayLeft: replay.length,
       fit: { mul: +fit.mul.toFixed(2), ox: Math.round(fit.ox), oy: Math.round(fit.oy), lim: [...lim].map(Math.round), lay },
@@ -602,6 +654,10 @@ export function start(o: SceneOptions): void {
       overview(s = 60) {
         endSpot();
         phaseLen = s;
+      },
+      /** Sim-time multiplier, for capturing camera sequences on slow software renderers. */
+      speed(k = 1) {
+        dbgSpeed = Math.max(0.1, Math.min(20, k));
       },
       fire(e: LabEvent) {
         hud.events([e]);

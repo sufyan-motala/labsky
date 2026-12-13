@@ -63,17 +63,9 @@ store.on((c) => {
     });
 });
 
-let firstLink = true;
-connect(store, (up) => {
-  hud.setLink(up);
-  if (up && firstLink) {
-    firstLink = false;
-    hud.line('stream connected · ' + store.entities.size + ' entities', 'sys', 'labsky', Date.now());
-  } else if (!up && !firstLink) {
-    hud.line('stream lost · retrying (showing last known state)', 'warn', 'labsky', Date.now());
-    firstLink = true;
-  }
-});
+// Link state is shown in the activity heading, not as log lines: local timestamps would break the log's
+// strict time order against server event times.
+connect(store, (up) => hud.setLink(up));
 
 if (window.__LABSKY__) store.applySnapshot(window.__LABSKY__);
 else

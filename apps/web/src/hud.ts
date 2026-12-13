@@ -11,14 +11,15 @@ export function fmtRate(bytesPerSec: number): string {
   return fmtBytes(bytesPerSec) + '/s';
 }
 
-export function fmtBytes(b: number): string {
+/** `short` drops the decimal from 10 up (header: "11 KB/s" rather than "11.0 KB/s"). */
+export function fmtBytes(b: number, short = false): string {
   const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   let i = 0;
   while (b >= 1024 && i < u.length - 1) {
     b /= 1024;
     i++;
   }
-  return (b >= 100 || i === 0 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
+  return (b >= (short ? 10 : 100) || i === 0 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
 }
 
 const pad = (n: number) => (n < 10 ? '0' : '') + n;
@@ -56,6 +57,41 @@ export interface Layout {
 }
 
 const AGENT_ACTIVE_MS = 60_000;
+/** Header stats dropped first (in this order) when the one-line stat row would overflow. */
+const STAT_DROP = ['st-power', 'st-streams', 'st-dl', 'st-wan'];
+/** Host rows in the vitals strip (sorted by name, so the strip never reshuffles). */
+const MAX_VITALS = 4;
+/** Label declutter: at most this often (ms); in between labels just follow their anchors. */
+const DECLUTTER_MS = 250;
+/** Label priority (lower wins a collision): the gateway's sun, then hosts, the agent, the internet gateway. */
+const TAG_PRI: Record<string, number> = { core: 0, ag: 2, gw: 3 };
+/** Nudge candidates as (dx in label widths, dy in label heights), tried in order; the last choice is tried first. */
+const CAND = [0, 0, 0, 1.15, 0, -1.15, 0.62, 0.5, -0.62, 0.5, 0, 2.3];
+const NC = CAND.length / 2;
+const MAX_RECTS = 48;
+
+/** A floating scene label: anchor from the scene every frame, placement from the (throttled) declutter pass. */
+interface Tag {
+  el: HTMLElement;
+  pri: number;
+  x: number; // anchor, CSS px: label is centred on x, top edge at y
+  y: number;
+  gap: number; // distance from the body to the anchor: an "above" placement jumps over the body
+  want: boolean; // the scene wants it shown
+  ok: boolean; // the declutter pass found it a free spot
+  vis: boolean;
+  w: number; // measured size (0 = measure at the next declutter pass)
+  h: number;
+  dx: number; // eased nudge
+  dy: number;
+  tx: number; // nudge target
+  ty: number;
+  pick: number;
+  px: number; // last written position
+  py: number;
+}
+
+type LogLine = HTMLDivElement & { ts: number };
 
 export class Hud {
   private log = $('log');
@@ -80,6 +116,16 @@ export class Hud {
   private cardH = 160;
 
   private store: Store;
+  /** Called when the HUD's own content changes the free area (e.g. the vitals strip grows); the scene re-reads layout(). */
+  onLayout: (() => void) | null = null;
+  private W = 1;
+  private H = 1;
+  private top = 0;
+  private cardX = 0;
+  private cardY = 0;
+  private fitSig = '';
+  private vitalsHtml = '';
+  private vitalsRows = 0;
 
   constructor(store: Store) {
     this.store = store;
@@ -91,32 +137,50 @@ export class Hud {
     setInterval(tick, 5_000);
   }
 
-  /** One layout read, on resize / font-scale change only. */
+  /** Layout reads, on resize / font-scale change / vitals row count change only. */
   layout(): Layout {
+    // The log gets a whole number of lines, so the heading rule sits right on the oldest line (no half-line gap).
+    const log = this.log;
+    log.style.flex = '';
+    log.style.height = '';
+    const lh = parseFloat(getComputedStyle(log).lineHeight) || 20;
+    const n = Math.max(2, Math.floor((log.clientHeight + 2) / lh));
+    log.style.flex = 'none';
+    log.style.height = (n * lh).toFixed(2) + 'px';
     const top = $('top').getBoundingClientRect();
     const t = $('term').getBoundingClientRect();
-    // Portrait: the terminal's top padding is a transparent fade; the scene may use it down to the heading.
+    // Portrait: the terminal's top padding is a transparent fade; the scene may use it down to the first row
+    // (vitals strip, or the heading when there is none).
     const portrait = innerHeight >= innerWidth;
-    const h2 = portrait ? (($('term').firstElementChild as HTMLElement | null)?.getBoundingClientRect().top ?? t.top) - 8 : t.top;
+    const first = this.vitalsRows ? $('vitals') : ($('term').querySelector('h2') as HTMLElement);
+    const h2 = portrait ? first.getBoundingClientRect().top - 10 : t.top;
     this.term = { l: t.left, t: Math.max(t.top, h2), r: t.right, b: t.bottom };
+    this.W = innerWidth;
+    this.H = innerHeight;
+    this.top = top.bottom - 6;
+    for (const g of this.tagList) g.w = 0; // font scale may have changed
+    this.fitSig = '';
+    this.fitStats();
     return {
-      top: top.bottom - 6,
+      top: this.top,
       term: this.term,
       portrait,
     };
   }
 
-  /** Screen anchor for the internet gateway label (or hidden). */
-  private tags = new Map<string, { x: number; y: number; on: boolean }>();
-  private tagEls = new Map<string, HTMLElement>();
+  private tags = new Map<string, Tag>();
+  /** Tags in priority order (kept sorted on insert, so the declutter pass never sorts). */
+  private tagList: Tag[] = [];
+  private rects = new Float32Array(MAX_RECTS * 4);
+  private dcT = 0;
   /**
-   * A small floating label pinned to a scene point (the internet gateway, the agent, host galaxies).
-   * Unknown ids get an element created on first use. Writes only on change.
+   * A floating label pinned to a scene point (the internet gateway, the agent, host galaxies), called every
+   * frame. Unknown ids get an element created on first use. Writes only on change, allocates nothing.
    */
-  tag(id: string, x: number, y: number, on: boolean, text?: string): void {
-    let el = this.tagEls.get(id);
-    if (!el) {
-      el = document.getElementById(id) || undefined;
+  tag(id: string, x: number, y: number, on: boolean, text?: string, gap = 0): void {
+    let g = this.tags.get(id);
+    if (!g) {
+      let el = document.getElementById(id);
       if (!el) {
         if (!on) return;
         el = document.createElement('div');
@@ -124,23 +188,121 @@ export class Hud {
         el.className = 'tag host';
         $('stage').append(el);
       }
-      this.tagEls.set(id, el);
+      g = { el, pri: TAG_PRI[id] ?? 1, x, y, gap, want: false, ok: false, vis: false, w: 0, h: 0, dx: 0, dy: 0, tx: 0, ty: 0, pick: 0, px: -1e4, py: -1e4 };
+      this.tags.set(id, g);
+      let i = this.tagList.length;
+      while (i > 0 && this.tagList[i - 1].pri > g.pri) i--;
+      this.tagList.splice(i, 0, g);
     }
-    let st = this.tags.get(id);
-    if (!st) this.tags.set(id, (st = { x: -1, y: -1, on: false }));
-    if (text !== undefined) setText(el, text);
-    if (on !== st.on) {
-      st.on = on;
-      el.classList.toggle('on', on);
+    if (text !== undefined && g.el.textContent !== text) {
+      g.el.textContent = text;
+      g.w = 0;
+      this.dcT = 0; // new size: re-place on this frame, not up to DECLUTTER_MS later
     }
-    if (!on || (Math.abs(x - st.x) < 0.5 && Math.abs(y - st.y) < 0.5)) return;
-    st.x = x;
-    st.y = y;
-    el.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translateX(-50%)`;
+    g.x = x;
+    g.y = y;
+    g.gap = gap;
+    g.want = on;
+    const vis = on && g.ok;
+    if (vis !== g.vis) {
+      g.vis = vis;
+      g.el.classList.toggle('on', vis);
+    }
+    if (!vis) return;
+    g.dx += (g.tx - g.dx) * 0.18;
+    g.dy += (g.ty - g.dy) * 0.18;
+    const px = Math.round(x + g.dx);
+    const py = Math.round(y + g.dy);
+    if (px === g.px && py === g.py) return;
+    g.px = px;
+    g.py = py;
+    g.el.style.transform = `translate3d(${px}px,${py}px,0) translateX(-50%)`;
   }
 
+  /**
+   * Screen-space label declutter, throttled to a few times a second (the scene calls it every frame). Labels are
+   * placed in priority order; a label that would overlap one already placed (or the spotlight card, or leave the
+   * sky between the top bar and the terminal) is nudged to the first free candidate spot, else hidden.
+   */
+  declutter(now: number): void {
+    if (now - this.dcT < DECLUTTER_MS) return;
+    this.dcT = now;
+    const R = this.rects;
+    let n = 0;
+    if (this.cardOn) {
+      R[0] = this.cardX - 8;
+      R[1] = this.cardY - 8;
+      R[2] = this.cardX + this.cardW + 8;
+      R[3] = this.cardY + this.cardH + 8;
+      n = 1;
+    }
+    // Landscape: the terminal box floats over the sky, so it is an obstacle too.
+    const T = this.term;
+    if (T.r > T.l && innerHeight < innerWidth) {
+      const o = n * 4;
+      R[o] = T.l;
+      R[o + 1] = T.t;
+      R[o + 2] = T.r;
+      R[o + 3] = T.b;
+      n++;
+    }
+    const minY = this.top + 4;
+    const maxY = T.r > T.l && innerHeight >= innerWidth ? T.t + 6 : this.H - 6;
+    for (const g of this.tagList) {
+      if (!g.want) {
+        g.ok = false;
+        continue;
+      }
+      if (!g.w) {
+        // One layout read per label text / font change, never per frame.
+        g.w = g.el.offsetWidth;
+        g.h = g.el.offsetHeight;
+      }
+      const pad = g.ok ? 4 : 10; // hysteresis: a hidden label needs clearly free sky to come back
+      let found = -1;
+      let fx = 0;
+      let fy = 0;
+      for (let c = -1; c < NC && found < 0; c++) {
+        const k = c < 0 ? g.pick : c;
+        if (c === g.pick) continue;
+        let l = g.x + CAND[k * 2] * g.w - g.w / 2;
+        l = Math.max(4, Math.min(this.W - 4 - g.w, l));
+        const cy = CAND[k * 2 + 1];
+        const t = g.y + cy * g.h - (cy < 0 ? 2 * g.gap : 0);
+        if (t < minY || t + g.h > maxY) continue;
+        let free = true;
+        for (let j = 0; j < n && free; j++) {
+          const o = j * 4;
+          free = l + g.w + pad <= R[o] || l - pad >= R[o + 2] || t + g.h + pad <= R[o + 1] || t - pad >= R[o + 3];
+        }
+        if (free) {
+          found = k;
+          fx = l + g.w / 2 - g.x;
+          fy = t - g.y;
+        }
+      }
+      g.ok = found >= 0;
+      if (!g.ok) continue;
+      g.pick = found;
+      g.tx = fx;
+      g.ty = fy;
+      if (n < MAX_RECTS) {
+        const o = n * 4;
+        R[o] = g.x + fx - g.w / 2;
+        R[o + 1] = g.y + fy;
+        R[o + 2] = R[o] + g.w;
+        R[o + 3] = R[o + 1] + g.h;
+        n++;
+      }
+    }
+  }
+
+  /** Stream status lives in the activity heading (a status, not a log line, so the log stays in time order). */
   setLink(up: boolean): void {
-    $('link').classList.toggle('down', !up);
+    const el = $('link');
+    el.classList.toggle('down', !up);
+    setText(el, up ? 'live' : 'reconnecting');
+    el.title = up ? 'live stream' : 'stream lost · showing last known state';
   }
 
   /** Top bar numbers; cheap enough to run on every delta. */
@@ -172,16 +334,78 @@ export class Hud {
     const wan = $('st-wan');
     if (m && (m.rx != null || m.tx != null)) {
       wan.classList.remove('hide');
-      setText($('n-wan'), '↓' + fmtRate(m.rx || 0) + ' ↑' + fmtRate(m.tx || 0));
+      setText($('n-wan'), '↓' + fmtBytes(m.rx || 0, true) + '/s ↑' + fmtBytes(m.tx || 0, true) + '/s');
     } else wan.classList.add('hide');
-    // Optional stats: shown only when some source reports them.
+    // Optional stats: shown only when some source reports them, and (streams, downloads) only while non-zero,
+    // so an idle lab keeps a short one-line header.
     const streams = sumMetric(s.entities.values(), 'streams', WORK);
-    stat('st-streams', 'n-streams', streams, (v) => String(Math.round(v)));
+    stat('st-streams', 'n-streams', streams >= 0.5 ? streams : NaN, (v) => String(Math.round(v)));
     const dl = sumMetric(s.entities.values(), 'dl', WORK);
-    stat('st-dl', 'n-dl', dl, (v) => '↓' + fmtRate(v));
+    stat('st-dl', 'n-dl', dl >= 1 ? dl : NaN, (v) => '↓' + fmtBytes(v, true) + '/s');
     const power = sumMetric(s.entities.values(), 'power', MACHINES);
     stat('st-power', 'n-power', power, fmtWatts);
     this.agentStatus();
+    this.vitals();
+    this.fitStats();
+  }
+
+  /**
+   * Keep the stat row on one line: when it would overflow, hide the lowest-priority stats (STAT_DROP order).
+   * Layout is read only when the visible set, the text length or the width changed.
+   */
+  private fitStats(): void {
+    const st = $('stats');
+    let sig = innerWidth + ':' + st.textContent!.length;
+    for (const c of st.children) sig += c.classList.contains('hide') ? 'h' : 'v';
+    if (sig === this.fitSig) return;
+    this.fitSig = sig;
+    for (const id of STAT_DROP) $(id).classList.remove('fit');
+    for (const id of STAT_DROP) {
+      if (st.scrollWidth <= st.clientWidth + 1) break;
+      const el = $(id);
+      if (!el.classList.contains('hide')) el.classList.add('fit');
+    }
+  }
+
+  /** Vitals strip: one compact line of live numbers per host (cpu, mem, gpu if any, temperature). */
+  private vitals(): void {
+    const hosts: Entity[] = [];
+    for (const e of this.store.entities.values()) if (e.kind === 'host') hosts.push(e);
+    hosts.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
+    hosts.length = Math.min(hosts.length, MAX_VITALS);
+    let gpu = false;
+    let temp = false;
+    let any = false;
+    for (const h of hosts) {
+      const m = h.metrics || {};
+      if (m.gpu != null) gpu = true;
+      if (m.temp != null) temp = true;
+      if (m.cpu != null || m.mem != null) any = true;
+    }
+    let html = '';
+    if (any)
+      for (const h of hosts) {
+        const m = h.metrics || {};
+        html += `<b class="${h.status}">${esc(h.label)}</b>`;
+        html += vbar('cpu', m.cpu, false);
+        html += vbar('mem', m.mem, true);
+        if (gpu) html += m.gpu == null ? '<span class="na">–</span>' : vbar('gpu', m.gpu, false);
+        if (temp) {
+          const t = m.temp;
+          const sev = t == null ? '' : t >= 85 ? 'crit' : t >= 75 ? 'warn' : '';
+          html += t == null ? '<span></span>' : `<span><em class="${sev}">${Math.round(t)}°C</em></span>`;
+        }
+      }
+    if (html === this.vitalsHtml) return;
+    this.vitalsHtml = html;
+    const el = $('vitals');
+    el.style.gridTemplateColumns = `max-content repeat(${gpu ? 3 : 2},minmax(0,1fr))${temp ? ' max-content' : ''}`;
+    el.innerHTML = html;
+    const rows = any ? hosts.length : 0;
+    if (rows !== this.vitalsRows) {
+      this.vitalsRows = rows;
+      this.onLayout?.();
+    }
   }
 
   /** "active" when an agent acted in the last minute, else "idle"; plus actions in the last hour. */
@@ -214,14 +438,18 @@ export class Hud {
   }
 
   line(text: string, level: string, source: string, ts: number, agent = false): void {
-    const div = document.createElement('div');
+    const div = document.createElement('div') as LogLine;
+    div.ts = ts;
     div.className = agent ? level + ' agent' : level;
     const t = document.createElement('time');
     t.textContent = hms(ts);
     const s = document.createElement('em');
     s.textContent = source;
     div.append(t, s, text);
-    this.log.append(div);
+    // Strict time order: a late-arriving older event slots in where it belongs.
+    let ref: Element | null = null;
+    for (let c = this.log.lastElementChild; c && (c as LogLine).ts > ts; c = c.previousElementSibling) ref = c;
+    this.log.insertBefore(div, ref);
     while (this.log.childElementCount > MAX_LINES) this.log.firstElementChild!.remove();
   }
 
@@ -291,13 +519,16 @@ export class Hud {
     const gap = 110;
     const right = x < w - cw - ring - gap - 20;
     let cx = Math.max(12, right ? x + ring + gap : x - ring - gap - cw);
-    let cy = Math.min(Math.max(y - ch - 40, 96), h - ch - 12);
+    const minY = this.top + 24; // clear of the header, whatever its height
+    let cy = Math.min(Math.max(y - ch - 40, minY), h - ch - 12);
     // Never over the terminal: lift the card above it, or slide it right of it.
     const T = this.term;
     if (T.r > T.l && cx < T.r && cx + cw > T.l && cy + ch > T.t - 10) {
-      if (T.t - ch - 14 >= 96) cy = T.t - ch - 14;
+      if (T.t - ch - 14 >= minY) cy = T.t - ch - 14;
       else cx = T.r + 16;
     }
+    this.cardX = cx;
+    this.cardY = cy;
     this.card.style.transform = `translate3d(${Math.round(cx)}px,${Math.round(cy)}px,0)`;
     const sx = x.toFixed(1);
     const sy = y.toFixed(1);
@@ -375,6 +606,14 @@ function stat(box: string, val: string, v: number, fmt: (v: number) => string): 
   const on = Number.isFinite(v);
   $(box).classList.toggle('hide', !on);
   if (on) setText($(val), fmt(v));
+}
+
+/** One vitals cell: caption, thin bar, percentage. Capacity metrics (mem) turn amber/red when nearly full. */
+function vbar(name: string, v: number | undefined, capacity: boolean): string {
+  if (v == null || !Number.isFinite(v)) return '<span></span>';
+  const f = Math.max(0, Math.min(1, v));
+  const cls = name === 'gpu' ? 'gpu' : capacity ? (f >= 0.9 ? 'crit' : f >= 0.75 ? 'warn' : '') : '';
+  return `<span><i>${name}</i><s><u class="${cls}" style="width:${(f * 100).toFixed(0)}%"></u></s><em class="${capacity ? cls : ''}">${Math.round(f * 100)}%</em></span>`;
 }
 
 function childSummary(store: Store, e: Entity): string {

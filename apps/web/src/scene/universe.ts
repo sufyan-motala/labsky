@@ -1695,19 +1695,6 @@ export class Universe {
     return -1;
   }
 
-  /** Spotlight framing distance for a body. */
-  frameDist(i: number): number {
-    const b = this.bodies[i];
-    if (b.kind === 'host') return this.galaxies[b.galaxy].radius * 2.3;
-    if (b.kind === 'core') return 26;
-    let moons = 0;
-    for (const x of this.bodies) if (x.parent === i) moons = Math.max(moons, x.r);
-    if (b.kind === 'agent') return Math.max(9, (Math.max(b.size * 2.6, moons) + 1) * 5);
-    // Leaf bodies (moons, probes, disks): close in so the subject fills a good part of the frame.
-    if (!moons) return clamp(b.size * 9 + 1, 2.4, 5.5);
-    return Math.max(6, (Math.max(b.size, moons) + 0.8) * 3.8);
-  }
-
   dispose(): void {
     for (const d of this.disposables) d.dispose();
     this.disposables = [];
