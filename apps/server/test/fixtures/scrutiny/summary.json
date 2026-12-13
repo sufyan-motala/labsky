@@ -1,0 +1,294 @@
+{
+  "data": {
+    "summary": {
+      "0x5000c500aaaa0001": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0001",
+          "device_name": "sdc",
+          "device_uuid": "",
+          "device_serial_id": "ata-ST4000DM004-2CV104_SERIAL0001",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "ST4000DM004-2CV104",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0001",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "",
+          "host_id": "",
+          "device_status": 0
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:03Z",
+          "temp": 30,
+          "power_on_hours": 44615
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-03T01:00:00Z",
+            "temp": 28
+          },
+          {
+            "date": "2026-12-06T01:42:18.147846618Z",
+            "temp": 28
+          }
+        ]
+      },
+      "0x5000c500aaaa0002": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0002",
+          "device_name": "sdb",
+          "device_uuid": "",
+          "device_serial_id": "ata-ST4000DM004-2CV104_SERIAL0002",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "ST4000DM004-2CV104",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0002",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "",
+          "host_id": "",
+          "device_status": 0
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:02Z",
+          "temp": 32,
+          "power_on_hours": 44615
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-03T01:00:00Z",
+            "temp": 29
+          },
+          {
+            "date": "2026-12-06T01:42:18.147846618Z",
+            "temp": 30
+          }
+        ]
+      },
+      "0x0000000000000001": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x0000000000000001",
+          "device_name": "nvme0",
+          "device_uuid": "",
+          "device_serial_id": "nvme-WDS100T3X0C-00SJG0_SERIAL0003",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "WDS100T3X0C-00SJG0",
+          "interface_type": "",
+          "interface_speed": "",
+          "serial_number": "SERIAL0003",
+          "firmware": "111110WD",
+          "rotational_speed": 0,
+          "capacity": 1000204886016,
+          "form_factor": "",
+          "smart_support": false,
+          "device_protocol": "NVMe",
+          "device_type": "nvme",
+          "label": "",
+          "host_id": "",
+          "device_status": 0
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:03Z",
+          "temp": 54,
+          "power_on_hours": 44429
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-07T22:00:00Z",
+            "temp": 44
+          },
+          {
+            "date": "2026-12-08T06:00:00Z",
+            "temp": 42
+          }
+        ]
+      },
+      "0x5000c500aaaa0004": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0004",
+          "device_name": "sdd",
+          "device_uuid": "",
+          "device_serial_id": "ata-ST4000DM004-2CV104_SERIAL0004",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "ST4000DM004-2CV104",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0004",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "parity",
+          "host_id": "Nas.example.lan",
+          "device_status": 1
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:03Z",
+          "temp": 41,
+          "power_on_hours": 1000
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-03T01:00:00Z",
+            "temp": 28
+          },
+          {
+            "date": "2026-12-06T01:42:18.147846618Z",
+            "temp": 28
+          }
+        ]
+      },
+      "0x5000c500aaaa0005": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0005",
+          "device_name": "sde",
+          "device_uuid": "",
+          "device_serial_id": "ata-ST4000DM004-2CV104_SERIAL0005",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "ST4000DM004-2CV104",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0005",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "",
+          "host_id": "",
+          "device_status": 2
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:03Z",
+          "temp": 30,
+          "power_on_hours": 44615
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-03T01:00:00Z",
+            "temp": 28
+          },
+          {
+            "date": "2026-12-06T01:42:18.147846618Z",
+            "temp": 28
+          }
+        ]
+      },
+      "0x5000c500aaaa0006": {
+        "device": {
+          "archived": true,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0006",
+          "device_name": "sdf",
+          "device_uuid": "",
+          "device_serial_id": "x",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "ST4000DM004-2CV104",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0006",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "",
+          "host_id": "",
+          "device_status": 0
+        },
+        "smart": {
+          "collector_date": "2026-12-12T05:00:03Z",
+          "temp": 30,
+          "power_on_hours": 44615
+        },
+        "temp_history": [
+          {
+            "date": "2026-12-03T01:00:00Z",
+            "temp": 28
+          },
+          {
+            "date": "2026-12-06T01:42:18.147846618Z",
+            "temp": 28
+          }
+        ]
+      },
+      "0x5000c500aaaa0007": {
+        "device": {
+          "archived": false,
+          "CreatedAt": "2026-01-01T00:00:00Z",
+          "UpdatedAt": "2026-12-01T00:00:00Z",
+          "DeletedAt": null,
+          "wwn": "0x5000c500aaaa0007",
+          "device_name": "",
+          "device_uuid": "",
+          "device_serial_id": "x",
+          "device_label": "",
+          "manufacturer": "",
+          "model_name": "WDC WD80EFZX",
+          "interface_type": "",
+          "interface_speed": "6.0 Gb/s",
+          "serial_number": "SERIAL0007",
+          "firmware": "0001",
+          "rotational_speed": 5425,
+          "capacity": 4000787030016,
+          "form_factor": "3.5 inches",
+          "smart_support": false,
+          "device_protocol": "ATA",
+          "device_type": "sat",
+          "label": "",
+          "host_id": "",
+          "device_status": 8
+        },
+        "temp_history": []
+      }
+    }
+  },
+  "success": true
+}

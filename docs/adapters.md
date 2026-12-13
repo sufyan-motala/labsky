@@ -45,9 +45,40 @@ an empty list: that would wipe your bodies from the sky.
 changes on restart (a container id changes on every recreate). Positions are seeded from the id, so a stable id
 also means a stable place in the sky.
 
-**Link with `parent`.** `parent` is the id of the body this one orbits: a VM's parent is its node, a container's is
-its stack, a disk's is its host. It may point at another adapter's entity, but that only works while that source is
-enabled, so prefer parents your own adapter reports.
+**Link with `parent`.** `parent` is the body this one orbits: a VM's parent is its node, a container's is its stack,
+a disk's is its host. It is an entity id or a reference (see below). A parent that does not resolve is not an error:
+the body floats free until it does.
+
+## Merging: keys, weak and references
+
+Several sources often see the same thing: Docker and node_exporter both see the host, Docker and Tautulli both see
+Plex. The store merges them into one body before anything is sent (rules in `AGENTS.md`, "Stitching (server)").
+
+**`keys`** say what an entity is, independent of the source. Entities sharing any key become one body. Lower-case,
+with these namespaces: `host:<short hostname>` (lower-cased, domain stripped: use `hostKey()` from `keys.ts`),
+`ip:<addr>`, `mac:<aa:bb:..>`, `svc:<container or service name>`, `app:<app name>`, `stack:<name>`,
+`disk:<wwn>`, `agent:<name>`, `core`. A key must be unique within your own adapter's output: two of your entities
+sharing a key would be merged with each other (Docker leaves out `app:`/`svc:` keys that two containers share).
+
+**Which entity wins.** The merged body takes id, kind and label from the earliest non-`weak` entity in adapter
+registration order (`adapters/index.ts`). Metrics are a union; non-weak values win. Status is the worst one, except
+that `down`/`unknown` from a weak entity never override a non-weak one. Ids of every member keep working: parents,
+edges and events that point at any of them follow the merged body.
+
+**`weak: true`** marks an entity that only fills gaps: Docker's host (its cpu is a sum of containers, so
+node_exporter's real number should win), and API adapters that describe an app which usually also runs as a
+container (Tautulli's `plex`, SABnzbd), so the container stays the primary body and the API adds `streams`/`dl`.
+
+**References** may be used wherever an id is expected (`parent`, edge `from`/`to`, event `actor`/`target`):
+
+| Form | Means |
+|---|---|
+| `docker:box/plex` | that entity id (or any id merged into it) |
+| `key:host:box` | the entity carrying that key: the usual way to attach to another source's host |
+| `~plex` | first entity whose label contains `plex`, case-insensitive; an exact label wins, and for parents a host beats a stack beats a service |
+
+Prefer `key:` refs over another adapter's ids: they survive that adapter's id scheme and work with any source that
+reports the same machine. Scrutiny, for example, sets a drive's parent to `key:host:<host_id>`.
 
 **Pick the right `kind`.** `core`, `host`, `stack`, `service`, `device`, `client`, `disk`, `agent`, `probe`. See the
 mapping table in `AGENTS.md`. When unsure: machines are `host`, groups are `stack`, single workloads are `service`.
@@ -117,7 +148,7 @@ Add every new variable to the configuration table in `README.md`.
 ## Registering
 
 `apps/server/src/adapters/index.ts` builds the list of enabled adapters from the config. Add yours there behind its
-`enabled` flag. In demo mode only the demo adapter runs, so you do not need to handle `DEMO`.
+`enabled` flag. `DEMO=1` adds the demo adapter alongside every other enabled source; your adapter does not need to handle it.
 
 ## Shape of a typical adapter
 
@@ -195,6 +226,7 @@ Run `npm test` and `npm run typecheck`. Then try it for real with the source con
 - [ ] `poll` returns the full picture and throws on failure
 - [ ] ids prefixed with the adapter id and stable across restarts
 - [ ] `parent` links set; `kind`, `status`, `category` chosen deliberately
+- [ ] `keys` for anything another source may also report; `weak` if your numbers are partial
 - [ ] metrics use the well-known keys and units (fractions, bytes, bytes/s)
 - [ ] events only on changes, short text, `target` set when there is one
 - [ ] config in `config.ts`, off unless configured, documented in `README.md`

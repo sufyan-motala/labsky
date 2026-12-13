@@ -1,0 +1,78 @@
+import unittest
+
+from . import load_feed
+
+f = load_feed()
+
+ENTITIES = [
+    {"id": "core", "kind": "core", "label": "gateway"},
+    {"id": "agent:jarvis", "kind": "agent", "label": "jarvis"},
+    {"id": "h:atlas", "kind": "host", "label": "atlas", "keys": ["host:atlas", "ip:10.0.0.5"]},
+    {"id": "h:nimbus", "kind": "host", "label": "nimbus"},
+    {"id": "s:media", "kind": "stack", "label": "media"},            # generic word: never a target
+    {"id": "s:arr", "kind": "stack", "label": "arr-stack"},
+    {"id": "svc:sonarr", "kind": "service", "label": "sonarr", "keys": ["svc:sonarr"]},
+    {"id": "svc:sonarr-4k", "kind": "service", "label": "sonarr-4k"},
+    {"id": "svc:plex", "kind": "service", "label": "Plex"},
+    {"id": "svc:db", "kind": "service", "label": "db"},              # too short
+    {"id": "svc:app", "kind": "service", "label": "whatever", "keys": ["app:immich"]},
+    {"id": "dev:ap", "kind": "device", "label": "ap-upstairs"},      # not a target kind
+    "garbage", {"kind": "service"}, {"id": 5, "kind": "service", "label": "x"},
+]
+
+
+class TargetTests(unittest.TestCase):
+    def setUp(self):
+        self.idx = f.TargetIndex(ENTITIES, actor="agent:jarvis")
+
+    def m(self, *texts):
+        return self.idx.match(list(texts))
+
+    def test_whole_word(self):
+        self.assertEqual(self.m("docker restart sonarr"), "svc:sonarr")
+        self.assertEqual(self.m("/mnt/user/appdata/sonarr/config.xml"), "svc:sonarr")
+        self.assertIsNone(self.m("sonarrific"))
+        self.assertIsNone(self.m("presonarr"))
+        self.assertEqual(self.m("restart PLEX now"), "svc:plex")
+
+    def test_most_specific_wins(self):
+        self.assertEqual(self.m("ssh atlas docker logs sonarr"), "svc:sonarr")
+        self.assertEqual(self.m("on atlas, the arr-stack"), "s:arr")
+        self.assertEqual(self.m("uptime on atlas"), "h:atlas")
+        self.assertEqual(self.m("check sonarr-4k"), "svc:sonarr-4k")  # longer term beats its prefix
+
+    def test_skips_generic_short_and_non_target_kinds(self):
+        self.assertIsNone(self.m("the media stack db on ap-upstairs via gateway"))
+        self.assertIsNone(self.m("jarvis"))
+
+    def test_keys_are_terms(self):
+        self.assertEqual(self.m("open immich"), "svc:app")
+
+    def test_hosts(self):
+        self.assertEqual(self.idx.host("atlas"), ("h:atlas", "atlas"))
+        self.assertEqual(self.idx.host("ATLAS.lan"), ("h:atlas", "atlas"))
+        self.assertIsNone(self.idx.host("sonarr"))
+
+    def test_empty_index(self):
+        self.assertIsNone(f.TargetIndex([]).match(["sonarr"]))
+        self.assertIsNone(f.TargetIndex(None).match(["sonarr"]))
+
+    def test_only_allowlisted_tools_are_scanned(self):
+        feed = f.Feed(config_getter=lambda: f.Config("http://x", "t", "agent:jarvis", "jarvis", True),
+                      start_thread=False)
+        feed.index = self.idx
+        self.assertEqual(f.phrase_for_tool(feed, "terminal", {"command": "docker restart sonarr"})[1], "svc:sonarr")
+        self.assertEqual(f.phrase_for_tool(feed, "write_file", {"path": "/x", "content": "plex"})[1], "svc:plex")
+        self.assertEqual(f.phrase_for_tool(feed, "browser_exec", {"code": "goto_url('http://sonarr:8989')"})[1],
+                         "svc:sonarr")
+        self.assertIsNone(f.phrase_for_tool(feed, "memory", {"action": "add", "content": "loves plex"})[1])
+        self.assertIsNone(f.phrase_for_tool(feed, "send_message", {"text": "watch plex tonight?"})[1])
+        self.assertIsNone(f.phrase_for_tool(feed, "web_search", {"query": "sonarr setup"})[1])
+
+    def test_scan_is_bounded(self):
+        big = "x" * (f.SCAN_MAX_CHARS + 10) + " sonarr"
+        self.assertIsNone(self.idx.match(f._strings({"a": big})))
+
+
+if __name__ == "__main__":
+    unittest.main()

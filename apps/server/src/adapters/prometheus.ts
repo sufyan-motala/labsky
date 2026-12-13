@@ -1,0 +1,73 @@
+// Generic Prometheus adapter: a handful of instant queries per poll, turned into hosts, the gateway, network devices,
+// clients, probes and container metrics by built-in presets (see prometheus-map.ts and docs/prometheus.md).
+// Read-only: POST /api/v1/query only (POST so long batched expressions never hit URL length limits).
+import type { NewEvent } from '../store.ts';
+import type { Adapter, PollResult } from './types.ts';
+import {
+  type PromData,
+  type PromSeries,
+  type QueryName,
+  buildQueries,
+  mapPrometheus,
+  newTransitionState,
+  transitions,
+} from './prometheus-map.ts';
+
+/** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
+class QueryError extends Error {}
+
+async function instantQuery(base: URL, expr: string, signal: AbortSignal): Promise<PromSeries[]> {
+  const res = await fetch(new URL('api/v1/query', base), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ query: expr }),
+    signal,
+  }).catch((err: Error & { cause?: { code?: string; message?: string } }) => {
+    if (signal.aborted) throw err;
+    throw new Error(`prometheus ${base.host}: ${err.cause?.code ?? err.cause?.message ?? err.message}`);
+  });
+  const body = (await res.json().catch(() => null)) as {
+    status?: string;
+    error?: string;
+    data?: { resultType?: string; result?: PromSeries[] };
+  } | null;
+  if (body?.status === 'error') throw new QueryError(body.error ?? `HTTP ${res.status}`);
+  if (!res.ok || !body) throw new Error(`prometheus ${base.host}: HTTP ${res.status}`);
+  return body.data?.resultType === 'vector' ? (body.data.result ?? []) : [];
+}
+
+export function createPrometheusAdapter(opts: { url: string; intervalMs: number; hostLabel?: string }): Adapter {
+  const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
+  const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
+  const state = newTransitionState();
+  let emit: ((e: NewEvent) => void) | null = null;
+
+  async function poll(signal: AbortSignal): Promise<PollResult> {
+    const settled = await Promise.allSettled(queries.map(([, q]) => instantQuery(base, q, signal)));
+    const data: PromData = {};
+    let rejected = 0;
+    for (let i = 0; i < settled.length; i++) {
+      const r = settled[i];
+      if (r.status === 'fulfilled') data[queries[i][0]] = r.value;
+      else if (r.reason instanceof QueryError) rejected++; // that preset sits this poll out
+      else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
+    }
+    if (rejected === queries.length) throw new Error('prometheus rejected every query');
+    const result = mapPrometheus(data, { hostLabel: opts.hostLabel });
+    for (const e of transitions(state, result.entities)) emit?.(e);
+    return result;
+  }
+
+  return {
+    id: 'prometheus',
+    label: 'prometheus',
+    intervalMs: opts.intervalMs,
+    poll,
+    start(fn) {
+      emit = fn;
+    },
+    stop() {
+      emit = null;
+    },
+  };
+}

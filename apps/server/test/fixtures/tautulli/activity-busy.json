@@ -1,0 +1,69 @@
+{
+  "response": {
+    "result": "success",
+    "message": null,
+    "data": {
+      "stream_count": "2",
+      "sessions": [
+        {
+          "session_key": "11",
+          "session_id": "sess11",
+          "user": "alice",
+          "friendly_name": "Alice",
+          "user_id": 111,
+          "full_title": "Big Buck Bunny",
+          "title": "Big Buck Bunny",
+          "grandparent_title": "",
+          "media_type": "movie",
+          "transcode_decision": "direct play",
+          "video_decision": "direct play",
+          "video_full_resolution": "1080p",
+          "stream_video_full_resolution": "1080p",
+          "video_resolution": "1080",
+          "stream_video_resolution": "1080",
+          "state": "playing",
+          "bandwidth": "12000",
+          "location": "lan",
+          "player": "Living Room TV",
+          "platform": "Android",
+          "product": "Plex for Android (TV)",
+          "ip_address": "192.0.2.10",
+          "progress_percent": "42",
+          "quality_profile": "Original"
+        },
+        {
+          "session_key": "12",
+          "session_id": "sess12",
+          "user": "bob",
+          "friendly_name": "Bob",
+          "user_id": 112,
+          "full_title": "Example Show - Pilot",
+          "title": "Pilot",
+          "grandparent_title": "Example Show",
+          "media_type": "episode",
+          "transcode_decision": "transcode",
+          "video_decision": "transcode",
+          "video_full_resolution": "4k",
+          "stream_video_full_resolution": "720p",
+          "video_resolution": "4k",
+          "stream_video_resolution": "720",
+          "state": "playing",
+          "bandwidth": "4000",
+          "location": "wan",
+          "player": "Living Room TV",
+          "platform": "Android",
+          "product": "Plex for Android (TV)",
+          "ip_address": "192.0.2.10",
+          "progress_percent": "42",
+          "quality_profile": "Original"
+        }
+      ],
+      "stream_count_direct_play": 1,
+      "stream_count_direct_stream": 0,
+      "stream_count_transcode": 1,
+      "total_bandwidth": 16000,
+      "lan_bandwidth": 12000,
+      "wan_bandwidth": 4000
+    }
+  }
+}

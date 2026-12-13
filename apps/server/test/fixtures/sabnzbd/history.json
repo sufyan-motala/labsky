@@ -1,0 +1,53 @@
+{
+  "history": {
+    "total_size": "327.1 G",
+    "month_size": "246.1 G",
+    "week_size": "135.6 G",
+    "day_size": "0",
+    "slots": [
+      {
+        "nzo_id": "SABnzbd_nzo_hist1",
+        "name": "Example.Linux.ISO.A",
+        "nzb_name": "Example.Linux.ISO.A.nzb",
+        "status": "Completed",
+        "bytes": 4509715660,
+        "size": "",
+        "completed": 1765580000,
+        "category": "software",
+        "fail_message": "",
+        "storage": "/downloads/complete/Example.Linux.ISO.A",
+        "download_time": 120
+      },
+      {
+        "nzo_id": "SABnzbd_nzo_hist2",
+        "name": "Example.Linux.ISO.B",
+        "nzb_name": "Example.Linux.ISO.B.nzb",
+        "status": "Extracting",
+        "bytes": 1073741824,
+        "size": "",
+        "completed": 0,
+        "category": "software",
+        "fail_message": "",
+        "storage": "/downloads/complete/Example.Linux.ISO.B",
+        "download_time": 120
+      },
+      {
+        "nzo_id": "SABnzbd_nzo_hist3",
+        "name": "Example.Linux.ISO.C",
+        "nzb_name": "Example.Linux.ISO.C.nzb",
+        "status": "Failed",
+        "bytes": 734003200,
+        "size": "",
+        "completed": 1765570000,
+        "category": "software",
+        "fail_message": "Repair failed, not enough repair blocks",
+        "storage": "/downloads/complete/Example.Linux.ISO.C",
+        "download_time": 120
+      }
+    ],
+    "ppslots": 0,
+    "noofslots": 3,
+    "last_history_update": 526,
+    "version": "5.1.3"
+  }
+}

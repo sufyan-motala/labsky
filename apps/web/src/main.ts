@@ -11,8 +11,42 @@ declare global {
 }
 
 const store = new Store();
-const hud = new Hud(store);
 const params = new URLSearchParams(location.search);
+
+/**
+ * Wall mode: bigger type and brighter secondary text for a screen read across a room. On with ?tv=1, off with
+ * ?tv=0, otherwise automatic for wide viewports (>= 1600 css px) and for iframes that are scaled down (a kiosk
+ * page showing labsky at 50% gets proportionally larger text). Cross-origin parents hide their transform, so
+ * there an iframe much wider than the physical screen counts as scaled.
+ */
+function wallMode(): void {
+  const p = params.get('tv');
+  let scale = 1;
+  let framed = false;
+  try {
+    framed = window.self !== window.top;
+  } catch {
+    framed = true;
+  }
+  if (framed) {
+    try {
+      const fe = window.frameElement;
+      if (fe) scale = fe.getBoundingClientRect().width / innerWidth || 1;
+    } catch {
+      /* cross-origin */
+    }
+    if (scale === 1 && innerWidth > screen.width * 1.1) scale = screen.width / innerWidth;
+  }
+  const on = p === '1' || (p !== '0' && (innerWidth >= 1600 || scale < 0.9));
+  const k = on ? Math.min(1.9, Math.max(1.28, 1.28 / Math.max(scale, 0.4))) : 1;
+  const root = document.documentElement;
+  root.classList.toggle('tv', on);
+  root.style.setProperty('--tvk', k.toFixed(2));
+}
+wallMode();
+addEventListener('resize', wallMode);
+
+const hud = new Hud(store);
 let flat = false;
 let pending = 0;
 

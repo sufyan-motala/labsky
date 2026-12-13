@@ -30,13 +30,46 @@ The body is one event object, or an array of up to 50 of them:
 | `actor` | string | no | Entity id that did it. The beam starts here (usually an `agent` entity). |
 | `target` | string | no | Entity id it happened to. The beam ends / the flare shows here. |
 
-`actor` and `target` are entity ids. List them with:
+`actor` and `target` are entity ids or references:
+
+| Form | Example | Means |
+|---|---|---|
+| entity id | `docker:nas/plex` | that body (ids of sources merged into a body work too) |
+| `key:<key>` | `key:host:nas`, `key:agent:jarvis` | the body carrying that merge key |
+| `~<text>` | `~plex` | the first body whose label contains the text (case-insensitive; an exact label wins) |
+
+List ids, labels and keys with:
 
 ```sh
-curl -s http://labsky.local:8080/api/snapshot | jq -r '.entities[] | "\(.id)\t\(.kind)\t\(.label)"'
+curl -s http://labsky.local:8080/api/snapshot | jq -r '.entities[] | "\(.id)\t\(.kind)\t\(.label)\t\(.keys // [] | join(","))"'
 ```
 
-An id that does not match any entity is not an error: the line still appears, there is just no beam or flare.
+A reference that does not match any body is not an error: the line still appears, without that end of the beam.
+References are resolved when the event arrives, and the stored event carries the resolved id.
+
+## Agents
+
+To give an AI agent or automation its own body (a bright ringed planet that fires beams), declare it with
+`LABSKY_AGENTS`, a comma-separated list of `<name>@<parent>`:
+
+```sh
+LABSKY_AGENTS='jarvis@~atlas,ci@host:build,backup'
+```
+
+- `name`: letters, digits, `.`, `_`, `-`. The body's id is `agent:<name>` (lower-cased) and it carries the key
+  `agent:<name>`.
+- `parent` (optional): what it orbits. An entity id, `key:<key>`, `~<label text>`, or a bare key such as
+  `host:build` (treated as `key:host:build`). Leave it out (`backup`) and the agent floats free.
+
+Then post events with `"actor": "agent:jarvis"` (or `"key:agent:jarvis"`) and a `target`; the wall draws a beam from
+the agent to the target:
+
+```sh
+curl -fsS -X POST "$LABSKY_URL/api/events" \
+  -H "Authorization: Bearer $LABSKY_EVENT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "restarted the media stack", "source": "jarvis", "actor": "agent:jarvis", "target": "~media"}'
+```
 
 ## Response
 

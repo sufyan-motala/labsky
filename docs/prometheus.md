@@ -1,0 +1,137 @@
+# Prometheus adapter
+
+Point labsky at a Prometheus server and it draws whatever that server already knows: hosts, the gateway, network
+devices, clients, uptime probes and container metrics. There is nothing to map by hand. Each built-in preset looks
+for the metric names of one well-known exporter and contributes only when those metrics exist.
+
+- Code: `apps/server/src/adapters/prometheus.ts` (HTTP) and `prometheus-map.ts` (pure mapping, unit-tested).
+- Options: `url` (the Prometheus base URL, any path prefix kept), `intervalMs`, and optionally `hostLabel`.
+- Read-only: it only calls `POST /api/v1/query` (instant queries, form-encoded).
+
+## Cost per poll
+
+One poll is 10 instant queries, sent in parallel. Each query batches a whole preset: several expressions joined with
+`or`, each tagged with a `lsky_m` label via `label_replace`, so the adapter can tell the results apart. Rates use
+`rate(...[2m])`, so the scrape interval should be 1 minute or less. If Prometheus rejects one query (for example an
+old server missing a function), only that preset sits the poll out. If Prometheus cannot be reached, the poll fails
+and the last good picture stays on screen.
+
+## Host names
+
+A host is one `node_uname_info` series. Its name is:
+
+1. the value of the `hostLabel` label on that series, if you configured `hostLabel` and the label is present;
+2. otherwise `nodename` (the kernel hostname).
+
+The name is lower-cased and the domain stripped (`Atlas.home.arpa` -> `atlas`), which is the same convention the
+Docker adapter uses for its `/info` Name. The host gets id `prom:host:<name>` and the merge keys `host:<name>` and
+`ip:<address>` (the address part of the scrape `instance`, when it is an IP rather than a DNS name).
+
+Other exporters (GPU, cAdvisor, DNS) are attached to a host by, in order: the host label on their series
+(`hostLabel`, default `host`), then the IP address in their `instance`. Adding a `host` label to each target in your
+scrape config is the most reliable way to tie a containerised exporter (instance `cadvisor:8080`) to its machine:
+
+```yaml
+- job_name: cadvisor
+  static_configs:
+    - targets: ['cadvisor:8080']
+      labels: { host: atlas }
+```
+
+## How it merges with Docker
+
+Entities are only ever linked through merge keys (see "Stitching" in `AGENTS.md`), so the same machine seen by both
+adapters becomes one body on screen:
+
+- A node_exporter host and the Docker host with the same name share `host:<name>`. Docker registers first and is the
+  primary, but node_exporter's metrics are not weak, so the galaxy shows the machine's real cpu/mem/net rather than
+  Docker's sum of containers.
+- cAdvisor containers are `weak` services keyed `svc:<container name>`. Merged into Docker's container they only fill
+  gaps; without Docker they still appear, as moons of their host (`parent: key:host:<name>`).
+- GPU metrics are added to the node_exporter host. If node_exporter does not cover that machine, a `weak` host
+  carrying only the GPU numbers is emitted so it can decorate Docker's host.
+- DNS servers are `weak` services keyed `app:<name>` (only when there is one server of that kind), so they merge with
+  the matching container if another source reports one.
+
+## Presets
+
+### node_exporter -> hosts
+
+| metric | from |
+|---|---|
+| `cpu` | `1 - avg(rate(node_cpu_seconds_total{mode="idle"}))` |
+| `cores` | number of CPUs (idle series) |
+| `mem`, `memTotal` | `1 - MemAvailable / MemTotal`, `MemTotal` |
+| `load` | `node_load1` |
+| `temp` | hottest `node_hwmon_temp_celsius` between 5 and 120 °C (dead sensors read -128/127/255) |
+| `rx`, `tx` | summed rates of physical NICs only: loopback, veth, docker, bridges (`br*`, `virbr*`, `vmbr*`), bonds, tunnels, `wg*`, `vnet*`, CNI interfaces and VLAN sub-interfaces (`eth0.10`) are excluded, because they either carry no traffic of their own or count the same bytes twice |
+| `disk` | fullest real filesystem (tmpfs, overlay, squashfs, nsfs, devtmpfs, iso9660 and friends excluded) |
+| `uptime` | `time() - node_boot_time_seconds` |
+
+`up == 0` for the host's target marks it `down` (its stale numbers are dropped). Hosts are read with
+`last_over_time(node_uname_info[6h])`, so a machine that stops answering stays on screen, dimmed, for six hours.
+
+### NVIDIA GPU exporter (`nvidia_smi_*`, utkuozdemir/nvidia_gpu_exporter) -> host metrics
+
+`gpu` (utilization), `gpuMem` (used / total), `power` (W, summed over GPUs), `gpuTemp` (°C, hottest GPU). Several
+GPUs on one host: utilization and memory are averaged. If a GPU series names no host and its address matches none, it
+is attached to the only host when there is exactly one, and skipped otherwise.
+
+### cAdvisor (`container_*` with a `name` label) -> container services
+
+Id `prom:svc:<host>/<name>`, `weak`, keys `svc:<name>`. Metrics: `cpu` (rate of cpu seconds divided by the host's
+core count, from node_exporter or `machine_cpu_cores`; raw cores, clamped to 1, when neither is known), `memBytes`
+(working set), `rx`/`tx`. Containers using the host network namespace report the host's own interfaces in cAdvisor;
+they are recognised (they see `docker0`/`br-*`/`veth*`) and get no network numbers rather than the whole host's.
+
+### UniFi Poller (`unpoller_*`) -> core, devices, clients
+
+- **Gateway** (the device with WAN series, else a UDM/USG/UXG/UCG type): kind `core`, id `prom:core`, keys `core`
+  and `mac:<mac>`. `rx`/`tx` are the WAN rates (`unpoller_device_wan_{receive,transmit}_rate_bytes`, falling back to
+  the site's `wan` subsystem), `latency` is the average WAN monitor ICMP latency, `clients` all clients. If the
+  gateway is up but its WAN status is 0 it shows `warn`.
+- **Switches and access points**: kind `device`, id `prom:dev:<mac>`, parent the core, keys `mac:` and `ip:`.
+  `down` when the controller reports uptime 0 (offline). Metrics `cpu`, `temp`, `uptime`, `clients` (clients attached
+  to it), `rx`/`tx` (port rates for switches, SSID byte counters for APs).
+- **Clients**: kind `client`, id `prom:client:<mac>`, parent the AP (`ap_name`) or switch (`sw_name`) they are on,
+  keys `mac:` and `ip:`. The label is the client's name, or its vendor (OUI) plus the last MAC bytes when UniFi only
+  knows the MAC. `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
+- **A client that is one of your node_exporter hosts** (same IP) is not drawn as a client: that would duplicate the
+  galaxy, and sharing the `ip:` key would merge the host into a client. Instead the adapter emits a `net` edge from
+  the AP/switch/gateway it is plugged into to `key:ip:<address>`, with the client's traffic as the rate.
+
+### blackbox_exporter (`probe_success`) -> probes
+
+One probe per `job` + `instance`: id `prom:probe:<job>/<target>`, label the target's `name` label if your scrape
+config sets one, else the target. `crit` when `probe_success` is 0. Metrics `up` (0/1) and `latency`
+(`probe_duration_seconds`). Parent:
+
+- HTTP(S) targets with a name: the cAdvisor container whose name matches (`key:svc:<container>`), else
+  `~<name>` (the stitcher's label match, so it can orbit a Docker container or any body with that name);
+- everything else (ICMP, DNS, TCP): the core.
+
+### DNS servers -> weak services
+
+| server | metrics read |
+|---|---|
+| Technitium (built-in `/api/dashboard/metrics`) | `qps` = `rate(technitium_queries_total)`, `blocked` = blocked / queries |
+| Pi-hole (eko/pihole-exporter) | `qps` = `rate(pihole_dns_queries_today)`, `blocked` = `pihole_ads_percentage_today / 100` |
+
+Id `prom:dns:<app>/<instance>`, parent the host with the target's address (`key:ip:<address>`), else the host label.
+`down` when the target's `up` is 0. AdGuard exporters are not built in: their metric names differ between the
+community exporters.
+
+## Events
+
+The adapter remembers the previous poll and reports transitions (the first poll is only a baseline):
+
+| change | level |
+|---|---|
+| probe failing / recovered | crit / info |
+| host down / back up | crit / info |
+| UniFi device offline / back online | warn / info |
+| gateway internet down / back | crit / info |
+| a client never seen before joins | info (label only, no address) |
+
+At most 5 lines per poll: when more happen at once, the most severe come first and the fifth line says how many more
+there were.

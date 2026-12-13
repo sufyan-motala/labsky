@@ -13,6 +13,8 @@ export interface Change {
 
 export type Listener = (c: Change) => void;
 
+const RECENT = 30;
+
 export class Store {
   rev = 0;
   site = '';
@@ -21,6 +23,8 @@ export class Store {
   sources: SourceStatus[] = [];
   /** Bumped whenever the topology changes; the scene compares it to decide on a rebuild. */
   topoVersion = 0;
+  /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
+  recent: LabEvent[] = [];
   private lastEventId = -1;
   private listeners: Listener[] = [];
 
@@ -39,7 +43,11 @@ export class Store {
     for (const e of evs) {
       if (e.id > this.lastEventId) out.push(e);
     }
-    if (out.length) this.lastEventId = Math.max(this.lastEventId, ...out.map((e) => e.id));
+    if (out.length) {
+      this.lastEventId = Math.max(this.lastEventId, ...out.map((e) => e.id));
+      this.recent.push(...out.slice(-RECENT));
+      if (this.recent.length > RECENT) this.recent.splice(0, this.recent.length - RECENT);
+    }
     return out;
   }
 

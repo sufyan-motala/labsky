@@ -248,6 +248,22 @@ export function demoAdapter(): Adapter {
     temp: new Walk(58, 0.4, 40, 90),
   };
   let toolCalls = 0;
+  // App-level metrics a real source would add (Tautulli, a download client, a DNS server, a GPU exporter),
+  // so the demo shows every visual layer.
+  const appWalk = {
+    streams: new Walk(1.5, 0.4, 0, 4),
+    dl: new Walk(25 * MB, 8 * MB, 0, 110 * MB),
+    qps: new Walk(18, 3, 2, 120),
+    blocked: new Walk(0.12, 0.02, 0.02, 0.4),
+    gpu: new Walk(0.35, 0.08, 0, 1),
+    power: new Walk(140, 12, 60, 420),
+  };
+  const appMetrics = (label: string): Record<string, number> => {
+    if (label === 'plex') return { streams: Math.round(appWalk.streams.step(live)) };
+    if (label === 'qbittorrent') return { dl: Math.round(appWalk.dl.step(live)), queue: 3 };
+    if (label === 'adguard') return { qps: r1(appWalk.qps.step(live)), blocked: r3(appWalk.blocked.step(live)) };
+    return {};
+  };
   const anomalies = new Map<string, Anomaly>();
   let burstUntil = 0; // a "download" makes WAN rx surge for a while
   const lastSvc = new Map<string, { cpu: number; memBytes: number; mem: number; rx: number; tx: number }>();
@@ -286,8 +302,9 @@ export function demoAdapter(): Adapter {
         status: st(s.id),
         source: 'demo',
         parent,
+        keys: [`svc:${s.label}`, `app:${s.label}`],
         category: s.category,
-        metrics: m,
+        metrics: { ...m, ...appMetrics(s.label) },
         detail: `${IMAGES[s.label] ?? `lscr.io/linuxserver/${s.label}`} · up ${3 + (s.label.length * 7) % 40} days`,
       });
     }
@@ -317,6 +334,7 @@ export function demoAdapter(): Adapter {
           status: st(stackEid(h.name, stack), bad ? 'warn' : 'ok'),
           source: 'demo',
           parent: hid,
+          keys: [`stack:${stack}`],
           category: STACK_CATEGORY[stack] ?? 'infra',
           metrics: sum(members),
           detail: `compose project · ${members.length}/${members.length} running`,
@@ -326,8 +344,12 @@ export function demoAdapter(): Adapter {
       const total = sum(mine);
       const cpu = r3(Math.min(1, total.cpu + hs.cpuBase.step(live) + (anomalies.has(hid) ? 0.85 : 0)));
       const memBytes = Math.round(total.memBytes + h.memGB * GB * 0.08);
-      const hm = { cpu, mem: r3(memBytes / (h.memGB * GB)), memBytes, rx: total.rx, tx: total.tx, temp: r1(hs.temp.step(live) + cpu * 20), load: r1(cpu * h.cores) };
-      entities.push({ id: hid, kind: 'host', label: h.name, status: st(hid), source: 'demo', parent: CORE, metrics: hm, detail: h.detail });
+      const hm: Record<string, number> = { cpu, mem: r3(memBytes / (h.memGB * GB)), memBytes, rx: total.rx, tx: total.tx, temp: r1(hs.temp.step(live) + cpu * 20), load: r1(cpu * h.cores) };
+      if (h.name === 'atlas') {
+        const gpu = r3(appWalk.gpu.step(live));
+        Object.assign(hm, { gpu, gpuMem: r3(0.2 + gpu * 0.6), power: Math.round(appWalk.power.step(live) + gpu * 180) });
+      }
+      entities.push({ id: hid, kind: 'host', label: h.name, status: st(hid), source: 'demo', parent: CORE, keys: [`host:${h.name}`], metrics: hm, detail: h.detail });
       edges.push({ id: `demo:net/${h.name}`, from: hid, to: CORE, kind: 'net', rate: hm.rx + hm.tx });
     }
 
@@ -370,6 +392,7 @@ export function demoAdapter(): Adapter {
       label: 'gateway',
       status: st(CORE),
       source: 'demo',
+      keys: ['core'],
       category: 'network',
       metrics: { rx: Math.round(core.rx.step(live)), tx: Math.round(core.tx.step(live)), cpu: r3(core.cpu.step(live)), temp: r1(core.temp.step(live)) },
       detail: 'router · 1 Gbit fibre · 4 VLANs',
@@ -381,6 +404,7 @@ export function demoAdapter(): Adapter {
       status: 'ok',
       source: 'demo',
       parent: hostEid('atlas'),
+      keys: ['agent:assistant'],
       category: 'ai',
       metrics: { calls: toolCalls },
       detail: `AI assistant · ${toolCalls} tool calls this session`,

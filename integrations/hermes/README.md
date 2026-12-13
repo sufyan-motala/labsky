@@ -1,0 +1,92 @@
+# labsky-feed: Hermes Agent → labsky
+
+A [Hermes Agent](https://hermes-agent.nousresearch.com) plugin that shows what your agent is *doing* on the labsky
+wall (a line in the terminal, a beam from the agent body to the service it touched) without showing what it is
+*working on*. Standard library only, no pip installs.
+
+```
+jarvis  ran a shell command on atlas        ──beam──▶ sonarr
+jarvis  read a web page (wiki.servarr.com)
+jarvis  spawned 2 subagents
+jarvis  cron job heartbeat finished
+```
+
+## Install
+
+1. On the labsky server, set `LABSKY_EVENT_TOKEN` (enables `POST /api/events`) and declare the agent body, e.g.
+   `LABSKY_AGENTS=jarvis@<parent ref>` (creates entity `agent:jarvis`). See `docs/events-api.md`.
+2. Copy the plugin into Hermes' user plugin directory:
+
+   ```sh
+   cp -r integrations/hermes/labsky-feed "$HERMES_HOME/plugins/labsky-feed"   # HERMES_HOME defaults to ~/.hermes
+   ```
+
+3. Configure it in `$HERMES_HOME/.env` (or the process environment):
+
+   | Variable | Required | Meaning |
+   |---|---|---|
+   | `LABSKY_URL` | yes | labsky base URL, e.g. `http://labsky:8080` |
+   | `LABSKY_EVENT_TOKEN` | yes | the server's `LABSKY_EVENT_TOKEN` |
+   | `LABSKY_AGENT` | no | agent name, default `jarvis`: actor `agent:jarvis`, also the line's `source` |
+   | `LABSKY_ACTOR` | no | full actor entity id override (e.g. `demo:agent` against a `DEMO=1` server) |
+   | `LABSKY_FEED` | no | `0` turns the feed off |
+
+   Without `LABSKY_URL` and `LABSKY_EVENT_TOKEN` the plugin does nothing at all (no thread, no network).
+   Values are re-read every 30 s, including from `$HERMES_HOME/.env`, so no restart is needed to change them.
+
+4. Enable it: `hermes plugins enable labsky-feed` (adds it to `plugins.enabled` in `config.yaml`). The command asks a
+   running gateway to reload plugins; if it reports that a restart is required, restart the gateway. A new CLI
+   session picks it up on start. Check with `hermes plugins list`.
+
+## What is sent
+
+Every event is `{text, source, level, actor, target?}`. `text` is built only from the `PHRASES` table at the top of
+`labsky-feed/feed.py` (edit it freely) plus a few fields, each checked against a strict pattern and a
+"looks like a secret" filter:
+
+| Activity | Line |
+|---|---|
+| `terminal` | `ran a shell command`, plus ` on <host>` only when the command is `ssh <host>` and `<host>` is a host labsky already knows (its label is printed, not your text) |
+| `read_file` / `write_file` / `patch` / `search_files` | `read a file` / `wrote a file` / `edited a file` / `searched files` |
+| `web_search` / `web_extract` | `searched the web` / `read a web page (<domain>)` (bare hostname only) |
+| browser tools | `browsed <domain>` or `used the browser` |
+| `delegate_task` | `spawned N subagents`; subagent results: `a subagent finished` / `a subagent failed` |
+| `memory`, `honcho_*` | `updated memory` / `recalled memory` |
+| `skill_view` | `loaded skill <name>` |
+| `ha_*` | `checked the house` / `controlled a device` |
+| `garmin_*` | `checked health data` (no numbers) |
+| cron runs | `cron job <job name> started` / `finished` / `failed` (the job's name, never its prompt) |
+| sessions | `session started (<platform>)`, then `replied (<platform>)` at the end of each turn |
+| tool errors | `tool <name> failed` (level `warn`; the error message is not sent) |
+| app connectors | `used <app>` (e.g. `used gmail`) |
+| anything else | `used <tool name>` |
+
+**Never sent:** message text, prompts, tool arguments, tool results or error messages, file paths or contents,
+URLs with paths, queries or credentials, model output, subagent goals or summaries, cron prompts, health numbers.
+Set `SHOW_DOMAINS = False` in `feed.py` if even a site name is too much for your wall.
+
+**Targets.** Every 5 minutes (while active) the plugin reads `GET /api/snapshot` and indexes the labels and
+`host:`/`svc:`/`app:`/`stack:` keys of service, stack and host entities. When the arguments of a tool on the
+`TARGET_TOOLS` allowlist (shell, files, code, web pages, browser, Home Assistant, delegation) mention one of them as a
+whole word, the event's `target` is that entity's **id**; the arguments themselves stay on the machine. The most
+specific match wins (service over stack over host, then the longer name). Labels shorter than 3 characters and
+generic words (`media`, `web`, `backup`, ...) never match. Personal tools (memory, messages, health, past
+conversations) are never scanned.
+
+## Behaviour
+
+- Hooks: `on_tool_start` (one line per tool call, after approval), `post_tool_call` (errors only),
+  `on_session_start`, `on_session_end`, `subagent_start` (silences the child's own session lines), `subagent_stop`.
+- A hook only formats a line and appends it to a bounded queue (200, oldest dropped). It never touches the network.
+- One daemon thread wakes every second, POSTs up to 20 events (2 s timeout), drops events older than 30 s, and
+  swallows every error. While the server is down it backs off 2 s → 60 s (60 s straight away on a 401).
+- Identical consecutive lines within 3 s collapse into one; lines are capped at ~2/s (warnings bypass the cap).
+
+## Tests
+
+```sh
+python3 -m unittest discover integrations/hermes
+```
+
+Stdlib only: phrase sanitization against hostile inputs, target matching, batching/backoff against a local
+`http.server`, and plugin registration.

@@ -2,6 +2,9 @@
 import type { Category, Entity, Level, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { guessCategory } from './category.ts';
+import { hostKey } from './keys.ts';
+
+export { hostKey };
 
 export interface DockerInfo {
   Name: string;
@@ -51,6 +54,17 @@ const SERVICE = 'com.docker.compose.service';
 export const hostId = (name: string) => `docker:${name}`;
 export const stackId = (host: string, project: string) => `docker:${host}/stack/${project}`;
 export const containerId = (host: string, name: string) => `docker:${host}/${name}`;
+
+// Images whose repository name is not what people call the app. Only official images with an unhelpful name.
+const APP_ALIAS: Record<string, string> = { 'pms-docker': 'plex' };
+
+/** Image reference -> app name: no registry, no path, no tag/digest ("lscr.io/linuxserver/sonarr:latest" -> "sonarr"). */
+export function imageApp(image: string | undefined): string | undefined {
+  if (!image || /^sha256:/.test(image)) return undefined; // an image id, not a name
+  const last = image.split('@')[0].split('/').pop() ?? '';
+  const name = last.split(':')[0].toLowerCase();
+  return name ? (APP_ALIAS[name] ?? name) : undefined;
+}
 
 export function containerName(c: DockerContainer): string {
   return (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, '');
@@ -152,6 +166,15 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
   const out: Entity[] = [];
   const stacks = new Map<string, { services: Entity[] }>();
   const services: Entity[] = [];
+  // svc:/app: keys from compose service names and images are only safe when unique on this host: two `db`
+  // services or two postgres containers sharing a key would be merged into one body.
+  const count = new Map<string, number>();
+  const bump = (k: string | undefined) => k && count.set(k, (count.get(k) ?? 0) + 1);
+  for (const c of containers) {
+    bump(c.Labels?.[SERVICE] && `svc:${c.Labels[SERVICE].toLowerCase()}`);
+    bump(imageApp(c.Image) && `app:${imageApp(c.Image)}`);
+  }
+  const unique = (k: string | undefined) => (k && count.get(k) === 1 ? [k] : []);
 
   for (const c of containers) {
     const name = containerName(c);
@@ -159,6 +182,10 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
     const project = labels[PROJECT];
     const label = labels[SERVICE] ?? name;
     const m = metrics.get(c.Id);
+    const own = `svc:${name.toLowerCase()}`;
+    const compose = labels[SERVICE] ? `svc:${labels[SERVICE].toLowerCase()}` : undefined;
+    const app = imageApp(c.Image);
+    const keys = [own, ...(compose !== own ? unique(compose) : []), ...unique(app && `app:${app}`)];
     const svc: Entity = {
       id: containerId(host, name),
       kind: 'service',
@@ -166,6 +193,7 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
       status: containerStatus(c.State, c.Status),
       source: 'docker',
       parent: project ? stackId(host, project) : hid,
+      keys,
       category: guessCategory(name, label, c.Image),
       ...(m && Object.keys(m).length ? { metrics: m } : {}),
       detail: [c.Image, c.Status].filter(Boolean).join(' · '),
@@ -193,6 +221,8 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
     label: host,
     status: 'ok',
     source: 'docker',
+    keys: [hostKey(host)],
+    weak: true, // cpu/mem here are sums of containers; a real host source (node_exporter) knows better
     metrics: hostMetrics,
     detail: [
       info.OperatingSystem,
@@ -218,6 +248,7 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
       status,
       source: 'docker',
       parent: hid,
+      keys: [`stack:${project.toLowerCase()}`],
       category: fromName !== 'infra' ? fromName : majority(s.services.map((x) => x.category ?? 'infra')),
       metrics: sumMetrics(s.services.map((x) => x.metrics)),
       detail: `${up}/${s.services.length} running`,

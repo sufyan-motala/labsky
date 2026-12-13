@@ -1,0 +1,3997 @@
+{
+ "nodeInfo": [
+  {
+   "metric": {
+    "__name__": "node_uname_info",
+    "domainname": "(none)",
+    "host": "kiosk",
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "machine": "x86_64",
+    "nodename": "kiosk",
+    "release": "6.12.121+deb13-amd64",
+    "sysname": "Linux",
+    "version": "#1 SMP PREEMPT_DYNAMIC Debian 6.12.121-1 (2026-12-06)"
+   },
+   "value": [
+    1797126508.834,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "__name__": "node_uname_info",
+    "domainname": "(none)",
+    "host": "nimbus",
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "machine": "x86_64",
+    "nodename": "nimbus",
+    "release": "6.12.117+deb13-amd64",
+    "sysname": "Linux",
+    "version": "#1 SMP PREEMPT_DYNAMIC Debian 6.12.117-1 (2026-11-12)"
+   },
+   "value": [
+    1797126508.834,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "__name__": "node_uname_info",
+    "domainname": "(none)",
+    "host": "atlas",
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "machine": "x86_64",
+    "nodename": "atlas",
+    "release": "6.18.64-Unraid",
+    "sysname": "Linux",
+    "version": "#2 SMP PREEMPT_DYNAMIC Tue Nov 17 08:45:15 PST 2026"
+   },
+   "value": [
+    1797126508.834,
+    "1"
+   ]
+  }
+ ],
+ "node": [
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "cores"
+   },
+   "value": [
+    1797126508.853,
+    "36"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "cores"
+   },
+   "value": [
+    1797126508.853,
+    "4"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "cores"
+   },
+   "value": [
+    1797126508.853,
+    "4"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "cpu"
+   },
+   "value": [
+    1797126508.853,
+    "0.050908212560367705"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "cpu"
+   },
+   "value": [
+    1797126508.853,
+    "0.03995652173913267"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "cpu"
+   },
+   "value": [
+    1797126508.853,
+    "0.0037173913043934137"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "mem"
+   },
+   "value": [
+    1797126508.853,
+    "0.4941591667002474"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "mem"
+   },
+   "value": [
+    1797126508.853,
+    "0.28887467220971597"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "mem"
+   },
+   "value": [
+    1797126508.853,
+    "0.09193010958924719"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "memTotal"
+   },
+   "value": [
+    1797126508.853,
+    "16669884416"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "memTotal"
+   },
+   "value": [
+    1797126508.853,
+    "3751862272"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "memTotal"
+   },
+   "value": [
+    1797126508.853,
+    "8168509440"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "load"
+   },
+   "value": [
+    1797126508.853,
+    "2.99"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "load"
+   },
+   "value": [
+    1797126508.853,
+    "0.08"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "load"
+   },
+   "value": [
+    1797126508.853,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "temp"
+   },
+   "value": [
+    1797126508.853,
+    "46.85"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "temp"
+   },
+   "value": [
+    1797126508.853,
+    "48"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "temp"
+   },
+   "value": [
+    1797126508.853,
+    "56"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "rx"
+   },
+   "value": [
+    1797126508.853,
+    "675576.6260869565"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "rx"
+   },
+   "value": [
+    1797126508.853,
+    "6970.034782608695"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "rx"
+   },
+   "value": [
+    1797126508.853,
+    "580.6086956521739"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "tx"
+   },
+   "value": [
+    1797126508.853,
+    "108309.98260869566"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "tx"
+   },
+   "value": [
+    1797126508.853,
+    "9670.773913043478"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "tx"
+   },
+   "value": [
+    1797126508.853,
+    "74854.98260869566"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "disk"
+   },
+   "value": [
+    1797126508.853,
+    "0.6476617813110351"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "disk"
+   },
+   "value": [
+    1797126508.853,
+    "0.0988846384245119"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "disk"
+   },
+   "value": [
+    1797126508.853,
+    "0.05998134750495687"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201:9100",
+    "job": "node",
+    "lsky_m": "uptime"
+   },
+   "value": [
+    1797126508.853,
+    "275132.8529999256"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203:9100",
+    "job": "node",
+    "lsky_m": "uptime"
+   },
+   "value": [
+    1797126508.853,
+    "9825.852999925613"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2:9100",
+    "job": "node",
+    "lsky_m": "uptime"
+   },
+   "value": [
+    1797126508.853,
+    "261805.8529999256"
+   ]
+  }
+ ],
+ "down": [],
+ "gpu": [
+  {
+   "metric": {
+    "host": "atlas",
+    "instance": "nvidia-gpu-exporter:9835",
+    "job": "gpu",
+    "lsky_m": "gpu",
+    "uuid": "00000000-0000-0000-0000-000000000001"
+   },
+   "value": [
+    1797126508.87,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "instance": "nvidia-gpu-exporter:9835",
+    "job": "gpu",
+    "lsky_m": "gpuMem",
+    "uuid": "00000000-0000-0000-0000-000000000001"
+   },
+   "value": [
+    1797126508.87,
+    "0.1184234619140625"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "instance": "nvidia-gpu-exporter:9835",
+    "job": "gpu",
+    "lsky_m": "power",
+    "uuid": "00000000-0000-0000-0000-000000000001"
+   },
+   "value": [
+    1797126508.87,
+    "26.757"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "instance": "nvidia-gpu-exporter:9835",
+    "job": "gpu",
+    "lsky_m": "gpuTemp",
+    "uuid": "00000000-0000-0000-0000-000000000001"
+   },
+   "value": [
+    1797126508.87,
+    "60.125"
+   ]
+  }
+ ],
+ "cadvisor": [
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/blackbox-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "blackbox"
+   },
+   "value": [
+    1797126508.875,
+    "0.010711536496474782"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/home-assistant/home-assistant:stable",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "homeassistant"
+   },
+   "value": [
+    1797126508.875,
+    "0.002643627804693174"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "python:3-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "usage"
+   },
+   "value": [
+    1797126508.875,
+    "0.0002790902777012217"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "memo-redis"
+   },
+   "value": [
+    1797126508.875,
+    "0.013170595533494056"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "postgres:15-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "mediacms-db"
+   },
+   "value": [
+    1797126508.875,
+    "0.006139259851406423"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "cloudflare/cloudflared:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "cloudflared"
+   },
+   "value": [
+    1797126508.875,
+    "0.002876068141478211"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mccloud/subgen:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "subgen"
+   },
+   "value": [
+    1797126508.875,
+    "0.00178830564156063"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "lscr.io/linuxserver/tautulli:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "tautulli"
+   },
+   "value": [
+    1797126508.875,
+    "0.0006550529022390229"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/google/cadvisor:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "cadvisor"
+   },
+   "value": [
+    1797126508.875,
+    "0.009108385188207647"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "memo-deriver"
+   },
+   "value": [
+    1797126508.875,
+    "0.001177194014245623"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mediacms/mediacms:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "mediacms"
+   },
+   "value": [
+    1797126508.875,
+    "0.008222983385643232"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/recyclarr/recyclarr:9",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "recyclarr"
+   },
+   "value": [
+    1797126508.875,
+    "0.001819674471729775"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/koush/scrypted:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "scrypted"
+   },
+   "value": [
+    1797126508.875,
+    "0.03157411161460192"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "mediacms-redis"
+   },
+   "value": [
+    1797126508.875,
+    "0.003536053242096732"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-core:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "komodo-core-1"
+   },
+   "value": [
+    1797126508.875,
+    "0.012742120882793416"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sabnzbd:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "sabnzbd"
+   },
+   "value": [
+    1797126508.875,
+    "0.002218107284256718"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "quay.io/prometheus/node-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "node-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "0.010173216666666462"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-krusader:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "binhex-krusader"
+   },
+   "value": [
+    1797126508.875,
+    "0.00033074148786629414"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/remsky/kokoro-fastapi-gpu:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "kokoro"
+   },
+   "value": [
+    1797126508.875,
+    "0.0023484704297342556"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/bazarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "bazarr"
+   },
+   "value": [
+    1797126508.875,
+    "0.0013107088639881838"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "utkuozdemir/nvidia_gpu_exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "nvidia-gpu-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "0.009972636898259921"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/seerr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "seerr"
+   },
+   "value": [
+    1797126508.875,
+    "0.0008667855225823304"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "pgvector/pgvector:pg15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "memo-db"
+   },
+   "value": [
+    1797126508.875,
+    "0.02035426664666436"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "example/agent:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "agent"
+   },
+   "value": [
+    1797126508.875,
+    "0.9222836287799855"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/radarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "radarr"
+   },
+   "value": [
+    1797126508.875,
+    "0.0015426957712370761"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/wg-easy/wg-easy:15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "wg-easy"
+   },
+   "value": [
+    1797126508.875,
+    "0.0010933636726169853"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/analogj/scrutiny:master-omnibus",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "scrutiny"
+   },
+   "value": [
+    1797126508.875,
+    "0.0026197404508645993"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sonarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "sonarr"
+   },
+   "value": [
+    1797126508.875,
+    "0.0052115259000004065"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/unpoller/unpoller:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "unpoller"
+   },
+   "value": [
+    1797126508.875,
+    "0.00697188991933272"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/prowlarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "prowlarr"
+   },
+   "value": [
+    1797126508.875,
+    "0.0006294829635525418"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/speaches-ai/speaches:latest-cuda",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "speaches"
+   },
+   "value": [
+    1797126508.875,
+    "0.005167710364876438"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ollama/ollama:0.40.21",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "ollama"
+   },
+   "value": [
+    1797126508.875,
+    "0.00009311137271855109"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-periphery:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "komodo-periphery-1"
+   },
+   "value": [
+    1797126508.875,
+    "0.027249011574853082"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "memo-api"
+   },
+   "value": [
+    1797126508.875,
+    "0.03881129856202223"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "searxng/searxng:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "searxng"
+   },
+   "value": [
+    1797126508.875,
+    "0.004573212869337998"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mongo",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "komodo-mongo-1"
+   },
+   "value": [
+    1797126508.875,
+    "0.013190872810096864"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-plex:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "binhex-plex"
+   },
+   "value": [
+    1797126508.875,
+    "0.002351679923418484"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/gethomepage/homepage:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "homepage"
+   },
+   "value": [
+    1797126508.875,
+    "0.006431454517542352"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/prometheus:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "prometheus"
+   },
+   "value": [
+    1797126508.875,
+    "0.04401016323039671"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "grafana/grafana:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "cpu",
+    "name": "grafana"
+   },
+   "value": [
+    1797126508.875,
+    "0.04388333438144268"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/blackbox-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "blackbox"
+   },
+   "value": [
+    1797126508.875,
+    "54595584"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/home-assistant/home-assistant:stable",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "homeassistant"
+   },
+   "value": [
+    1797126508.875,
+    "448065536"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "python:3-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "usage"
+   },
+   "value": [
+    1797126508.875,
+    "23683072"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "memo-redis"
+   },
+   "value": [
+    1797126508.875,
+    "24682496"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "postgres:15-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "mediacms-db"
+   },
+   "value": [
+    1797126508.875,
+    "25796608"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "cloudflare/cloudflared:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "cloudflared"
+   },
+   "value": [
+    1797126508.875,
+    "43319296"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mccloud/subgen:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "subgen"
+   },
+   "value": [
+    1797126508.875,
+    "8458240"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "lscr.io/linuxserver/tautulli:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "tautulli"
+   },
+   "value": [
+    1797126508.875,
+    "101441536"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/google/cadvisor:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "cadvisor"
+   },
+   "value": [
+    1797126508.875,
+    "53235712"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "memo-deriver"
+   },
+   "value": [
+    1797126508.875,
+    "424820736"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mediacms/mediacms:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "mediacms"
+   },
+   "value": [
+    1797126508.875,
+    "141484032"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/recyclarr/recyclarr:9",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "recyclarr"
+   },
+   "value": [
+    1797126508.875,
+    "117825536"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/koush/scrypted:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "scrypted"
+   },
+   "value": [
+    1797126508.875,
+    "342269952"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "mediacms-redis"
+   },
+   "value": [
+    1797126508.875,
+    "12181504"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-core:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "komodo-core-1"
+   },
+   "value": [
+    1797126508.875,
+    "175403008"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sabnzbd:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "sabnzbd"
+   },
+   "value": [
+    1797126508.875,
+    "64327680"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "quay.io/prometheus/node-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "node-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "32636928"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-krusader:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "binhex-krusader"
+   },
+   "value": [
+    1797126508.875,
+    "17715200"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/remsky/kokoro-fastapi-gpu:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "kokoro"
+   },
+   "value": [
+    1797126508.875,
+    "94007296"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/bazarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "bazarr"
+   },
+   "value": [
+    1797126508.875,
+    "202625024"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "utkuozdemir/nvidia_gpu_exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "nvidia-gpu-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "65482752"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/seerr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "seerr"
+   },
+   "value": [
+    1797126508.875,
+    "158814208"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "pgvector/pgvector:pg15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "memo-db"
+   },
+   "value": [
+    1797126508.875,
+    "387977216"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "example/agent:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "agent"
+   },
+   "value": [
+    1797126508.875,
+    "3406667776"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/radarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "radarr"
+   },
+   "value": [
+    1797126508.875,
+    "225185792"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/wg-easy/wg-easy:15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "wg-easy"
+   },
+   "value": [
+    1797126508.875,
+    "29331456"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/analogj/scrutiny:master-omnibus",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "scrutiny"
+   },
+   "value": [
+    1797126508.875,
+    "168755200"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sonarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "sonarr"
+   },
+   "value": [
+    1797126508.875,
+    "226119680"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/unpoller/unpoller:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "unpoller"
+   },
+   "value": [
+    1797126508.875,
+    "58728448"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/prowlarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "prowlarr"
+   },
+   "value": [
+    1797126508.875,
+    "161513472"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/speaches-ai/speaches:latest-cuda",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "speaches"
+   },
+   "value": [
+    1797126508.875,
+    "114683904"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ollama/ollama:0.40.21",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "ollama"
+   },
+   "value": [
+    1797126508.875,
+    "339902464"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-periphery:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "komodo-periphery-1"
+   },
+   "value": [
+    1797126508.875,
+    "139833344"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "memo-api"
+   },
+   "value": [
+    1797126508.875,
+    "383684608"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "searxng/searxng:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "searxng"
+   },
+   "value": [
+    1797126508.875,
+    "133427200"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mongo",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "komodo-mongo-1"
+   },
+   "value": [
+    1797126508.875,
+    "265732096"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-plex:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "binhex-plex"
+   },
+   "value": [
+    1797126508.875,
+    "105889792"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/gethomepage/homepage:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "homepage"
+   },
+   "value": [
+    1797126508.875,
+    "155029504"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/prometheus:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "prometheus"
+   },
+   "value": [
+    1797126508.875,
+    "189239296"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "grafana/grafana:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "memBytes",
+    "name": "grafana"
+   },
+   "value": [
+    1797126508.875,
+    "692215808"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/blackbox-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "blackbox"
+   },
+   "value": [
+    1797126508.875,
+    "136987.87424639802"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "python:3-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "usage"
+   },
+   "value": [
+    1797126508.875,
+    "115.60043656087048"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "memo-redis"
+   },
+   "value": [
+    1797126508.875,
+    "41.563275434243174"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "postgres:15-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "mediacms-db"
+   },
+   "value": [
+    1797126508.875,
+    "30.718047587698678"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "cloudflare/cloudflared:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "cloudflared"
+   },
+   "value": [
+    1797126508.875,
+    "302.6660079413003"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mccloud/subgen:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "subgen"
+   },
+   "value": [
+    1797126508.875,
+    "30.878494954030867"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "lscr.io/linuxserver/tautulli:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "tautulli"
+   },
+   "value": [
+    1797126508.875,
+    "135.44522296162546"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/google/cadvisor:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "cadvisor"
+   },
+   "value": [
+    1797126508.875,
+    "125.70131592369682"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "memo-deriver"
+   },
+   "value": [
+    1797126508.875,
+    "138.15591714042998"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mediacms/mediacms:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "mediacms"
+   },
+   "value": [
+    1797126508.875,
+    "4495.292410488307"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/recyclarr/recyclarr:9",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "recyclarr"
+   },
+   "value": [
+    1797126508.875,
+    "29.840091376356373"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "mediacms-redis"
+   },
+   "value": [
+    1797126508.875,
+    "2255.606589646849"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-core:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "komodo-core-1"
+   },
+   "value": [
+    1797126508.875,
+    "45776.45878615616"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sabnzbd:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "sabnzbd"
+   },
+   "value": [
+    1797126508.875,
+    "259.36956191677467"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-krusader:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "binhex-krusader"
+   },
+   "value": [
+    1797126508.875,
+    "30.405281496423985"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/remsky/kokoro-fastapi-gpu:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "kokoro"
+   },
+   "value": [
+    1797126508.875,
+    "30.634175550399362"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/bazarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "bazarr"
+   },
+   "value": [
+    1797126508.875,
+    "79.32277241491198"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "utkuozdemir/nvidia_gpu_exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "nvidia-gpu-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "143.42458045082918"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/seerr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "seerr"
+   },
+   "value": [
+    1797126508.875,
+    "142.87631316616825"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "pgvector/pgvector:pg15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "memo-db"
+   },
+   "value": [
+    1797126508.875,
+    "1776.5821835632871"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "example/agent:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "agent"
+   },
+   "value": [
+    1797126508.875,
+    "25492.120106171198"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/radarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "radarr"
+   },
+   "value": [
+    1797126508.875,
+    "152.6804992364"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/wg-easy/wg-easy:15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "wg-easy"
+   },
+   "value": [
+    1797126508.875,
+    "30.64815032020456"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/analogj/scrutiny:master-omnibus",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "scrutiny"
+   },
+   "value": [
+    1797126508.875,
+    "214.79697638638035"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sonarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "sonarr"
+   },
+   "value": [
+    1797126508.875,
+    "2725.2615881388733"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/unpoller/unpoller:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "unpoller"
+   },
+   "value": [
+    1797126508.875,
+    "3131.0569061076667"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/prowlarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "prowlarr"
+   },
+   "value": [
+    1797126508.875,
+    "52.57983375638494"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/speaches-ai/speaches:latest-cuda",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "speaches"
+   },
+   "value": [
+    1797126508.875,
+    "24.45186819187108"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ollama/ollama:0.40.21",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "ollama"
+   },
+   "value": [
+    1797126508.875,
+    "30.704556919455193"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-periphery:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "komodo-periphery-1"
+   },
+   "value": [
+    1797126508.875,
+    "85.51442832352363"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "memo-api"
+   },
+   "value": [
+    1797126508.875,
+    "63.2041421141849"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "searxng/searxng:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "searxng"
+   },
+   "value": [
+    1797126508.875,
+    "23.443920352247005"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mongo",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "komodo-mongo-1"
+   },
+   "value": [
+    1797126508.875,
+    "3504.807943870189"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/gethomepage/homepage:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "homepage"
+   },
+   "value": [
+    1797126508.875,
+    "302.9014773089595"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/prometheus:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "prometheus"
+   },
+   "value": [
+    1797126508.875,
+    "29102.114534238353"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "grafana/grafana:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "rx",
+    "name": "grafana"
+   },
+   "value": [
+    1797126508.875,
+    "9296.036530024316"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/blackbox-exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "blackbox"
+   },
+   "value": [
+    1797126508.875,
+    "3833.73071289894"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "python:3-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "usage"
+   },
+   "value": [
+    1797126508.875,
+    "571.9719101742936"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "memo-redis"
+   },
+   "value": [
+    1797126508.875,
+    "9.779594219821924"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "postgres:15-alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "mediacms-db"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "cloudflare/cloudflared:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "cloudflared"
+   },
+   "value": [
+    1797126508.875,
+    "350.6797679822876"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mccloud/subgen:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "subgen"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "lscr.io/linuxserver/tautulli:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "tautulli"
+   },
+   "value": [
+    1797126508.875,
+    "716.8761303404491"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/google/cadvisor:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "cadvisor"
+   },
+   "value": [
+    1797126508.875,
+    "3370.180046924411"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "memo-deriver"
+   },
+   "value": [
+    1797126508.875,
+    "289.9954257335163"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mediacms/mediacms:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "mediacms"
+   },
+   "value": [
+    1797126508.875,
+    "2259.6092194512876"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/recyclarr/recyclarr:9",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "recyclarr"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "redis:alpine",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "mediacms-redis"
+   },
+   "value": [
+    1797126508.875,
+    "4356.677524429967"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-core:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "komodo-core-1"
+   },
+   "value": [
+    1797126508.875,
+    "6331.570807557264"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sabnzbd:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "sabnzbd"
+   },
+   "value": [
+    1797126508.875,
+    "62673.02009973955"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "binhex/arch-krusader:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "binhex-krusader"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/remsky/kokoro-fastapi-gpu:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "kokoro"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/bazarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "bazarr"
+   },
+   "value": [
+    1797126508.875,
+    "293.11763410705385"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "utkuozdemir/nvidia_gpu_exporter:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "nvidia-gpu-exporter"
+   },
+   "value": [
+    1797126508.875,
+    "1398.1220968080058"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/seerr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "seerr"
+   },
+   "value": [
+    1797126508.875,
+    "117.18809907215704"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "pgvector/pgvector:pg15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "memo-db"
+   },
+   "value": [
+    1797126508.875,
+    "343.3563287342531"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "example/agent:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "agent"
+   },
+   "value": [
+    1797126508.875,
+    "94516.39965873542"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/radarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "radarr"
+   },
+   "value": [
+    1797126508.875,
+    "140.9105271472958"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/wg-easy/wg-easy:15",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "wg-easy"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/analogj/scrutiny:master-omnibus",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "scrutiny"
+   },
+   "value": [
+    1797126508.875,
+    "189.44410997391128"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/sonarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "sonarr"
+   },
+   "value": [
+    1797126508.875,
+    "119.75745325922185"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/unpoller/unpoller:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "unpoller"
+   },
+   "value": [
+    1797126508.875,
+    "2566.82489162048"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/hotio/prowlarr:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "prowlarr"
+   },
+   "value": [
+    1797126508.875,
+    "44.82687161166995"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/speaches-ai/speaches:latest-cuda",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "speaches"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ollama/ollama:0.40.21",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "ollama"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/moghtech/komodo-periphery:2",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "komodo-periphery-1"
+   },
+   "value": [
+    1797126508.875,
+    "3088.0905952018898"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/example/memo:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "memo-api"
+   },
+   "value": [
+    1797126508.875,
+    "79.8094996482893"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "searxng/searxng:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "searxng"
+   },
+   "value": [
+    1797126508.875,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "mongo",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "komodo-mongo-1"
+   },
+   "value": [
+    1797126508.875,
+    "27740.883737520984"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "ghcr.io/gethomepage/homepage:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "homepage"
+   },
+   "value": [
+    1797126508.875,
+    "4557.515853615333"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "prom/prometheus:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "prometheus"
+   },
+   "value": [
+    1797126508.875,
+    "9737.23909522683"
+   ]
+  },
+  {
+   "metric": {
+    "host": "atlas",
+    "image": "grafana/grafana:latest",
+    "instance": "cadvisor:8080",
+    "job": "cadvisor",
+    "lsky_m": "tx",
+    "name": "grafana"
+   },
+   "value": [
+    1797126508.875,
+    "8631.088700906545"
+   ]
+  }
+ ],
+ "unifiDevices": [
+  {
+   "metric": {
+    "__name__": "unpoller_device_info",
+    "id": "00000000-0000-0000-0000-000000000002",
+    "instance": "unpoller:9130",
+    "ip": "10.20.0.3",
+    "job": "unifi",
+    "mac": "02:00:00:00:00:01",
+    "model": "U7NHD",
+    "name": "UAP-nanoHD",
+    "serial": "SERIAL0004",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1",
+    "type": "uap",
+    "version": "6.7.57.15670"
+   },
+   "value": [
+    1797126508.886,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "__name__": "unpoller_device_info",
+    "id": "00000000-0000-0000-0000-000000000003",
+    "instance": "unpoller:9130",
+    "ip": "203.0.113.10",
+    "job": "unifi",
+    "mac": "02:00:00:00:00:02",
+    "model": "UDMPRO",
+    "name": "UDM-Pro",
+    "serial": "SERIAL0001",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1",
+    "type": "udm",
+    "version": "6.0.19.36569"
+   },
+   "value": [
+    1797126508.886,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "__name__": "unpoller_device_info",
+    "id": "00000000-0000-0000-0000-000000000004",
+    "instance": "unpoller:9130",
+    "ip": "10.20.0.4",
+    "job": "unifi",
+    "mac": "02:00:00:00:00:03",
+    "model": "U7LR",
+    "name": "AC LR",
+    "serial": "SERIAL0003",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1",
+    "type": "uap",
+    "version": "6.8.2.15592"
+   },
+   "value": [
+    1797126508.886,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "__name__": "unpoller_device_info",
+    "id": "00000000-0000-0000-0000-000000000005",
+    "instance": "unpoller:9130",
+    "ip": "10.20.0.5",
+    "job": "unifi",
+    "mac": "02:00:00:00:00:04",
+    "model": "USL24",
+    "name": "USW-24-G2",
+    "serial": "SERIAL0002",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1",
+    "type": "usw",
+    "version": "7.6.11.17272"
+   },
+   "value": [
+    1797126508.886,
+    "1"
+   ]
+  }
+ ],
+ "unifi": [
+  {
+   "metric": {
+    "lsky_m": "uptime",
+    "name": "AC LR",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "uptime",
+    "name": "UAP-nanoHD",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "276779"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "uptime",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "276779"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "uptime",
+    "name": "USW-24-G2",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "95598"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "cpu",
+    "name": "AC LR",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "cpu",
+    "name": "UAP-nanoHD",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0.057"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "cpu",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0.032"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "cpu",
+    "name": "USW-24-G2",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0.109"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "temp",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "44.5"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "rx",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "744622.6370852516"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "rx",
+    "name": "USW-24-G2",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "623.6660389202763"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "rx",
+    "name": "UAP-nanoHD",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "771463.2777777776"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "tx",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "1127457.662962375"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "tx",
+    "name": "USW-24-G2",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "591.2324754132663"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "tx",
+    "name": "UAP-nanoHD",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "624173.0444444444"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "wanRx",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "19509"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "wanTx",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "140681"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "wanUp",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "latency",
+    "name": "UDM-Pro",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "0.008"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "siteRx",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "19509"
+   ]
+  },
+  {
+   "metric": {
+    "lsky_m": "siteTx",
+    "site_name": "Default (default)",
+    "source": "https://10.20.0.1"
+   },
+   "value": [
+    1797126508.892,
+    "140681"
+   ]
+  }
+ ],
+ "unifiClients": [
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.101",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:05",
+    "name": "Philips-Hue",
+    "oui": "Philips Lighting BV",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "5.969201460549294"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.113",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:06",
+    "name": "Living-Room-TV",
+    "oui": "Apple, Inc.",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "4.889665026194634"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.2",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:07",
+    "name": "02:00:00:00:00:07",
+    "oui": "Comtec Systems. Co., Ltd.",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "56.38990315923162"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.201",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:08",
+    "name": "02:00:00:00:00:08",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "17609.080806477217"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:09",
+    "name": "Printer",
+    "oui": "Cloud Network Technology Singapore Pte. Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.112",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0a",
+    "name": "garage-door",
+    "oui": "Espressif Inc.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.135",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0b",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "2520.781076361327"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.137",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0c",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "1340.2444832513097"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.146",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0d",
+    "name": "MacBookPro",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "414789.7761549452"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.192",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0e",
+    "name": "Bedroom-Light-Switch",
+    "oui": "Tp-Link Technologies Co.,Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.35",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:0f",
+    "name": "Ecobee-3-Lite",
+    "oui": "ecobee inc",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.66",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:10",
+    "name": "Hall-Light-Switch",
+    "oui": "Tp-Link Technologies Co.,Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.67",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:11",
+    "name": "robot-vacuum",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "10.0333386251786"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.7",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:12",
+    "name": "02:00:00:00:00:12",
+    "oui": "Hui Zhou Gaoshengda Technology Co.,LTD",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "6.318463248134624"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.94",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:13",
+    "name": "amazon-echo",
+    "oui": "Amazon Technologies Inc.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "11.208128274329258"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.114",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:14",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.85",
+    "lsky_m": "rx",
+    "mac": "02:00:00:00:00:15",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.101",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:05",
+    "name": "Philips-Hue",
+    "oui": "Philips Lighting BV",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "15.49452294014923"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.113",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:06",
+    "name": "Living-Room-TV",
+    "oui": "Apple, Inc.",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "6.223210033338625"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.2",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:07",
+    "name": "02:00:00:00:00:07",
+    "oui": "Comtec Systems. Co., Ltd.",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "27.813938720431814"
+   ]
+  },
+  {
+   "metric": {
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.201",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:08",
+    "name": "02:00:00:00:00:08",
+    "sw_name": "UDM-Pro",
+    "wired": "true"
+   },
+   "value": [
+    1797126508.897,
+    "36287.886966185106"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:09",
+    "name": "Printer",
+    "oui": "Cloud Network Technology Singapore Pte. Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.112",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0a",
+    "name": "garage-door",
+    "oui": "Espressif Inc.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.135",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0b",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "1949.1982854421335"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.137",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0c",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "1597.999682489284"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.146",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0d",
+    "name": "MacBookPro",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "9133.354500714398"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.192",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0e",
+    "name": "Bedroom-Light-Switch",
+    "oui": "Tp-Link Technologies Co.,Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.35",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:0f",
+    "name": "Ecobee-3-Lite",
+    "oui": "ecobee inc",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.66",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:10",
+    "name": "Hall-Light-Switch",
+    "oui": "Tp-Link Technologies Co.,Ltd.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.67",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:11",
+    "name": "robot-vacuum",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "14.478488648991902"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.7",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:12",
+    "name": "02:00:00:00:00:12",
+    "oui": "Hui Zhou Gaoshengda Technology Co.,LTD",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "20.193681536751864"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.94",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:13",
+    "name": "amazon-echo",
+    "oui": "Amazon Technologies Inc.",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "8.795046832830607"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.114",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:14",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  },
+  {
+   "metric": {
+    "ap_name": "UAP-nanoHD",
+    "gw_name": "UDM-Pro",
+    "ip": "10.20.0.85",
+    "lsky_m": "tx",
+    "mac": "02:00:00:00:00:15",
+    "name": "iPhone",
+    "wired": "false"
+   },
+   "value": [
+    1797126508.897,
+    "0"
+   ]
+  }
+ ],
+ "probes": [
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9122/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Usage"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.1",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "UDM Pro"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.5",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "Switch"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "kiosk"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9696/ping",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Prowlarr"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2",
+    "job": "dns",
+    "lsky_m": "up",
+    "name": "nimbus"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8989/ping",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Sonarr"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "1.1.1.1",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "Cloudflare"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "nimbus"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8081/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "SABnzbd"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:3000/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Homepage"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.2:5380/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Technitium"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:5055/api/v1/status",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Seerr"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9120/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Komodo"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "8.8.8.8",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "Google"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:32400/identity",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Plex"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:7878/ping",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Radarr"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:6767/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Bazarr"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8123/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Home Assistant"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201",
+    "job": "ping",
+    "lsky_m": "up",
+    "name": "atlas"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8181/",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Tautulli"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8082/api/health",
+    "job": "http",
+    "lsky_m": "up",
+    "name": "Scrutiny"
+   },
+   "value": [
+    1797126508.903,
+    "1"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9122/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Usage"
+   },
+   "value": [
+    1797126508.903,
+    "0.002593799"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.1",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "UDM Pro"
+   },
+   "value": [
+    1797126508.903,
+    "0.000488941"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.5",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "Switch"
+   },
+   "value": [
+    1797126508.903,
+    "0.001573322"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.203",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "kiosk"
+   },
+   "value": [
+    1797126508.903,
+    "0.000723221"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9696/ping",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Prowlarr"
+   },
+   "value": [
+    1797126508.903,
+    "0.003278855"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2",
+    "job": "dns",
+    "lsky_m": "latency",
+    "name": "nimbus"
+   },
+   "value": [
+    1797126508.903,
+    "0.00070608"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8989/ping",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Sonarr"
+   },
+   "value": [
+    1797126508.903,
+    "0.004131768"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "1.1.1.1",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "Cloudflare"
+   },
+   "value": [
+    1797126508.903,
+    "0.004744351"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.2",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "nimbus"
+   },
+   "value": [
+    1797126508.903,
+    "0.000438632"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8081/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "SABnzbd"
+   },
+   "value": [
+    1797126508.903,
+    "0.012699198"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:3000/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Homepage"
+   },
+   "value": [
+    1797126508.903,
+    "0.011906466"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.2:5380/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Technitium"
+   },
+   "value": [
+    1797126508.903,
+    "0.007208582"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:5055/api/v1/status",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Seerr"
+   },
+   "value": [
+    1797126508.903,
+    "0.006962721"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:9120/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Komodo"
+   },
+   "value": [
+    1797126508.903,
+    "0.001606779"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "8.8.8.8",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "Google"
+   },
+   "value": [
+    1797126508.903,
+    "0.004691893"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:32400/identity",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Plex"
+   },
+   "value": [
+    1797126508.903,
+    "0.001362505"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:7878/ping",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Radarr"
+   },
+   "value": [
+    1797126508.903,
+    "0.003016719"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:6767/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Bazarr"
+   },
+   "value": [
+    1797126508.903,
+    "0.005393516"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8123/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Home Assistant"
+   },
+   "value": [
+    1797126508.903,
+    "0.002039662"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "10.20.0.201",
+    "job": "ping",
+    "lsky_m": "latency",
+    "name": "atlas"
+   },
+   "value": [
+    1797126508.903,
+    "0.000389951"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8181/",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Tautulli"
+   },
+   "value": [
+    1797126508.903,
+    "0.012021851"
+   ]
+  },
+  {
+   "metric": {
+    "instance": "http://10.20.0.201:8082/api/health",
+    "job": "http",
+    "lsky_m": "latency",
+    "name": "Scrutiny"
+   },
+   "value": [
+    1797126508.903,
+    "0.002871277"
+   ]
+  }
+ ],
+ "dns": [
+  {
+   "metric": {
+    "host": "nimbus",
+    "instance": "10.20.0.2:5380",
+    "job": "technitium",
+    "lsky_m": "technitium.qps"
+   },
+   "value": [
+    1797126508.907,
+    "0.22727272727272727"
+   ]
+  },
+  {
+   "metric": {
+    "host": "nimbus",
+    "instance": "10.20.0.2:5380",
+    "job": "technitium",
+    "lsky_m": "technitium.blocked"
+   },
+   "value": [
+    1797126508.907,
+    "0"
+   ]
+  }
+ ]
+}

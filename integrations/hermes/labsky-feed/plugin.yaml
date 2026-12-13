@@ -1,0 +1,26 @@
+name: labsky-feed
+version: 0.1.0
+description: >-
+  Streams sanitized agent activity (tool use, sessions, cron runs, subagents) to a labsky wall display via
+  POST /api/events. Sends short fixed phrases only, never message content, tool arguments or file contents.
+author: labsky
+# Not required to load: without LABSKY_URL and LABSKY_EVENT_TOKEN the plugin stays silent.
+optional_env:
+  - name: LABSKY_URL
+    description: Base URL of the labsky server, e.g. http://labsky:8080
+  - name: LABSKY_EVENT_TOKEN
+    description: The labsky server's LABSKY_EVENT_TOKEN (Bearer token for POST /api/events)
+    secret: true
+  - name: LABSKY_AGENT
+    description: Agent name; actor becomes agent:<name> (default jarvis)
+  - name: LABSKY_ACTOR
+    description: Full actor entity id override (wins over LABSKY_AGENT)
+  - name: LABSKY_FEED
+    description: Set to 0 to disable the feed
+provides_hooks:
+  - on_tool_start
+  - post_tool_call
+  - on_session_start
+  - on_session_end
+  - subagent_start
+  - subagent_stop

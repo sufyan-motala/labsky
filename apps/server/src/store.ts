@@ -1,4 +1,5 @@
 import type { Delta, Edge, Entity, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
+import { type SourceData, type Stitched, stitch } from './stitch.ts';
 
 export interface NewEvent {
   source: string;
@@ -14,16 +15,21 @@ type Listener = (d: Delta) => void;
 const MAX_EVENTS = 200;
 
 /**
- * In-memory universe. Each adapter owns the entities it reports (one writer per source), the store merges them,
- * and `flush` turns everything that changed since the last flush into one Delta for all SSE clients.
+ * In-memory universe. Each adapter owns the raw entities it reports (one writer per source). Before anything is
+ * sent, the stitcher merges them into one view (shared keys -> one body, refs resolved), and `flush` diffs that
+ * merged view against the last one sent, so clients only ever see merged entities.
  */
 export class Store {
   site: string;
   rev = 0;
-  private bySource = new Map<string, Map<string, Entity>>();
-  private entities = new Map<string, Entity>();
-  private serialized = new Map<string, string>(); // id -> JSON, to detect real changes
-  private edgesBySource = new Map<string, Edge[]>();
+  private order: string[]; // adapter registration order: earlier sources win stitching ties
+  private raw = new Map<string, { entities: Entity[]; edges: Edge[]; json: string; edgesJson: string }>();
+  private view: Stitched = stitch([]);
+  private dirty = false; // raw data changed since the view was last built
+  private entities = new Map<string, Entity>(); // merged view, by id
+  private serialized = new Map<string, string>(); // id -> JSON of the merged entity, to detect real changes
+  private edges: Edge[] = [];
+  private edgesJson = '[]';
   private events: LabEvent[] = [];
   private sources = new Map<string, SourceStatus>();
   private nextEventId = 1;
@@ -34,40 +40,61 @@ export class Store {
   private sourcesDirty = false;
   private listeners = new Set<Listener>();
 
-  constructor(site: string) {
+  /**
+   * `sourceOrder` is the adapter registration order (pass the adapter ids). A source missing from it is ordered
+   * after all listed ones, by its first `applyResult` call.
+   */
+  constructor(site: string, sourceOrder: string[] = []) {
     this.site = site;
+    this.order = [...sourceOrder];
   }
 
-  /** Replace everything `source` reports. Entities it no longer reports are removed. */
+  /** Replace everything `source` reports. Entities it no longer reports are removed (once the view is rebuilt). */
   applyResult(source: string, entities: Entity[], edges?: Edge[]): void {
-    const prev = this.bySource.get(source) ?? new Map<string, Entity>();
+    if (!this.order.includes(source)) this.order.push(source);
+    const prev = this.raw.get(source);
+    const ents = entities.map((e) => (e.source === source ? e : { ...e, source }));
+    const json = JSON.stringify(ents);
+    const nextEdges = edges ?? prev?.edges ?? [];
+    const edgesJson = edges ? JSON.stringify(edges) : (prev?.edgesJson ?? '[]');
+    if (prev && prev.json === json && prev.edgesJson === edgesJson) return; // identical poll: nothing to rebuild
+    this.raw.set(source, { entities: ents, edges: nextEdges, json, edgesJson });
+    this.dirty = true;
+  }
+
+  /** Rebuild the merged view if raw data changed, and queue what differs from the last view. */
+  private sync(): void {
+    if (!this.dirty) return;
+    this.dirty = false;
+    const input: SourceData[] = [];
+    for (const id of this.order) {
+      const r = this.raw.get(id);
+      if (r) input.push({ source: id, entities: r.entities, edges: r.edges });
+    }
+    this.view = stitch(input);
     const next = new Map<string, Entity>();
-    for (const e of entities) {
-      const ent = { ...e, source };
-      next.set(ent.id, ent);
-      const json = JSON.stringify(ent);
-      if (this.serialized.get(ent.id) !== json) {
-        this.serialized.set(ent.id, json);
-        this.entities.set(ent.id, ent);
-        this.pendingUpsert.add(ent.id);
-        this.pendingRemove.delete(ent.id);
+    for (const e of this.view.entities) {
+      next.set(e.id, e);
+      const json = JSON.stringify(e);
+      if (this.serialized.get(e.id) !== json) {
+        this.serialized.set(e.id, json);
+        this.pendingUpsert.add(e.id);
+        this.pendingRemove.delete(e.id);
       }
     }
-    for (const id of prev.keys()) {
+    for (const id of this.entities.keys()) {
       if (!next.has(id)) {
-        this.entities.delete(id);
         this.serialized.delete(id);
         this.pendingUpsert.delete(id);
         this.pendingRemove.add(id);
       }
     }
-    this.bySource.set(source, next);
-    if (edges) {
-      const old = this.edgesBySource.get(source);
-      if (JSON.stringify(old) !== JSON.stringify(edges)) {
-        this.edgesBySource.set(source, edges);
-        this.edgesDirty = true;
-      }
+    this.entities = next;
+    const ej = JSON.stringify(this.view.edges);
+    if (ej !== this.edgesJson) {
+      this.edgesJson = ej;
+      this.edges = this.view.edges;
+      this.edgesDirty = true;
     }
   }
 
@@ -77,15 +104,19 @@ export class Store {
     this.sources.set(status.id, status);
   }
 
+  /** actor/target may be refs (id of any merged member, `key:<k>`, `~text`); ones that do not resolve are dropped. */
   addEvent(e: NewEvent): LabEvent {
+    this.sync();
+    const actor = e.actor ? this.view.resolve(e.actor) : undefined;
+    const target = e.target ? this.view.resolve(e.target) : undefined;
     const ev: LabEvent = {
       id: this.nextEventId++,
       ts: e.ts ?? Date.now(),
       source: e.source,
       level: e.level ?? 'info',
       text: e.text,
-      ...(e.actor ? { actor: e.actor } : {}),
-      ...(e.target ? { target: e.target } : {}),
+      ...(actor ? { actor } : {}),
+      ...(target ? { target } : {}),
     };
     this.events.push(ev);
     if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
@@ -98,17 +129,19 @@ export class Store {
   }
 
   has(id: string): boolean {
+    this.sync();
     return this.entities.has(id);
   }
 
   snapshot(): Snapshot {
+    this.sync();
     // Events not flushed yet go out in the next delta; leaving them out here stops a new client seeing them twice.
     const cut = this.pendingEvents.length ? this.pendingEvents[0].id : Infinity;
     return {
       rev: this.rev,
       site: this.site,
       entities: [...this.entities.values()],
-      edges: [...this.edgesBySource.values()].flat(),
+      edges: this.edges,
       events: this.events.filter((e) => e.id < cut).slice(-60),
       sources: [...this.sources.values()],
     };
@@ -116,6 +149,7 @@ export class Store {
 
   /** Collect pending changes into one Delta and send it to every listener. Returns null when nothing changed. */
   flush(): Delta | null {
+    this.sync();
     const nothing =
       !this.pendingUpsert.size && !this.pendingRemove.size && !this.pendingEvents.length && !this.edgesDirty && !this.sourcesDirty;
     if (nothing) return null;
@@ -123,7 +157,7 @@ export class Store {
     if (this.pendingUpsert.size) d.upsert = [...this.pendingUpsert].map((id) => this.entities.get(id)!).filter(Boolean);
     if (this.pendingRemove.size) d.remove = [...this.pendingRemove];
     if (this.pendingEvents.length) d.events = this.pendingEvents;
-    if (this.edgesDirty) d.edges = [...this.edgesBySource.values()].flat();
+    if (this.edgesDirty) d.edges = this.edges;
     if (this.sourcesDirty) d.sources = [...this.sources.values()];
     this.pendingUpsert.clear();
     this.pendingRemove.clear();

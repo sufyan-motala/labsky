@@ -1,0 +1,115 @@
+// SABnzbd (Usenet downloader): download speed and queue on its body, a line when a download finishes.
+// Read-only API modes only (queue, history). Names stay off the wall unless SABNZBD_SHOW_NAMES=1.
+import type { Entity } from '@labsky/model';
+import type { Config } from '../config.ts';
+import type { NewEvent } from '../store.ts';
+import type { Adapter } from './types.ts';
+import { baseUrl, fmtBytes, getJson } from './util.ts';
+
+export interface SabQueue {
+  status?: string; // Downloading | Idle | Paused | ...
+  paused?: boolean;
+  kbpersec?: string; // KiB/s as a string
+  noofslots?: number;
+  noofslots_total?: number;
+}
+
+export interface SabHistorySlot {
+  nzo_id: string;
+  name?: string;
+  status?: string; // Completed | Failed | Queued | Verifying | Repairing | Extracting | Running | ...
+  bytes?: number;
+}
+
+export interface SabHistory {
+  slots?: SabHistorySlot[];
+}
+
+export const SAB_ID = 'sabnzbd:sabnzbd';
+
+export function mapSab(q: SabQueue): Entity {
+  const dl = Math.round((Number(q.kbpersec) || 0) * 1024);
+  const queue = Number(q.noofslots_total ?? q.noofslots ?? 0) || 0;
+  let detail = 'idle';
+  if (q.paused || q.status === 'Paused') detail = queue ? `paused · ${queue} queued` : 'paused';
+  else if (queue) detail = dl ? `downloading ${queue} · ${fmtBytes(dl)}/s` : `${queue} queued`;
+  return {
+    id: SAB_ID,
+    kind: 'service',
+    label: 'sabnzbd',
+    status: 'ok',
+    source: 'sabnzbd',
+    keys: ['app:sabnzbd', 'svc:sabnzbd'],
+    weak: true, // the SABnzbd container (if Docker sees one) stays the primary body
+    category: 'media',
+    metrics: { dl, queue },
+    detail,
+  };
+}
+
+const FINAL: Record<string, true> = { Completed: true, Failed: true };
+
+/**
+ * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: remember
+ * what is already there, say nothing. Items still post-processing are not "seen" until they finish.
+ */
+export function historyEvents(seen: Set<string> | undefined, slots: SabHistorySlot[] = [], showNames: boolean): { events: NewEvent[]; seen: Set<string> } {
+  const next = new Set<string>();
+  const events: NewEvent[] = [];
+  for (const s of slots) {
+    if (!FINAL[s.status ?? '']) continue;
+    next.add(s.nzo_id);
+    if (!seen || seen.has(s.nzo_id)) continue;
+    const ok = s.status === 'Completed';
+    const size = s.bytes ? fmtBytes(s.bytes) : '';
+    const name = showNames && s.name ? `: ${s.name}` : '';
+    events.push({
+      source: 'sabnzbd',
+      level: ok ? 'info' : 'warn',
+      text: `download ${ok ? 'finished' : 'failed'}${name}${size ? ` (${size})` : ''}`,
+      target: SAB_ID,
+    });
+  }
+  // keep ids that scrolled out of the last-5 window too, so they never fire twice; bounded by the window anyway
+  if (seen) for (const id of seen) if (next.size < 50) next.add(id);
+  return { events, seen: next };
+}
+
+interface SabError {
+  status?: boolean;
+  error?: string;
+}
+
+export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
+  const api = (mode: string) => `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
+  let emit: ((e: NewEvent) => void) | null = null;
+  let seen: Set<string> | undefined;
+  // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
+  const check = <T extends object>(r: T & SabError): T => {
+    if (r.status === false || r.error) throw new Error(`sabnzbd: ${(r.error ?? 'error').slice(0, 80)}`);
+    return r;
+  };
+  return {
+    id: 'sabnzbd',
+    label: 'SABnzbd',
+    intervalMs: cfg.intervalMs,
+    async poll(signal) {
+      const [q, h] = await Promise.all([
+        getJson<{ queue?: SabQueue } & SabError>(api('queue'), signal, 'sabnzbd'),
+        getJson<{ history?: SabHistory } & SabError>(api('history&limit=5'), signal, 'sabnzbd'),
+      ]);
+      const queue = check(q).queue;
+      if (!queue) throw new Error('sabnzbd: no queue in response');
+      const r = historyEvents(seen, check(h).history?.slots, cfg.showNames);
+      for (const e of r.events) emit?.(e);
+      seen = r.seen;
+      return { entities: [mapSab(queue)] };
+    },
+    start(e) {
+      emit = e;
+    },
+    stop() {
+      emit = null;
+    },
+  };
+}

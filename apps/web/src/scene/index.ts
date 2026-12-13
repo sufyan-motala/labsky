@@ -13,7 +13,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { LabEvent } from '@labsky/model';
-import type { Hud } from '../hud.ts';
+import type { Hud, Layout } from '../hud.ts';
 import type { Store } from '../state.ts';
 import { Backdrop } from './backdrop.ts';
 import { U } from './materials.ts';
@@ -32,6 +32,8 @@ const OVERVIEW_S = 8;
 const SPOT_S = 10;
 const CRIT_SPOT_S = 12;
 const CARD_DELAY_S = 2.4;
+const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
+const TAN = Math.tan((FOV * Math.PI) / 360);
 
 export function start(o: SceneOptions): void {
   const { container, store, hud } = o;
@@ -54,11 +56,10 @@ export function start(o: SceneOptions): void {
   const adaptive = o.quality !== 'high';
   const dustFor = (l: number) => (l >= 2 ? 0.5 : 1);
 
-  const backdrop = new Backdrop(60, 2600);
+  const backdrop = new Backdrop(2600);
   scene.add(backdrop.group);
   let uni = new Universe(store, { dust: 1 });
   scene.add(uni.group);
-  backdrop.setExtent(uni.extent);
   applyDust();
 
   const composer = new EffectComposer(renderer);
@@ -73,6 +74,10 @@ export function start(o: SceneOptions): void {
 
   let W = 1;
   let H = 1;
+  let lay: Layout = { top: 80, term: { l: 0, t: 0, r: 0, b: 0 }, portrait: false };
+  // Framing: a distance multiplier and a screen shift (view offset, CSS px) solved continuously so galaxy
+  // cores stay clear of the HUD and the universe fills whatever frame it is given (see fitFrame()).
+  const fit = { mul: 1, ox: 0, oy: 0, elev: 0 };
   function resize(): void {
     W = Math.max(1, container.clientWidth);
     H = Math.max(1, container.clientHeight);
@@ -81,12 +86,14 @@ export function start(o: SceneOptions): void {
     composer.setPixelRatio(pr);
     composer.setSize(W, H);
     camera.aspect = W / H;
-    // Shift the universe away from the HUD: right of the landscape terminal panel, below the top bar.
-    const land = W / H > 1.5 && innerWidth > innerHeight;
-    camera.setViewOffset(W, H, land ? -W * 0.11 : 0, land ? H * 0.01 : H * 0.01, W, H);
-    camera.updateProjectionMatrix();
-    U.uScale.value = (H * pr) / (2 * Math.tan((FOV * Math.PI) / 360));
+    lay = hud.layout();
+    applyOffset();
+    U.uScale.value = (H * pr) / (2 * TAN);
     U.uPR.value = pr;
+  }
+  function applyOffset(): void {
+    camera.setViewOffset(W, H, fit.ox, fit.oy, W, H);
+    camera.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(container);
   resize();
@@ -104,16 +111,18 @@ export function start(o: SceneOptions): void {
   store.on((c) => {
     if (c.topo) topoDirty = true;
     if (c.metrics || c.sources || c.edges) refreshDirty = true;
-    if (!c.reset) for (const e of c.events) if (e.target) queued.push(e);
+    if (!c.reset) for (const e of c.events) if (e.target || e.actor) queued.push(e);
     if (queued.length > 40) queued.splice(0, queued.length - 40);
   });
 
   function rebuild(): void {
     const old = uni;
     uni = new Universe(store, { dust: 1 });
+    uni.gateway.copy(old.gateway);
+    uni.gwSize = old.gwSize;
+    uni.wpp = old.wpp;
     scene.add(uni.group);
     old.dispose();
-    backdrop.setExtent(uni.extent);
     applyDust();
     spotIdx = spotId ? (uni.byId.get(spotId) ?? -1) : -1;
     if (spotIdx < 0 && spotId) endSpot();
@@ -127,6 +136,7 @@ export function start(o: SceneOptions): void {
   let az = 0.6;
   const tmpN = new Vector3();
   const tmpR = new Vector3();
+  const tmpQ = new Vector3();
   let phase: 'overview' | 'spot' = 'overview';
   let phaseT = 0;
   let phaseLen = OVERVIEW_S * 0.6; // first spotlight comes a little sooner
@@ -142,12 +152,162 @@ export function start(o: SceneOptions): void {
 
   function overviewDist(elev: number): number {
     const E = uni.extent;
-    const t = Math.tan((FOV * Math.PI) / 360);
     const a = Math.max(0.5, camera.aspect);
-    // Landscape leaves room for the terminal panel in the lower-left corner.
-    const land = a > 1.5;
-    return Math.max(E / (t * a * (land ? 0.8 : 1)), (E * (Math.sin(elev) + 0.3)) / t) * (land ? 1.1 : 1.04);
+    return Math.max(E / (TAN * a), (E * (Math.sin(elev) + 0.3)) / TAN) * 1.04;
   }
+
+  // ------------------------------------------------------------ framing
+  // Each frame: project the galaxies (centres = "cores", disc rims = "extents") and solve for the screen
+  // shift that keeps cores out of the terminal / top bar and extents inside the frame, then nudge the
+  // distance so the slack stays small (fills the frame) but positive. Smoothed, so it never jitters.
+  const pt = new Vector3();
+  const lim = new Float64Array(8);
+  const sl = new Float64Array(2);
+  const LIM0 = new Float64Array([-1e9, 1e9, -1e9, 1e9, -1e9, 1e9, -1e9, 1e9]);
+  function project(p: Vector3, core: boolean, margin: number): void {
+    pt.copy(p).project(camera);
+    if (pt.z > 1) return;
+    const x = ((pt.x + 1) / 2) * W;
+    const y = ((1 - pt.y) / 2) * H;
+    const pad = Math.min(W, H) * 0.03;
+    const T = lay.term;
+    // Extents: inside the stage below the top bar (a little overlap with the terminal is fine).
+    let L = pad;
+    let R = W - pad;
+    let Tp = lay.top + pad * 0.5;
+    let Bt = H - pad;
+    if (lay.portrait) Bt = T.t + (H - T.t) * 0.3;
+    if (core) {
+      Tp = lay.top + margin + pad;
+      Bt = (lay.portrait ? T.t : H) - margin - pad;
+      L = pad + margin;
+      R = W - pad - margin;
+      // Landscape: a core level with the terminal must sit right of it.
+      if (!lay.portrait && y + margin > T.t) L = Math.max(L, T.r + margin + pad);
+    }
+    const o = core ? 4 : 0;
+    lim[o] = Math.max(lim[o], L - x);
+    lim[o + 1] = Math.min(lim[o + 1], R - x);
+    lim[o + 2] = Math.max(lim[o + 2], Tp - y);
+    lim[o + 3] = Math.min(lim[o + 3], Bt - y);
+  }
+
+  function fitFrame(dt: number, spot: number): void {
+    lim.set(LIM0);
+    camera.updateMatrixWorld();
+    const B = uni.bodies;
+    if (spot >= 0) {
+      const b = B[spot];
+      const rpx = (uni.frameDist(spot) * 0.3 * (H / 2)) / (TAN * Math.max(1, cur.dist));
+      project(b.pos, true, Math.min(rpx, H * 0.12));
+    } else {
+      for (const g of uni.galaxies) {
+        const hb = B[g.body];
+        const R = g.radius;
+        project(hb.pos, true, (R * 0.25 * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos))));
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          pt.copy(hb.pos).addScaledVector(hb.ax, Math.cos(a) * R).addScaledVector(hb.bx, Math.sin(a) * R);
+          tmpR.copy(pt);
+          project(tmpR, false, 0);
+        }
+      }
+      project(B[0].pos, true, H * 0.04);
+      for (let k = 0; k < 4; k++) {
+        tmpR.set(Math.cos(k * 1.57) * 9, 0, Math.sin(k * 1.57) * 9);
+        project(tmpR, false, 0);
+      }
+    }
+    const k = 1 - Math.exp(-dt * 1.6);
+    let slack = 1;
+    sl[0] = sl[1] = 1;
+    for (let ax = 0; ax < 2; ax++) {
+      const eLo = lim[ax * 2];
+      const eHi = lim[ax * 2 + 1];
+      const lo = Math.max(eLo, lim[4 + ax * 2]);
+      const hi = Math.min(eHi, lim[4 + ax * 2 + 1]);
+      if (lo < -1e8 || hi > 1e8) continue; // nothing to fit on this axis
+      // Prefer centring the extents; stay inside the combined feasible interval when there is one.
+      // Spotlight (no extents): centre the subject in its allowed region, nudged away from where the card
+      // goes (left in landscape, down in portrait) so the card has open sky.
+      const nudge = ax ? (lay.portrait ? H * 0.07 : 0) : lay.portrait ? 0 : -W * 0.08;
+      const want = eLo < -1e8 ? (lo + hi) / 2 + nudge : (eLo + eHi) / 2;
+      const s = hi >= lo ? Math.min(hi, Math.max(lo, want)) : (lo + hi) / 2;
+      const span = ax ? H : W;
+      sl[ax] = (hi - lo) / span;
+      slack = Math.min(slack, sl[ax]);
+      const ds = Math.max(-span * 0.4, Math.min(span * 0.4, s)) * k;
+      if (ax) fit.oy -= ds;
+      else fit.ox -= ds;
+    }
+    fit.ox = Math.max(-W * 0.35, Math.min(W * 0.35, fit.ox));
+    fit.oy = Math.max(-H * 0.3, Math.min(H * 0.3, fit.oy));
+    // Zoom so there is 2-7 % slack: fills the frame without clipping.
+    if (spot < 0 && slack < 1) {
+      const err = slack < 0.02 ? slack - 0.02 : slack > 0.07 ? slack - 0.07 : 0;
+      fit.mul = Math.max(0.5, Math.min(2, fit.mul * (1 - err * k * 1.5)));
+      // Spare height but tight width (portrait): look down more steeply so the disc fills it, and back.
+      fit.elev = Math.max(-0.2, Math.min(0.45, fit.elev + (sl[1] - sl[0]) * k * 0.5));
+    }
+    applyOffset();
+  }
+
+  // ------------------------------------------------------------ internet gateway
+  // A fixed spot on screen (an otherwise empty corner), far behind the universe, so the WAN stream and
+  // downloads visibly arrive from somewhere instead of from the frame edge.
+  // The spot is picked among a few free corners (the one farthest from any galaxy) and glides slowly when the
+  // rotating sky crowds it, so it always reads as a deliberate, uncluttered element.
+  const gwNdc = new Vector3();
+  const gw = { x: -1, y: 0, tx: 0, ty: 0, next: 0 };
+  const GW_SPOTS = [0.13, 0.2, 0.87, 0.2, 0.87, 0.56, 0.13, 0.56];
+  function gwScore(sx: number, sy: number): number {
+    let best = 1e9;
+    for (const g of uni.galaxies) {
+      const hb = uni.bodies[g.body];
+      pt.copy(hb.pos).project(camera);
+      const x = ((pt.x + 1) / 2) * W;
+      const y = ((1 - pt.y) / 2) * H;
+      const r = (g.radius * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos)));
+      best = Math.min(best, Math.hypot(x - sx, (y - sy) * 1.6) - r * 0.8);
+    }
+    pt.set(0, 0, 0).project(camera);
+    best = Math.min(best, Math.hypot(((pt.x + 1) / 2) * W - sx, ((1 - pt.y) / 2) * H - sy) - H * 0.12);
+    return best;
+  }
+  function placeGateway(dt: number, t: number): void {
+    if (t >= gw.next) {
+      gw.next = t + 2;
+      let best = -1e9;
+      for (let i = 0; i < GW_SPOTS.length; i += 2) {
+        const sx = GW_SPOTS[i] * W;
+        let sy = Math.max(GW_SPOTS[i + 1] * H, lay.top + H * 0.1);
+        // Not under the terminal, nor in the portrait strip below the scene.
+        if (lay.portrait && sy > lay.term.t - H * 0.12) continue;
+        if (!lay.portrait && sx < lay.term.r + 40 && sy > lay.term.t - H * 0.12) sy = lay.term.t - H * 0.14;
+        // Hysteresis: only move for a clearly better spot.
+        const s = gwScore(sx, sy) + (Math.abs(sx - gw.tx) < 1 && Math.abs(sy - gw.ty) < 1 ? H * 0.08 : 0);
+        if (s > best) {
+          best = s;
+          gw.tx = sx;
+          gw.ty = sy;
+        }
+      }
+      if (gw.x < 0) {
+        gw.x = gw.tx;
+        gw.y = gw.ty;
+      }
+    }
+    const k = 1 - Math.exp(-dt * 0.25);
+    gw.x += (gw.tx - gw.x) * k;
+    gw.y += (gw.ty - gw.y) * k;
+    gwNdc.set((gw.x / W) * 2 - 1, 1 - (gw.y / H) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+    const D = Math.max(cur.dist * 1.7, uni.extent * 2.6);
+    uni.gateway.copy(camera.position).addScaledVector(gwNdc, D);
+    uni.gwSize = D * 0.055;
+    backdrop.setGateway(uni.gateway);
+    hud.tag('gw', gw.x, gw.y + H * 0.05, !cardOn);
+  }
+  new ResizeObserver(() => (gw.x = -1, gw.next = 0)).observe(container);
 
   function candidates(): number[] {
     const B = uni.bodies;
@@ -225,11 +385,20 @@ export function start(o: SceneOptions): void {
         const hb = uni.bodies[h];
         tmpN.copy(hb.nx);
         if (tmpN.dot(cur.dir) < 0) tmpN.negate();
-        tmpR.subVectors(h === spotIdx ? hb.pos : b.pos, h === spotIdx ? uni.center : hb.pos);
-        tmpR.y = 0;
+        // Moons and other small bodies: look from the side facing away from their parent, so the big
+        // parent sits behind and off to one side instead of in front of the subject.
+        const leaf = h !== spotIdx && b.parent >= 0 && b.parent !== h;
+        const from = h === spotIdx ? uni.center : leaf ? uni.bodies[b.parent].pos : hb.pos;
+        tmpR.subVectors(h === spotIdx ? hb.pos : b.pos, from);
+        if (!leaf) tmpR.y = 0;
         if (tmpR.lengthSq() < 1e-6) tmpR.set(1, 0, 0);
         tmpR.normalize();
-        want.dir.copy(tmpN).multiplyScalar(0.9).addScaledVector(tmpR, h === spotIdx ? 0.3 : 0.45).normalize();
+        if (leaf) {
+          // Side-on to the parent->moon line: the big parent drifts out of frame instead of filling it.
+          tmpQ.crossVectors(tmpR, tmpN);
+          if (tmpQ.dot(cur.dir) < 0) tmpQ.negate();
+          want.dir.copy(tmpN).multiplyScalar(0.45).addScaledVector(tmpQ, 0.55).addScaledVector(tmpR, 0.8).normalize();
+        } else want.dir.copy(tmpN).multiplyScalar(0.9).addScaledVector(tmpR, h === spotIdx ? 0.3 : 0.45).normalize();
       } else {
         const e = 0.55;
         want.dir.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
@@ -243,10 +412,10 @@ export function start(o: SceneOptions): void {
         hud.spotlight(null);
       }
     } else {
-      const e = 0.58 + Math.sin(t * 0.045) * 0.08;
+      const e = 0.58 + fit.elev + Math.sin(t * 0.045) * 0.08;
       want.dir.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
       want.target.copy(uni.center);
-      want.dist = overviewDist(e);
+      want.dist = overviewDist(e) * fit.mul;
     }
     const k = firstFrame ? 1 : 1 - Math.exp(-dt * (reduced ? 0.5 : 0.85));
     if (firstFrame) cur.dir.copy(want.dir);
@@ -256,13 +425,25 @@ export function start(o: SceneOptions): void {
     cur.dir.lerp(want.dir, k).normalize();
     camera.position.copy(cur.target).addScaledVector(cur.dir, cur.dist);
     camera.lookAt(cur.target);
+    fitFrame(dt, phase === 'spot' && spotIdx >= 0 && spotIdx < uni.bodies.length ? spotIdx : -1);
+    placeGateway(dt, t);
+    // The agent wears its name (hidden while a spotlight card is up: the card names things then).
+    if (uni.agents.length) {
+      const ab = uni.bodies[uni.agents[0]];
+      proj.copy(ab.pos).project(camera);
+      const r = (Math.max(ab.size, 12 * uni.wpp) * 2.6 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(ab.pos));
+      const on = !cardOn && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95;
+      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 6, on, ab.e.label);
+    } else hud.tag('ag', 0, 0, false);
 
     if (cardOn && spotIdx >= 0) {
       camera.updateMatrixWorld();
       proj.copy(uni.bodies[spotIdx].pos).project(camera);
       const b = uni.bodies[spotIdx];
       // On-screen radius of the body (CSS px) so the marker ring hugs it instead of hiding inside it.
-      const rad = b.kind === 'host' ? 0 : (b.size * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(b.pos));
+      // Hosts: a ring around the bulge (not the whole disc), so the card sits off the bright core.
+      const size = b.kind === 'host' ? (uni.galaxies[b.galaxy]?.radius ?? 8) * 0.22 : b.size;
+      const rad = (size * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(b.pos));
       if (proj.z < 1) hud.place(((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H, W, H, rad);
     }
   }
@@ -323,11 +504,18 @@ export function start(o: SceneOptions): void {
       backdrop.setWan(core?.rx, core?.tx);
     }
     if (queued.length && !topoDirty) for (const e of queued.splice(0)) uni.event(e);
+    // First-snapshot events, replayed one by one so the sky does not open silent.
+    if (replay.length && clock >= replayAt && !topoDirty) {
+      uni.event(replay.shift()!);
+      replayAt = clock + 0.9;
+    }
 
     clock += dt * motion;
     U.uTime.value = clock;
     // Spotlight focus: everything else dims a little so the subject reads at a glance.
     focus += ((phase === 'spot' && phaseT > 1 ? 1 : 0) - focus) * Math.min(1, dt * 1.2);
+    uni.wpp = (cur.dist * pr) / U.uScale.value;
+    U.uNear.value = 0.5 + (cur.dist * 0.55 - 0.5) * focus;
     uni.update(clock, dt, motion, focus);
     autopilot(dt, clock);
 
@@ -337,6 +525,8 @@ export function start(o: SceneOptions): void {
   }
   let frames = 0;
   let focus = 0;
+  const replay = store.recent.filter((e) => e.target || e.actor).slice(-REPLAY);
+  let replayAt = 1.4;
   // Read-only introspection for debugging on the kiosk (`?debug` in the URL).
   if (location.search.includes('debug'))
     (window as unknown as Record<string, unknown>).__labskyScene = () => ({
@@ -350,7 +540,36 @@ export function start(o: SceneOptions): void {
       phase,
       phaseT: +phaseT.toFixed(1),
       spotId,
+      replayLeft: replay.length,
+      fit: { mul: +fit.mul.toFixed(2), ox: Math.round(fit.ox), oy: Math.round(fit.oy), lim: [...lim].map(Math.round), lay },
     });
+  // Debug-only controls for screenshots and manual checks.
+  if (location.search.includes('debug'))
+    (window as unknown as Record<string, unknown>).__labskyCtl = {
+      spot(id: string, s = 30) {
+        const i = uni.byId.get(id);
+        if (i === undefined) return false;
+        if (cardOn) hud.spotlight(null);
+        cardOn = false;
+        beginSpot(i, false);
+        phaseLen = s;
+        return true;
+      },
+      overview(s = 60) {
+        endSpot();
+        phaseLen = s;
+      },
+      fire(e: LabEvent) {
+        hud.events([e]);
+        return uni.event(e);
+      },
+      where(id: string) {
+        const i = uni.byId.get(id);
+        if (i === undefined) return null;
+        const v = uni.bodies[i].pos.clone().project(camera);
+        return [Math.round(((v.x + 1) / 2) * W), Math.round(((1 - v.y) / 2) * H)];
+      },
+    };
 
   document.addEventListener('visibilitychange', () => {
     cancelAnimationFrame(raf);

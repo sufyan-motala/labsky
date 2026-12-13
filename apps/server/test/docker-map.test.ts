@@ -9,6 +9,8 @@ import {
   type DockerStats,
   containerStatus,
   dockerEventToLab,
+  hostKey,
+  imageApp,
   mapDocker,
   statsToMetrics,
 } from '../src/adapters/docker-map.ts';
@@ -76,6 +78,39 @@ test('maps host, compose stacks and services', () => {
   assert.equal(ents.length, 1 + 2 + 6);
   assert.equal(new Set(ents.map((e) => e.id)).size, ents.length, 'ids unique');
   for (const e of ents) if (e.parent) assert.ok(by.has(e.parent), `${e.id} parent exists`);
+});
+
+test('merge keys: weak host, stack, service by container name / compose service / image', () => {
+  const by = new Map<string, Entity>(mapDocker(info, containers, new Map()).map((e) => [e.id, e]));
+  const host = by.get('docker:box')!;
+  assert.deepEqual(host.keys, ['host:box']);
+  assert.equal(host.weak, true, "docker's host numbers are sums of containers: real host metrics win");
+  assert.deepEqual(by.get('docker:box/stack/media')!.keys, ['stack:media']);
+  assert.deepEqual(by.get('docker:box/media-sonarr-1')!.keys, ['svc:media-sonarr-1', 'svc:sonarr', 'app:sonarr']);
+  assert.deepEqual(by.get('docker:box/media-plex-1')!.keys, ['svc:media-plex-1', 'svc:plex', 'app:plex'], 'official plex image');
+  assert.deepEqual(by.get('docker:box/redis')!.keys, ['svc:redis', 'app:redis']);
+  assert.equal(by.get('docker:box/redis')!.weak, undefined, 'containers are primary for their own numbers');
+});
+
+test('ambiguous keys are left out so two containers never merge', () => {
+  const twins = [
+    { Id: 'p1', Names: ['/app1-db-1'], Image: 'postgres:17', State: 'running', Labels: { 'com.docker.compose.project': 'app1', 'com.docker.compose.service': 'db' } },
+    { Id: 'p2', Names: ['/app2-db-1'], Image: 'postgres:16', State: 'running', Labels: { 'com.docker.compose.project': 'app2', 'com.docker.compose.service': 'db' } },
+  ];
+  for (const e of mapDocker(info, twins, new Map()).filter((x) => x.kind === 'service')) {
+    assert.deepEqual(e.keys, [`svc:${e.id.split('/')[1]}`]);
+  }
+});
+
+test('host key: lower-cased, domain stripped; image app: no registry, path or tag', () => {
+  assert.equal(hostKey('Big-Box.local'), 'host:big-box');
+  assert.equal(hostKey('BOX'), 'host:box');
+  assert.equal(imageApp('lscr.io/linuxserver/sonarr:latest'), 'sonarr');
+  assert.equal(imageApp('ghcr.io/hotio/arch-qbittorrent:release@sha256:abc'), 'arch-qbittorrent');
+  assert.equal(imageApp('localhost:5000/team/My-App:1.2'), 'my-app');
+  assert.equal(imageApp('redis'), 'redis');
+  assert.equal(imageApp('sha256:0123456789abcdef'), undefined, 'an image id is not a name');
+  assert.equal(imageApp(undefined), undefined);
 });
 
 test('a stack whose members are all stopped is down', () => {

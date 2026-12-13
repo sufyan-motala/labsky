@@ -1,5 +1,5 @@
 // Static backdrop (built once): nebula sky sphere painted on a 2D canvas, twinkling starfield, and
-// the WAN stream into the sun. None of it depends on the topology, so rebuilds never touch it.
+// the WAN stream from the internet gateway into the sun. None of it depends on the topology, so rebuilds never touch it.
 import {
   BufferAttribute,
   BufferGeometry,
@@ -70,7 +70,7 @@ export class Backdrop {
   private stars: BufferGeometry;
   private disposables: { dispose(): void }[] = [];
 
-  constructor(extent: number, starCount: number) {
+  constructor(starCount: number) {
     // Sky sphere.
     const tex = new CanvasTexture(nebulaCanvas());
     tex.colorSpace = SRGBColorSpace;
@@ -141,14 +141,17 @@ export class Backdrop {
     wpts.frustumCulled = false;
     this.group.add(wpts);
     this.disposables.push(wg, this.wan);
-    this.setExtent(extent);
   }
 
-  /** The WAN stream arrives from beyond the universe's edge, above the plane. */
-  setExtent(extent: number): void {
-    // Low over the plane: as the camera drifts it sweeps in from the sides, rarely from under the top bar.
-    (this.wan.uniforms.uA.value as Vector3).set(-extent * 2.4, extent * 0.45, -extent * 1.1);
-    (this.wan.uniforms.uB.value as Vector3).set(-extent * 0.45, extent * 0.3, -extent * 0.2);
+  /**
+   * The WAN stream pours out of the internet gateway (a distant point the scene keeps in a fixed screen spot)
+   * and curves down into the sun. Called every frame; it only copies two vectors.
+   */
+  setGateway(gw: Vector3): void {
+    (this.wan.uniforms.uA.value as Vector3).copy(gw);
+    const b = this.wan.uniforms.uB.value as Vector3;
+    b.copy(gw).multiplyScalar(0.45);
+    b.y = Math.max(gw.y * 0.2, 0);
   }
 
   /** rx/tx in bytes/s -> 0..1 on a log scale (1 KB/s .. 1 GB/s). */

@@ -66,3 +66,16 @@ test('a restarted server (event ids reset) still prints its events', () => {
   st.applySnapshot(snap({ rev: 1, events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'fresh' }] }));
   assert.deepEqual(seen[1].events.map((e) => e.text), ['fresh']);
 });
+
+test('recent keeps the newest events for late subscribers (scene replay), capped', () => {
+  const st = new Store();
+  st.applySnapshot(snap({ events: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, ts: i, source: 'd', level: 'info' as const, text: 't' + i })) }));
+  assert.equal(st.recent.length, 30);
+  assert.equal(st.recent[0].id, 11);
+  st.applyDelta({ rev: 2, events: [{ id: 41, ts: 41, source: 'd', level: 'warn', text: 'x', target: 'h' }] });
+  assert.equal(st.recent.length, 30);
+  assert.equal(st.recent[29].id, 41);
+  // A reconnect snapshot with the same events adds nothing.
+  st.applySnapshot(snap({ rev: 3, events: [{ id: 41, ts: 41, source: 'd', level: 'warn', text: 'x', target: 'h' }] }));
+  assert.equal(st.recent.length, 30);
+});

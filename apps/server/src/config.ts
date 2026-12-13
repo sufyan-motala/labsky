@@ -25,6 +25,31 @@ export const config = {
     enabled: env.LABSKY_DOCKER !== '0' && (/^(tcp|https?):\/\//.test(dockerHost) || existsSync(dockerSocket)),
     intervalMs: Number(env.LABSKY_DOCKER_INTERVAL ?? 10000),
   },
+  prometheus: {
+    url: env.PROMETHEUS_URL ?? '',
+    intervalMs: Number(env.LABSKY_PROMETHEUS_INTERVAL ?? 15000),
+    hostLabel: env.LABSKY_PROMETHEUS_HOST_LABEL,
+  },
+  scrutiny: {
+    url: env.SCRUTINY_URL ?? '',
+    // Drives whose collector sent no --host-id orbit this host (matched by `host:<name>` key); empty = free-floating.
+    host: env.SCRUTINY_HOST ?? '',
+    intervalMs: Number(env.LABSKY_SCRUTINY_INTERVAL ?? 60000),
+  },
+  tautulli: {
+    url: env.TAUTULLI_URL ?? '',
+    apiKey: env.TAUTULLI_API_KEY ?? '',
+    showTitles: flag(env.TAUTULLI_SHOW_TITLES), // off: the wall never shows what people watch
+    intervalMs: Number(env.LABSKY_TAUTULLI_INTERVAL ?? 15000),
+  },
+  sabnzbd: {
+    url: env.SABNZBD_URL ?? '',
+    apiKey: env.SABNZBD_API_KEY ?? '',
+    showNames: flag(env.SABNZBD_SHOW_NAMES),
+    intervalMs: Number(env.LABSKY_SABNZBD_INTERVAL ?? 10000),
+  },
+  /** `<name>@<parent ref>,...` -> agent bodies (see docs/events-api.md). */
+  agents: env.LABSKY_AGENTS ?? '',
 };
 
 export type Config = typeof config;

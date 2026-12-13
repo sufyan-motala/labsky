@@ -12,8 +12,9 @@ people walk past, and it also works in a normal desktop browser.
 - **Gets richer the more you feed it.** Each extra source adds bodies, metrics and events to the same sky.
 - **Light.** One small Node process; the page runs at 60 fps on a 2015-era Pentium kiosk with Intel graphics.
 
-<!-- Screenshots will live in docs/screenshots/. -->
-_Screenshots coming soon._
+![labsky in demo mode, landscape](docs/screenshots/demo-landscape.png)
+
+<p align="center"><img src="docs/screenshots/demo-portrait.png" alt="labsky on a half-width kiosk pane" width="420"></p>
 
 ## Quick start
 
@@ -102,6 +103,19 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_IDLE_FACTOR` | `10` | Polls slow down by this factor while no browser is connected. |
 | `LABSKY_FLUSH_MS` | `1000` | Minimum time between live updates sent to browsers, in ms. |
 | `LABSKY_WEB_DIST` | bundled | Path to the built web app. Only needed for development setups. |
+| `PROMETHEUS_URL` | unset | Prometheus base URL (e.g. `http://prometheus:9090`). Enables the Prometheus source. |
+| `LABSKY_PROMETHEUS_INTERVAL` | `15000` | Prometheus poll interval in ms. |
+| `LABSKY_PROMETHEUS_HOST_LABEL` | `host` | A label (added in your scrape config) naming the machine a target belongs to. Without it, node_exporter's `nodename` is used. |
+| `SCRUTINY_URL` | unset | Scrutiny base URL (e.g. `http://scrutiny:8080`). Enables drive health; no auth needed. |
+| `SCRUTINY_HOST` | unset | Host name the drives belong to when the Scrutiny collector sends no `--host-id`. Set it, or those drives float free instead of joining their host's asteroid belt. |
+| `LABSKY_SCRUTINY_INTERVAL` | `60000` | Scrutiny poll interval in ms. |
+| `TAUTULLI_URL`, `TAUTULLI_API_KEY` | unset | Tautulli base URL and API key (Settings > Web Interface). Both enable Plex stream counts and stream start/stop lines. |
+| `TAUTULLI_SHOW_TITLES` | off | `1` adds titles to stream lines. Off by default because the wall is public; user names are never shown. |
+| `LABSKY_TAUTULLI_INTERVAL` | `15000` | Tautulli poll interval in ms. |
+| `SABNZBD_URL`, `SABNZBD_API_KEY` | unset | SABnzbd base URL and API key. Both enable download speed, queue and "download finished" lines. |
+| `SABNZBD_SHOW_NAMES` | off | `1` adds download names to the lines. |
+| `LABSKY_SABNZBD_INTERVAL` | `10000` | SABnzbd poll interval in ms. |
+| `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
 ## How the cosmos maps
 
@@ -128,21 +142,27 @@ camera over, down is dim grey. Positions are seeded by entity id, so the sky loo
 Sources are adapters in `apps/server/src/adapters/`. Available now:
 
 - **Docker**: the host, a stack per compose project, a service per container, live container events
+- **Prometheus**: auto-detects node_exporter (hosts), cAdvisor (container metrics), NVIDIA GPU exporter, UniFi Poller
+  (gateway, switches, APs, client swarm, WAN throughput), blackbox probes and DNS servers (Technitium, Pi-hole).
+  See [docs/prometheus.md](docs/prometheus.md)
+- **Scrutiny**: drive SMART health, temperature and age in each host's asteroid belt
+- **Tautulli**: Plex stream count and bandwidth on the Plex body, stream start/stop lines
+- **SABnzbd**: download speed and queue, "download finished" lines
+- **Agents** (`LABSKY_AGENTS`): bodies for AI agents and automations that post events
 - **Demo** (`DEMO=1`)
+
+The same thing seen by several sources is drawn once: the Plex container, Tautulli's Plex and node_exporter's view of
+the host merge into single bodies (see "Merging" in [docs/adapters.md](docs/adapters.md)).
 
 Planned:
 
 | Adapter | Adds |
 |---|---|
-| Prometheus | any metric, via a small query-to-entity map |
+| Prometheus custom queries | any metric, via a small query-to-entity map |
 | Proxmox VE | nodes, VMs, LXCs, storage |
 | Unraid | array disks, parity, VMs |
-| UniFi | gateway, switches, APs, client swarm, WAN throughput |
 | Uptime Kuma | probes and outages |
 | Home Assistant | selected entities and automations |
-| Tautulli / Plex | streams in progress |
-| SABnzbd | download queue and throughput |
-| Scrutiny | drive SMART health |
 
 Writing one is a single file and a test: see [docs/adapters.md](docs/adapters.md).
 

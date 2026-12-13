@@ -1,6 +1,6 @@
 // Shader materials. Motion that can live on the GPU (galaxy rotation, WAN stream, twinkle) does,
 // so the CPU only touches the few hundred bodies that actually move independently.
-import { AdditiveBlending, BackSide, Color, MeshBasicMaterial, ShaderMaterial, Vector3 } from 'three';
+import { AdditiveBlending, BackSide, Color, DoubleSide, MeshBasicMaterial, ShaderMaterial, Vector3 } from 'three';
 import type { Texture } from 'three';
 
 /** Shared by every material; written once per frame / on resize. */
@@ -8,6 +8,9 @@ export const U = {
   uTime: { value: 0 },
   uScale: { value: 600 }, // pixels per world unit at distance 1 (drawing-buffer height / 2tan(fov/2))
   uPR: { value: 1 },
+  // Close-ups: sprites nearer than this (world units) fade out, so nothing becomes a blurry blob in front of
+  // the subject. ~0 in overview, a fraction of the focus distance during a spotlight.
+  uNear: { value: 0.5 },
 };
 
 const TAIL = /* glsl */ `
@@ -34,9 +37,10 @@ export function orbitDustMaterial(): ShaderMaterial {
       uCore: { value: 1 },
       uTint: { value: new Color(1, 1, 1) },
       uTintAmt: { value: 0 },
+      uHeat: { value: 0 },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime, uScale, uBright, uCore, uTintAmt;
+      uniform float uTime, uScale, uBright, uCore, uTintAmt, uHeat, uNear;
       uniform vec3 uTint;
       attribute vec3 aMisc;
       attribute vec3 color;
@@ -47,9 +51,13 @@ export function orbitDustMaterial(): ShaderMaterial {
         vec3 p = vec3(cos(th) * position.x, position.z, sin(th) * position.x);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float px = aMisc.y * uScale / max(-mv.z, 0.1);
-        vA = clamp(px * px, 0.0, 1.0);
+        // Fade dust right in front of the lens (close-up spotlights): no giant out-of-focus blobs.
+        vA = clamp(px * px, 0.0, 1.0) * smoothstep(uNear * 0.4, uNear, -mv.z);
         gl_PointSize = clamp(px, 1.0, 48.0);
         vec3 c = mix(color, uTint * max(max(color.r, color.g), color.b), uTintAmt * aMisc.z);
+        // Host temperature shifts the bulge's colour temperature (subtle; status tint stays the alarm).
+        vec3 heatC = uHeat > 0.0 ? vec3(1.3, 0.88, 0.62) : vec3(0.72, 0.92, 1.35);
+        c *= mix(vec3(1.0), heatC, abs(uHeat) * aMisc.z);
         vC = c * uBright * mix(1.0, uCore, aMisc.z);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -73,14 +81,14 @@ export function glowMaterial(maxPx = 220): ShaderMaterial {
     ...additive,
     uniforms: { ...U },
     vertexShader: /* glsl */ `
-      uniform float uScale;
+      uniform float uScale, uNear;
       attribute vec3 color;
       attribute float size;
       varying vec3 vC;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         float px = size * uScale / max(-mv.z, 0.1);
-        vC = color * clamp(px * 0.6, 0.0, 1.0);
+        vC = color * clamp(px * 0.6, 0.0, 1.0) * smoothstep(uNear * 0.4, uNear, -mv.z);
         gl_PointSize = clamp(px, 0.0, ${maxPx.toFixed(1)});
         gl_Position = projectionMatrix * mv;
       }`,
@@ -153,12 +161,13 @@ export function wanMaterial(): ShaderMaterial {
         float rate = outb ? uTx : uRx;
         float sp = 0.035 + 0.05 * rate;
         float t = fract(aMisc.x + uTime * sp * (0.8 + 0.4 * aMisc.z));
-        float u = outb ? t : 1.0 - t;            // 1 = far end, 0 = core
+        float u = outb ? t : 1.0 - t;            // 1 = gateway, 0 = core
         vec3 p = mix(mix(vec3(0.0), uB, u), mix(uB, uA, u), u);
-        p += aLane * (0.15 + 1.6 * u);
+        // Lanes pinch to a point at both ends: the stream visibly pours out of the gateway.
+        p += aLane * (0.15 + 4.0 * u * (1.0 - u));
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float on = step(aMisc.z, 0.12 + 0.88 * rate);
-        float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.7, 1.0, u));
+        float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.6 + 0.6 * smoothstep(0.6, 0.95, u));
         vC = (outb ? uTxC : uRxC) * on * fade * (0.5 + 0.7 * rate);
         gl_PointSize = clamp(0.35 * uScale / max(-mv.z, 0.1), 1.0, 16.0) * on;
         gl_Position = projectionMatrix * mv;
@@ -176,17 +185,23 @@ export function wanMaterial(): ShaderMaterial {
 }
 
 /**
- * Instanced planets/moons: lit from the sun at the origin, with a fresnel rim so they read as
- * glowing orbs even on their night side.
+ * Instanced planets/moons as self-luminous bodies rather than lit glass: a soft emissive heart,
+ * slow latitudinal banding + value noise (amount grows with body size, so small moons stay clean),
+ * a gentle day side towards the sun, and a fresnel rim that hands off to the glow sprite. No specular
+ * highlight on purpose: a hotspot is what made the old bodies read as glass bubbles.
+ * aInfo = (seed 0..1, detail 0..1, style: 0 body / 1 agent, spin rad/s).
  */
-export function planetMaterial(): ShaderMaterial {
+export function bodyMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: { ...U },
     vertexShader: /* glsl */ `
+      attribute vec4 aInfo;
       varying vec3 vN;
       varying vec3 vV;
       varying vec3 vL;
       varying vec3 vC;
+      varying vec3 vO;
+      varying vec4 vI;
       void main() {
         mat4 m = modelMatrix * instanceMatrix;
         vec4 wp = m * vec4(position, 1.0);
@@ -195,19 +210,131 @@ export function planetMaterial(): ShaderMaterial {
         vV = normalize(-mv.xyz);
         vL = normalize((viewMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz - mv.xyz);
         vC = instanceColor;
+        vO = position;
+        vI = aInfo;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
+      uniform float uTime;
       varying vec3 vN;
       varying vec3 vV;
       varying vec3 vL;
       varying vec3 vC;
+      varying vec3 vO;
+      varying vec4 vI;
+      float h3(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float vnoise(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
       void main() {
         vec3 n = normalize(vN);
-        float ndv = max(dot(n, normalize(vV)), 0.0);
+        float ndv = clamp(dot(n, normalize(vV)), 0.0, 1.0);
+        float a = uTime * vI.w + vI.x * 6.2832;
+        vec3 o = vec3(cos(a) * vO.x - sin(a) * vO.z, vO.y, sin(a) * vO.x + cos(a) * vO.z);
+        float nz = vnoise(o * 2.6 + vI.x * 17.0);
+        float band = sin(o.y * (4.0 + 7.0 * vI.y) + nz * 2.8 + vI.x * 11.0);
+        float tex = 1.0 + vI.y * (0.18 * band + 0.3 * (nz - 0.5));
         float dif = max(dot(n, normalize(vL)), 0.0);
-        float rim = pow(1.0 - ndv, 2.2);
-        vec3 c = vC * (0.28 + 0.72 * dif) + vC * rim * 1.4 + vec3(0.9) * pow(ndv, 14.0) * 0.08;
+        float core = ndv * ndv;
+        vec3 c = vC * tex * (0.5 + 0.5 * dif) * (0.42 + 0.58 * core);
+        c += mix(vC, vec3(1.0), 0.6) * pow(ndv, 5.0) * 0.32;          // luminous heart
+        c += vC * pow(1.0 - ndv, 3.0) * 1.7;                            // rim hands off to the halo sprite
+        if (vI.z > 0.5) {
+          // Agent: slow iridescent swirl through a near-white core.
+          float sw = sin(o.y * 7.0 + atan(o.z, o.x) * 2.0 - uTime * 0.9 + nz * 3.0);
+          c += mix(vec3(0.55, 0.45, 1.0), vec3(0.45, 0.95, 1.0), 0.5 + 0.5 * sw) * 0.35 * core;
+        }
+        gl_FragColor = vec4(c, 1.0);
+        ${TAIL}
+      }`,
+  });
+}
+
+/**
+ * Screen-facing rings (ripples): service streams, agent thinking pulses, probe pings, the internet gateway.
+ * Attributes: position, color, size (world diameter), aW (ring width 0..1 of radius).
+ */
+export function rippleMaterial(maxPx = 600): ShaderMaterial {
+  return new ShaderMaterial({
+    ...additive,
+    uniforms: { ...U },
+    vertexShader: /* glsl */ `
+      uniform float uScale;
+      attribute vec3 color;
+      attribute float size;
+      attribute float aW;
+      varying vec3 vC;
+      varying float vW;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float px = size * uScale / max(-mv.z, 0.1);
+        vC = color * clamp(px * 0.08, 0.0, 1.0);
+        vW = max(aW, 1.6 / max(px, 1.0));
+        gl_PointSize = clamp(px, 0.0, ${maxPx.toFixed(1)});
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vC;
+      varying float vW;
+      void main() {
+        vec2 q = gl_PointCoord * 2.0 - 1.0;
+        float d = length(q);
+        if (d > 1.0) discard;
+        float x = (d - (1.0 - vW * 1.5)) / vW;
+        float a = exp(-x * x * 2.0) + 0.12 * exp(-x * x * 0.25);
+        gl_FragColor = vec4(vC * a * (1.0 - smoothstep(0.92, 1.0, d)), 1.0);
+        ${TAIL}
+      }`,
+  });
+}
+
+/**
+ * Agent halo: a flat ring (RingGeometry, local XY) drawn as luminous arcs. uArcs = number of arcs
+ * (0 = continuous), uSpin rotates the pattern; uThink brightens it while the agent is acting.
+ */
+export function haloMaterial(color: Color, arcs: number, inner: number, outer: number): ShaderMaterial {
+  return new ShaderMaterial({
+    ...additive,
+    side: DoubleSide,
+    uniforms: {
+      uColor: { value: color },
+      uArcs: { value: arcs },
+      uSpin: { value: 0 },
+      uThink: { value: 0 },
+      uDim: { value: 1 },
+      uIn: { value: inner },
+      uOut: { value: outer },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vP;
+      void main() {
+        vP = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uArcs, uSpin, uThink, uDim, uIn, uOut;
+      varying vec2 vP;
+      void main() {
+        float r = (length(vP) - uIn) / (uOut - uIn);
+        float prof = exp(-pow((r - 0.5) * 3.2, 2.0));
+        float ang = atan(vP.y, vP.x) / 6.2832 + 0.5 + uSpin;
+        float arc = 1.0;
+        if (uArcs > 0.5) {
+          float f = fract(ang * uArcs);
+          arc = smoothstep(0.0, 0.06, f) * (1.0 - smoothstep(0.62, 0.7, f)) * (0.35 + 0.65 * f / 0.7);
+        } else {
+          arc = 0.55 + 0.45 * sin(ang * 6.2832 * 2.0);
+        }
+        vec3 c = uColor * prof * arc * (0.55 + 0.9 * uThink) * uDim;
         gl_FragColor = vec4(c, 1.0);
         ${TAIL}
       }`,

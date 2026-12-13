@@ -1,0 +1,245 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import type { Entity } from '@labsky/model';
+import {
+  type PromData,
+  type PromSeries,
+  buildQueries,
+  clientLabel,
+  ipOf,
+  mapPrometheus,
+  newTransitionState,
+  shortName,
+  transitions,
+} from '../src/adapters/prometheus-map.ts';
+
+// One real poll against a lab Prometheus (node_exporter x3, cAdvisor, nvidia_gpu_exporter, unpoller, blackbox,
+// Technitium), anonymised: 10.20.0.0/24, locally administered MACs, generic names.
+const load = (): PromData => JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8')) as PromData;
+const index = (ents: Entity[]) => new Map(ents.map((e) => [e.id, e]));
+const val = (list: PromSeries[] | undefined, pred: (m: Record<string, string>) => boolean) => Number(list!.find((s) => pred(s.metric))!.value[1]);
+
+test('helpers: ipOf, shortName, clientLabel', () => {
+  assert.equal(ipOf('10.0.0.2:9100'), '10.0.0.2');
+  assert.equal(ipOf('[fd00::2]:9100'), 'fd00::2');
+  assert.equal(ipOf('http://10.0.0.9:8080/ping'), '10.0.0.9');
+  assert.equal(ipOf('nas.lan:9100'), undefined);
+  assert.equal(ipOf('cadvisor:8080'), undefined);
+  assert.equal(shortName('Atlas.home.arpa'), 'atlas');
+  assert.equal(shortName('10.0.0.2'), '10.0.0.2');
+  assert.equal(clientLabel('Printer', 'HP Inc.', '02:00:00:00:00:01'), 'Printer');
+  assert.equal(clientLabel('02:00:00:00:00:01', 'Tp-Link Technologies Co.,Ltd.', '02:00:00:00:00:01'), 'Tp-Link 00:01');
+  assert.equal(clientLabel('', undefined, '02:00:00:00:00:01'), 'client 00:01');
+});
+
+test('queries: a fixed handful, host label threaded through, label name sanitised', () => {
+  const q = buildQueries({ hostLabel: 'machine"} or vector(1) #' });
+  assert.equal(Object.keys(q).length, 10);
+  assert.match(q.cadvisor, /by \(name, image, instance, job, machineorvector1\)/);
+  assert.match(buildQueries().gpu, /by \(instance, job, uuid, host\)/);
+  for (const expr of Object.values(buildQueries())) assert.doesNotMatch(expr, /undefined/);
+});
+
+test('node_exporter: one host per nodename with merge keys and metrics', () => {
+  const { entities } = mapPrometheus(load());
+  const hosts = entities.filter((e) => e.kind === 'host');
+  assert.deepEqual(hosts.map((h) => h.id), ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus']);
+  const atlas = index(entities).get('prom:host:atlas')!;
+  assert.deepEqual(atlas.keys, ['host:atlas', 'ip:10.20.0.201']);
+  assert.equal(atlas.status, 'ok');
+  assert.ok(!atlas.weak);
+  const m = atlas.metrics!;
+  for (const k of ['cpu', 'mem', 'disk']) assert.ok(m[k] >= 0 && m[k] <= 1, `${k} is a fraction`);
+  for (const k of ['memTotal', 'load', 'temp', 'rx', 'tx', 'uptime', 'cores']) assert.ok(k in m, k);
+  assert.ok(m.temp > 5 && m.temp < 120);
+  assert.match(atlas.detail!, /Linux .* cpu .* GB · up \d+d/);
+});
+
+test('node_exporter: hostLabel picks the name; up == 0 marks the host down without stale metrics', () => {
+  const data = load();
+  for (const s of data.nodeInfo!) s.metric.host = `${s.metric.nodename.toUpperCase()}.example.lan`;
+  data.down = [{ metric: { __name__: 'up', job: 'node', instance: '10.20.0.2:9100' }, value: [0, '0'] }];
+  const by = index(mapPrometheus(data, { hostLabel: 'host' }).entities);
+  const nimbus = by.get('prom:host:nimbus')!;
+  assert.equal(nimbus.status, 'down');
+  assert.equal(nimbus.metrics, undefined);
+  assert.match(nimbus.detail!, /not answering/);
+});
+
+test('nvidia: GPU metrics land on the host named by the host label', () => {
+  const data = load();
+  const atlas = index(mapPrometheus(data).entities).get('prom:host:atlas')!;
+  const g = (k: string) => val(data.gpu, (m) => m.lsky_m === k);
+  assert.equal(atlas.metrics!.gpuTemp, Math.round(g('gpuTemp')));
+  assert.equal(atlas.metrics!.gpuMem, Math.round(g('gpuMem') * 1000) / 1000);
+  assert.equal(atlas.metrics!.power, Math.round(g('power') * 10) / 10);
+  assert.ok('gpu' in atlas.metrics!);
+});
+
+test('nvidia: unlabelled GPU goes to the only host, or is skipped when there are several', () => {
+  const data = load();
+  for (const s of data.gpu!) delete s.metric.host;
+  const several = index(mapPrometheus(data).entities);
+  for (const id of ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus']) assert.ok(!('gpuTemp' in several.get(id)!.metrics!));
+  data.nodeInfo = data.nodeInfo!.filter((s) => s.metric.nodename === 'kiosk');
+  assert.ok('gpuTemp' in index(mapPrometheus(data).entities).get('prom:host:kiosk')!.metrics!);
+});
+
+test('nvidia: a GPU host node_exporter does not cover becomes a weak host (decorates e.g. Docker)', () => {
+  const data = load();
+  data.nodeInfo = [];
+  const by = index(mapPrometheus(data).entities);
+  const h = by.get('prom:host:atlas')!;
+  assert.equal(h.weak, true);
+  assert.deepEqual(h.keys, ['host:atlas']);
+  assert.ok('gpuTemp' in h.metrics!);
+});
+
+test('cAdvisor: weak services keyed by container name, cpu as a fraction of the host', () => {
+  const data = load();
+  const { entities } = mapPrometheus(data);
+  const svcs = entities.filter((e) => e.id.startsWith('prom:svc:'));
+  assert.equal(svcs.length, new Set(data.cadvisor!.filter((s) => s.metric.name).map((s) => s.metric.name)).size);
+  const agent = index(entities).get('prom:svc:atlas/agent')!;
+  assert.equal(agent.kind, 'service');
+  assert.equal(agent.weak, true);
+  assert.deepEqual(agent.keys, ['svc:agent']);
+  assert.equal(agent.parent, 'key:host:atlas');
+  const cores = val(data.node, (m) => m.lsky_m === 'cores' && m.instance === '10.20.0.201:9100');
+  const raw = val(data.cadvisor, (m) => m.lsky_m === 'cpu' && m.name === 'agent');
+  assert.equal(agent.metrics!.cpu, Math.round((raw / cores) * 1000) / 1000);
+  assert.ok(agent.metrics!.memBytes > 0);
+  assert.ok('rx' in agent.metrics! && 'tx' in agent.metrics!);
+  // homeassistant runs with network_mode: host; cAdvisor reports the host's NICs for it, which must not count.
+  assert.ok(!('rx' in index(entities).get('prom:svc:atlas/homeassistant')!.metrics!));
+});
+
+test('UniFi: gateway is the core with WAN rates; devices and clients hang off it', () => {
+  const data = load();
+  const { entities, edges } = mapPrometheus(data);
+  const by = index(entities);
+  const core = by.get('prom:core')!;
+  assert.equal(core.kind, 'core');
+  assert.equal(core.label, 'UDM-Pro');
+  assert.equal(core.keys![0], 'core');
+  assert.match(core.keys![1], /^mac:02:00/);
+  assert.equal(core.metrics!.rx, Math.round(val(data.unifi, (m) => m.lsky_m === 'wanRx')));
+  assert.equal(core.metrics!.tx, Math.round(val(data.unifi, (m) => m.lsky_m === 'wanTx')));
+  assert.ok(core.metrics!.latency > 0 && core.metrics!.latency < 1);
+  assert.equal(core.metrics!.clients, new Set(data.unifiClients!.map((s) => s.metric.mac)).size);
+
+  const devs = entities.filter((e) => e.kind === 'device');
+  assert.deepEqual(devs.map((d) => d.label).sort(), ['AC LR', 'UAP-nanoHD', 'USW-24-G2']);
+  for (const d of devs) {
+    assert.equal(d.parent, 'key:core');
+    assert.ok(d.keys!.some((k) => k.startsWith('mac:')) && d.keys!.some((k) => k.startsWith('ip:')));
+  }
+  assert.equal(devs.find((d) => d.label === 'AC LR')!.status, 'down', 'uptime 0 = offline');
+  const ap = devs.find((d) => d.label === 'UAP-nanoHD')!;
+  assert.equal(ap.status, 'ok');
+  assert.ok(ap.metrics!.clients > 0 && ap.metrics!.rx > 0);
+
+  const clients = entities.filter((e) => e.kind === 'client');
+  const hue = clients.find((c) => c.label === 'Philips-Hue')!;
+  assert.equal(hue.parent, 'prom:core', 'wired to the gateway');
+  assert.ok(hue.keys!.includes('ip:10.20.0.101'));
+  const phone = clients.find((c) => c.label === 'MacBookPro')!;
+  assert.equal(phone.parent, ap.id);
+  // UniFi's "transmit" is toward the client, i.e. the client's download.
+  assert.equal(phone.metrics!.rx, Math.round(val(data.unifiClients, (m) => m.lsky_m === 'rx' && m.name === 'MacBookPro')));
+  assert.ok(clients.every((c) => !/^([0-9a-f]{2}:){5}/.test(c.label)), 'MAC-named clients get a vendor label');
+
+  // Two of the clients are our node_exporter hosts: links to them, not duplicate client bodies.
+  assert.ok(!clients.some((c) => c.keys!.includes('ip:10.20.0.201') || c.keys!.includes('ip:10.20.0.2')));
+  assert.deepEqual(edges.map((e) => [e.from, e.to, e.kind]).sort(), [
+    ['prom:core', 'key:ip:10.20.0.2', 'net'],
+    ['prom:core', 'key:ip:10.20.0.201', 'net'],
+  ]);
+  assert.ok(edges.every((e) => typeof e.rate === 'number'));
+});
+
+test('UniFi: WAN status 0 on an up gateway is a warning', () => {
+  const data = load();
+  data.unifi!.find((s) => s.metric.lsky_m === 'wanUp')!.value[1] = '0';
+  assert.equal(index(mapPrometheus(data).entities).get('prom:core')!.status, 'warn');
+});
+
+test('blackbox: probes with parents, latency and up', () => {
+  const data = load();
+  const probes = mapPrometheus(data).entities.filter((e) => e.kind === 'probe');
+  assert.equal(probes.length, new Set(data.probes!.map((s) => `${s.metric.job}/${s.metric.instance}`)).size);
+  const plex = probes.find((p) => p.label === 'Plex')!;
+  assert.equal(plex.id, 'prom:probe:http/http://10.20.0.201:32400/identity');
+  assert.equal(plex.parent, 'key:svc:binhex-plex', 'matched a cAdvisor container by name');
+  assert.equal(probes.find((p) => p.label === 'Home Assistant')!.parent, 'key:svc:homeassistant');
+  assert.equal(probes.find((p) => p.label === 'Technitium')!.parent, '~technitium', 'no container: label ref');
+  const ping = probes.find((p) => p.id === 'prom:probe:ping/1.1.1.1')!;
+  assert.equal(ping.parent, 'key:core');
+  assert.equal(ping.status, 'ok');
+  assert.equal(ping.metrics!.up, 1);
+  assert.ok(ping.metrics!.latency > 0);
+
+  for (const s of data.probes!) if (s.metric.instance === '1.1.1.1' && s.metric.lsky_m === 'up') s.value[1] = '0';
+  const failing = mapPrometheus(data).entities.find((e) => e.id === 'prom:probe:ping/1.1.1.1')!;
+  assert.equal(failing.status, 'crit');
+  assert.equal(failing.metrics!.up, 0);
+});
+
+test('DNS: Technitium becomes a weak service on the host with its address', () => {
+  const dns = index(mapPrometheus(load()).entities).get('prom:dns:technitium/10.20.0.2:5380')!;
+  assert.equal(dns.kind, 'service');
+  assert.equal(dns.weak, true);
+  assert.deepEqual(dns.keys, ['app:technitium']);
+  assert.equal(dns.parent, 'key:ip:10.20.0.2');
+  assert.ok('qps' in dns.metrics! && 'blocked' in dns.metrics!);
+});
+
+test('presets with no data contribute nothing; empty Prometheus = empty sky', () => {
+  assert.deepEqual(mapPrometheus({}), { entities: [], edges: [] });
+  const only = mapPrometheus({ probes: load().probes });
+  assert.ok(only.entities.every((e) => e.kind === 'probe'));
+});
+
+test('ids are unique and prefixed', () => {
+  const { entities } = mapPrometheus(load());
+  assert.equal(new Set(entities.map((e) => e.id)).size, entities.length);
+  for (const e of entities) {
+    assert.match(e.id, /^prom:/);
+    assert.equal(e.source, 'prometheus');
+  }
+});
+
+test('transitions: silent baseline, then state changes and new clients, capped per poll', () => {
+  const st = newTransitionState();
+  const data = load();
+  assert.deepEqual(transitions(st, mapPrometheus(data).entities), [], 'first poll is the baseline');
+  assert.deepEqual(transitions(st, mapPrometheus(data).entities), [], 'nothing changed');
+
+  for (const s of data.probes!) if (s.metric.instance === '1.1.1.1' && s.metric.lsky_m === 'up') s.value[1] = '0';
+  data.down = [{ metric: { job: 'node', instance: '10.20.0.2:9100' }, value: [0, '0'] }];
+  data.unifiClients!.push({ metric: { lsky_m: 'rx', mac: '02:00:00:00:99:99', name: 'New-Laptop', ap_name: 'UAP-nanoHD' }, value: [0, '10'] });
+  const evs = transitions(st, mapPrometheus(data).entities);
+  assert.deepEqual(
+    evs.map((e) => [e.level, e.text, e.target]),
+    [
+      ['crit', 'nimbus is down', 'prom:host:nimbus'],
+      ['info', 'New-Laptop joined the network', 'prom:client:02:00:00:00:99:99'],
+      ['crit', 'Cloudflare probe failing', 'prom:probe:ping/1.1.1.1'],
+    ],
+  );
+
+  const recovered = load();
+  for (const s of recovered.unifi!) if (s.metric.lsky_m === 'uptime') s.value[1] = '100'; // AC LR comes online
+  const back = transitions(st, mapPrometheus(recovered).entities);
+  assert.ok(back.some((e) => e.text === 'nimbus is back up' && e.level === 'info'));
+  assert.ok(back.some((e) => e.text === 'Cloudflare probe recovered'));
+  assert.ok(back.some((e) => e.text === 'AC LR is back online'));
+
+  // Everything failing at once: crit lines first, then one summary line, never more than 5.
+  for (const s of recovered.probes!) if (s.metric.lsky_m === 'up') s.value[1] = '0';
+  const storm = transitions(st, mapPrometheus(recovered).entities);
+  assert.equal(storm.length, 5);
+  assert.ok(storm.slice(0, 4).every((e) => e.level === 'crit'));
+  assert.match(storm[4].text, /^…and \d+ more changes$/);
+});

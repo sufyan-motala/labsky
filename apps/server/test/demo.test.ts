@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Kind } from '@labsky/model';
 import { demoAdapter } from '../src/adapters/demo.ts';
+import { stitch } from '../src/stitch.ts';
 import type { NewEvent } from '../src/store.ts';
 
 test('demo lab: rich, consistent and stable across instances', async () => {
@@ -41,4 +42,13 @@ test('demo events flow with actors and targets that exist', async (t) => {
   }
   assert.ok(got.some((e) => e.actor === 'demo:agent'), 'agent fires beams');
   assert.ok(got.some((e) => e.level === 'warn' || e.level === 'crit'), 'incidents happen');
+});
+
+test('demo keys never merge two demo bodies', async () => {
+  const { entities, edges } = await demoAdapter().poll(AbortSignal.timeout(1000));
+  const v = stitch([{ source: 'demo', entities, edges: edges ?? [] }]);
+  assert.equal(v.entities.length, entities.length);
+  assert.equal(v.edges.length, (edges ?? []).length);
+  assert.equal(v.resolve('key:host:atlas'), 'demo:atlas');
+  assert.equal(v.resolve('key:app:plex'), 'demo:atlas/media/plex');
 });
