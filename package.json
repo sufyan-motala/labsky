@@ -17,7 +17,7 @@
     "start": "node apps/server/src/main.ts",
     "demo": "DEMO=1 node apps/server/src/main.ts",
     "test": "node --test \"apps/*/test/**/*.test.ts\"",
-    "typecheck": "tsc -p apps/server && tsc -p apps/web",
+    "typecheck": "tsc -p apps/server && tsc -p apps/web && tsc -p scripts",
     "size": "node scripts/size.ts"
   },
   "devDependencies": {

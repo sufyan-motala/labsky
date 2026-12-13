@@ -1,0 +1,135 @@
+// Client-side mirror of the server universe: a Snapshot, then Deltas applied in order.
+import type { Delta, Edge, Entity, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
+
+/** What changed in one apply, so renderers only redo what they must. */
+export interface Change {
+  topo: boolean; // entity set, kind or parent changed: scene rebuilds geometry
+  metrics: boolean; // status/metrics/labels changed: in-place updates
+  edges: boolean;
+  sources: boolean;
+  reset: boolean; // whole state replaced by a snapshot
+  events: LabEvent[]; // new events, oldest first, never seen before
+}
+
+export type Listener = (c: Change) => void;
+
+export class Store {
+  rev = 0;
+  site = '';
+  entities = new Map<string, Entity>();
+  edges: Edge[] = [];
+  sources: SourceStatus[] = [];
+  /** Bumped whenever the topology changes; the scene compares it to decide on a rebuild. */
+  topoVersion = 0;
+  private lastEventId = -1;
+  private listeners: Listener[] = [];
+
+  on(fn: Listener): void {
+    this.listeners.push(fn);
+  }
+
+  private emit(c: Change): void {
+    if (c.topo) this.topoVersion++;
+    for (const fn of this.listeners) fn(c);
+  }
+
+  private freshEvents(evs: LabEvent[] | undefined): LabEvent[] {
+    if (!evs || !evs.length) return [];
+    const out: LabEvent[] = [];
+    for (const e of evs) {
+      if (e.id > this.lastEventId) out.push(e);
+    }
+    if (out.length) this.lastEventId = Math.max(this.lastEventId, ...out.map((e) => e.id));
+    return out;
+  }
+
+  applySnapshot(s: Snapshot): void {
+    const prevKeys = this.topoKey();
+    this.rev = s.rev;
+    this.site = s.site;
+    this.entities = new Map(s.entities.map((e) => [e.id, e]));
+    this.edges = s.edges || [];
+    this.sources = s.sources || [];
+    // Events already printed before a reconnect are skipped; a restarted server (ids reset) is
+    // detected by the newest id going backwards.
+    const evs = s.events || [];
+    const maxId = evs.length ? evs[evs.length - 1].id : -1;
+    if (maxId < this.lastEventId) this.lastEventId = -1;
+    const events = this.freshEvents(evs);
+    this.emit({
+      topo: prevKeys !== this.topoKey(),
+      metrics: true,
+      edges: true,
+      sources: true,
+      reset: true,
+      events,
+    });
+  }
+
+  applyDelta(d: Delta): void {
+    if (d.rev && d.rev < this.rev) return; // stale (arrived after a newer snapshot)
+    this.rev = d.rev || this.rev;
+    let topo = false;
+    let metrics = false;
+    for (const e of d.upsert || []) {
+      const prev = this.entities.get(e.id);
+      if (!prev || prev.kind !== e.kind || prev.parent !== e.parent) topo = true;
+      this.entities.set(e.id, e);
+      metrics = true;
+    }
+    for (const id of d.remove || []) {
+      if (this.entities.delete(id)) topo = true;
+    }
+    if (d.edges) this.edges = d.edges;
+    if (d.sources) this.sources = d.sources;
+    this.emit({
+      topo,
+      metrics: metrics || topo,
+      edges: !!d.edges,
+      sources: !!d.sources,
+      reset: false,
+      events: this.freshEvents(d.events),
+    });
+  }
+
+  private topoKey(): string {
+    let k = '';
+    for (const e of this.entities.values()) k += e.id + '|' + e.kind + '|' + (e.parent || '') + '\n';
+    return k;
+  }
+}
+
+/** Keeps one EventSource alive with capped exponential backoff; each (re)connect starts with a snapshot. */
+export function connect(store: Store, onLink: (up: boolean) => void): void {
+  let delay = 1000;
+  let es: EventSource | null = null;
+  const open = () => {
+    es = new EventSource('/api/stream');
+    es.addEventListener('open', () => {
+      delay = 1000;
+      onLink(true);
+    });
+    es.addEventListener('snapshot', (m) => {
+      try {
+        store.applySnapshot(JSON.parse((m as MessageEvent<string>).data) as Snapshot);
+      } catch (err) {
+        console.warn('labsky: bad snapshot', err);
+      }
+    });
+    es.addEventListener('delta', (m) => {
+      try {
+        store.applyDelta(JSON.parse((m as MessageEvent<string>).data) as Delta);
+      } catch (err) {
+        console.warn('labsky: bad delta', err);
+      }
+    });
+    es.addEventListener('error', () => {
+      onLink(false);
+      es?.close();
+      es = null;
+      setTimeout(open, delay);
+      delay = Math.min(delay * 2, 30000);
+    });
+  };
+  open();
+}

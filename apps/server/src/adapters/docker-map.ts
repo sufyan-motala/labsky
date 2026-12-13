@@ -1,0 +1,264 @@
+// Pure Docker Engine JSON -> labsky shapes. Kept free of I/O so it can be tested from fixtures.
+import type { Category, Entity, Level, Status } from '@labsky/model';
+import type { NewEvent } from '../store.ts';
+import { guessCategory } from './category.ts';
+
+export interface DockerInfo {
+  Name: string;
+  NCPU?: number;
+  MemTotal?: number;
+  OperatingSystem?: string;
+  ServerVersion?: string;
+  Containers?: number;
+  ContainersRunning?: number;
+}
+
+export interface DockerContainer {
+  Id: string;
+  Names?: string[];
+  Image?: string;
+  State?: string; // created | running | paused | restarting | removing | exited | dead
+  Status?: string; // "Up 3 hours (healthy)", "Exited (0) 2 days ago", ...
+  Labels?: Record<string, string> | null;
+}
+
+export interface DockerStats {
+  cpu_stats?: { cpu_usage?: { total_usage?: number }; system_cpu_usage?: number; online_cpus?: number };
+  memory_stats?: { usage?: number; limit?: number; stats?: Record<string, number> };
+  networks?: Record<string, { rx_bytes?: number; tx_bytes?: number }>;
+}
+
+/** Counters from the previous one-shot sample (one-shot stats carry no precpu, so we diff across polls). */
+export interface StatSample {
+  cpu: number;
+  sys: number;
+  rx: number;
+  tx: number;
+  t: number; // ms
+}
+
+export interface DockerEvent {
+  Type?: string;
+  Action?: string;
+  Actor?: { ID?: string; Attributes?: Record<string, string> };
+  time?: number;
+  timeNano?: number;
+}
+
+const PROJECT = 'com.docker.compose.project';
+const SERVICE = 'com.docker.compose.service';
+
+export const hostId = (name: string) => `docker:${name}`;
+export const stackId = (host: string, project: string) => `docker:${host}/stack/${project}`;
+export const containerId = (host: string, name: string) => `docker:${host}/${name}`;
+
+export function containerName(c: DockerContainer): string {
+  return (c.Names?.[0] ?? c.Id.slice(0, 12)).replace(/^\//, '');
+}
+
+export function containerStatus(state: string | undefined, status: string | undefined): Status {
+  const s = (status ?? '').toLowerCase();
+  switch (state) {
+    case 'running':
+      if (s.includes('(unhealthy)')) return 'crit';
+      if (s.includes('(health: starting)')) return 'warn';
+      return 'ok';
+    case 'restarting':
+    case 'paused':
+      return 'warn';
+    case 'exited':
+    case 'dead':
+    case 'created':
+    case 'removing':
+      return 'down';
+    default:
+      return 'unknown';
+  }
+}
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Turn one one-shot stats sample into metrics, diffing against the previous sample for rates.
+ * cpu is a fraction of the whole host (delta container cpu / delta system cpu, both summed over all cores).
+ */
+export function statsToMetrics(raw: DockerStats, prev: StatSample | undefined, now: number): { metrics: Record<string, number>; sample: StatSample } {
+  const cpu = raw.cpu_stats?.cpu_usage?.total_usage ?? 0;
+  const sys = raw.cpu_stats?.system_cpu_usage ?? 0;
+  let rx = 0;
+  let tx = 0;
+  for (const n of Object.values(raw.networks ?? {})) {
+    rx += n.rx_bytes ?? 0;
+    tx += n.tx_bytes ?? 0;
+  }
+  const metrics: Record<string, number> = {};
+  const mem = raw.memory_stats;
+  if (mem?.usage !== undefined) {
+    // Same as `docker stats`: page cache that can be reclaimed does not count (cgroup v2 / v1 key names).
+    const cache = mem.stats?.inactive_file ?? mem.stats?.total_inactive_file ?? 0;
+    const used = Math.max(0, mem.usage - (cache < mem.usage ? cache : 0));
+    metrics.memBytes = Math.round(used);
+    if (mem.limit) metrics.mem = round3(Math.min(1, used / mem.limit));
+  }
+  if (prev) {
+    const dSys = sys - prev.sys;
+    const dCpu = cpu - prev.cpu;
+    if (dSys > 0 && dCpu >= 0) metrics.cpu = round3(Math.min(1, dCpu / dSys));
+    const dt = (now - prev.t) / 1000;
+    if (dt > 0) {
+      metrics.rx = Math.max(0, Math.round((rx - prev.rx) / dt));
+      metrics.tx = Math.max(0, Math.round((tx - prev.tx) / dt));
+    }
+  }
+  return { metrics, sample: { cpu, sys, rx, tx, t: now } };
+}
+
+const SUMMED = ['cpu', 'mem', 'memBytes', 'rx', 'tx'] as const;
+
+function sumMetrics(list: (Record<string, number> | undefined)[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of list) {
+    if (!m) continue;
+    for (const k of SUMMED) if (m[k] !== undefined) out[k] = (out[k] ?? 0) + m[k];
+  }
+  if (out.cpu !== undefined) out.cpu = round3(Math.min(1, out.cpu));
+  if (out.mem !== undefined) out.mem = round3(Math.min(1, out.mem));
+  return out;
+}
+
+const worse = (a: Status, b: Status): Status => {
+  const rank: Record<Status, number> = { ok: 0, unknown: 1, down: 2, warn: 3, crit: 4 };
+  return rank[b] > rank[a] ? b : a;
+};
+
+function majority(cats: Category[]): Category {
+  const n = new Map<Category, number>();
+  for (const c of cats) if (c !== 'infra') n.set(c, (n.get(c) ?? 0) + 1);
+  let best: Category = 'infra';
+  let bestN = 0;
+  for (const [c, k] of n) if (k > bestN) [best, bestN] = [c, k];
+  return best;
+}
+
+const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b >= 10 * 1024 ** 3 ? 0 : 1)} GB`;
+
+/**
+ * One Docker host -> host entity, a stack per compose project, a service per container.
+ * Ids use container *names* (not ids) so a recreated container keeps its place in the sky.
+ */
+export function mapDocker(info: DockerInfo, containers: DockerContainer[], metrics: Map<string, Record<string, number>>): Entity[] {
+  const host = info.Name || 'docker';
+  const hid = hostId(host);
+  const out: Entity[] = [];
+  const stacks = new Map<string, { services: Entity[] }>();
+  const services: Entity[] = [];
+
+  for (const c of containers) {
+    const name = containerName(c);
+    const labels = c.Labels ?? {};
+    const project = labels[PROJECT];
+    const label = labels[SERVICE] ?? name;
+    const m = metrics.get(c.Id);
+    const svc: Entity = {
+      id: containerId(host, name),
+      kind: 'service',
+      label,
+      status: containerStatus(c.State, c.Status),
+      source: 'docker',
+      parent: project ? stackId(host, project) : hid,
+      category: guessCategory(name, label, c.Image),
+      ...(m && Object.keys(m).length ? { metrics: m } : {}),
+      detail: [c.Image, c.Status].filter(Boolean).join(' · '),
+    };
+    services.push(svc);
+    if (project) {
+      let s = stacks.get(project);
+      if (!s) stacks.set(project, (s = { services: [] }));
+      s.services.push(svc);
+    }
+  }
+
+  const total = sumMetrics(services.map((s) => s.metrics));
+  const memTotal = info.MemTotal ?? 0;
+  const hostMetrics: Record<string, number> = { ...total };
+  if (info.NCPU) hostMetrics.ncpu = info.NCPU;
+  if (memTotal) {
+    hostMetrics.memTotal = memTotal;
+    if (total.memBytes !== undefined) hostMetrics.mem = round3(Math.min(1, total.memBytes / memTotal));
+  }
+  const running = containers.filter((c) => c.State === 'running').length;
+  out.push({
+    id: hid,
+    kind: 'host',
+    label: host,
+    status: 'ok',
+    source: 'docker',
+    metrics: hostMetrics,
+    detail: [
+      info.OperatingSystem,
+      info.ServerVersion && `Docker ${info.ServerVersion}`,
+      info.NCPU && `${info.NCPU} cpu`,
+      memTotal && gb(memTotal),
+      `${running}/${containers.length} running`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  });
+
+  for (const [project, s] of [...stacks].sort(([a], [b]) => a.localeCompare(b))) {
+    const fromName = guessCategory(project);
+    const up = s.services.filter((x) => x.status !== 'down').length;
+    // A stack is as healthy as its worst running member; all members down means the stack is down.
+    let status: Status = up === 0 ? 'down' : 'ok';
+    for (const x of s.services) if (x.status !== 'down') status = worse(status, x.status);
+    out.push({
+      id: stackId(host, project),
+      kind: 'stack',
+      label: project,
+      status,
+      source: 'docker',
+      parent: hid,
+      category: fromName !== 'infra' ? fromName : majority(s.services.map((x) => x.category ?? 'infra')),
+      metrics: sumMetrics(s.services.map((x) => x.metrics)),
+      detail: `${up}/${s.services.length} running`,
+    });
+  }
+  out.push(...services.sort((a, b) => a.id.localeCompare(b.id)));
+  return out;
+}
+
+/** A Docker event -> a terminal line, or null for noise (normal stop signals, health "starting"). */
+export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null {
+  if (ev.Type && ev.Type !== 'container') return null;
+  const a = ev.Actor?.Attributes ?? {};
+  const name = a.name;
+  if (!name) return null;
+  const who = a[SERVICE] ?? name;
+  const action = ev.Action ?? '';
+  const ts = ev.timeNano ? Math.round(ev.timeNano / 1e6) : ev.time ? ev.time * 1000 : undefined;
+  const mk = (text: string, level: Level): NewEvent => ({
+    source: 'docker',
+    level,
+    text,
+    target: containerId(host, name),
+    ...(ts ? { ts } : {}),
+  });
+  if (action === 'start') return mk(`${who} started`, 'info');
+  if (action === 'restart') return mk(`${who} restarted`, 'warn');
+  if (action === 'oom') return mk(`${who} ran out of memory`, 'crit');
+  if (action === 'die') {
+    const code = Number(a.exitCode ?? 0);
+    return code === 0 ? mk(`${who} stopped`, 'info') : mk(`${who} died (exit ${code})`, code === 137 ? 'crit' : 'warn');
+  }
+  if (action === 'kill') {
+    // Every `docker stop` sends SIGTERM then dies; only a hard kill is worth its own line.
+    return a.signal === '9' || a.signal === 'SIGKILL' ? mk(`${who} killed (SIGKILL)`, 'warn') : null;
+  }
+  if (action.startsWith('health_status')) {
+    const h = action.split(':')[1]?.trim();
+    if (h === 'unhealthy') return mk(`${who} unhealthy`, 'crit');
+    if (h === 'healthy') return mk(`${who} healthy`, 'info');
+    return null;
+  }
+  return null;
+}

@@ -1,0 +1,186 @@
+// The HTTP surface (see AGENTS.md "HTTP contract"): health, snapshot, SSE stream, event push, static web app.
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Hono } from 'hono';
+import type { MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { compress } from 'hono/compress';
+import { streamSSE } from 'hono/streaming';
+import { serveStatic } from '@hono/node-server/serve-static';
+import type { Snapshot } from '@labsky/model';
+import type { Config } from './config.ts';
+import { TokenBucket, tokenMatches, validateEvents } from './events.ts';
+import type { Store } from './store.ts';
+
+const PLACEHOLDER = '<!--labsky:snapshot-->';
+const PING_MS = 25000;
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+export interface AppDeps {
+  store: Store;
+  poller: { wake(): void };
+  config: Pick<Config, 'eventToken' | 'webDist'>;
+}
+
+/** JSON that is safe inside an inline <script>: no "</script>", no "<!--", no line separators that break old parsers. */
+export function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+}
+
+/**
+ * index.html with the snapshot inlined so first paint already has data. Every <script> in the (trusted, built)
+ * template gets the per-response nonce, which is what the CSP allows.
+ */
+export function renderIndex(template: string, snap: Snapshot, nonce: string): string {
+  const html = template.replace(/<script\b/gi, `<script nonce="${nonce}"`);
+  const inline = `<script nonce="${nonce}">window.__LABSKY__=${scriptJson(snap)}</script>`;
+  // split/join, not String.replace: the JSON may contain "$&"-style patterns that replace() would expand
+  if (html.includes(PLACEHOLDER)) return html.split(PLACEHOLDER).join(inline);
+  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, () => `${inline}</head>`);
+  return inline + html;
+}
+
+export function csp(nonce?: string): string {
+  return [
+    "default-src 'self'",
+    nonce ? `script-src 'self' 'nonce-${nonce}'` : "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'", // style attributes from the HUD; no script can run through CSS
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    'frame-ancestors *', // it lives in kiosk iframes
+  ].join('; ');
+}
+
+const NOT_BUILT = `<!doctype html><meta charset="utf-8"><title>labsky</title>
+<body style="font:16px system-ui;background:#05060a;color:#cbd5e1;padding:2rem">
+<h1>labsky</h1><p>The server is running, but the web app is not built.</p>
+<p>Run <code>npm run build</code> (or set <code>LABSKY_WEB_DIST</code>). The API works: <a href="/api/snapshot" style="color:#7dd3fc">/api/snapshot</a>.</p>`;
+
+function readIndex(dist: string): string | null {
+  try {
+    return readFileSync(join(dist, 'index.html'), 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/** Set a header on whatever response the downstream handler produced (works for static and streamed bodies too). */
+const afterHeaders =
+  (fn: (h: Headers, status: number) => void): MiddlewareHandler =>
+  async (c, next) => {
+    await next();
+    fn(c.res.headers, c.res.status);
+  };
+
+export function createApp({ store, poller, config }: AppDeps): Hono {
+  const app = new Hono();
+  const template = readIndex(config.webDist); // read once; a rebuilt web app needs a server restart
+  const bucket = new TokenBucket(20, 50);
+
+  app.use(
+    '*',
+    afterHeaders((h) => {
+      h.set('X-Content-Type-Options', 'nosniff');
+      h.set('Referrer-Policy', 'no-referrer');
+      if (!h.has('Content-Security-Policy')) h.set('Content-Security-Policy', csp());
+    }),
+  );
+
+  app.get('/healthz', (c) => c.text('ok'));
+
+  app.get('/api/snapshot', compress(), (c) => {
+    c.header('Cache-Control', 'no-store');
+    return c.json(store.snapshot());
+  });
+
+  app.get('/api/stream', (c) => {
+    c.header('X-Accel-Buffering', 'no'); // tell reverse proxies not to buffer the stream
+    return streamSSE(c, async (stream) => {
+      const firstWatcher = store.watchers === 0;
+      // Snapshot and subscribe in the same tick so no flush can fall between them; writes are chained to keep order.
+      let chain: Promise<unknown> = stream.writeSSE({ event: 'snapshot', data: JSON.stringify(store.snapshot()), retry: 3000 });
+      const send = (event: string, data: string) => {
+        chain = chain.then(() => stream.writeSSE({ event, data }));
+      };
+      const unsubscribe = store.subscribe((d) => send('delta', JSON.stringify(d)));
+      if (firstWatcher) poller.wake(); // polls were slowed down while nobody watched: refresh now
+      const ping = setInterval(() => send('ping', String(Date.now())), PING_MS);
+      await new Promise<void>((resolve) => {
+        stream.onAbort(resolve);
+        const sig = c.req.raw.signal;
+        if (sig.aborted) resolve();
+        else sig.addEventListener('abort', () => resolve(), { once: true });
+      });
+      clearInterval(ping);
+      unsubscribe();
+    });
+  });
+
+  app.use('/api/events', async (c, next) => {
+    if (!config.eventToken) return c.json({ error: 'not found' }, 404); // push is off unless a token is configured
+    return next();
+  });
+  app.post(
+    '/api/events',
+    bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'body too large (max 64 KB)' }, 413) }),
+    async (c) => {
+      if (!bucket.take()) return c.json({ error: 'rate limited' }, 429);
+      if (!tokenMatches(c.req.header('Authorization'), config.eventToken)) {
+        c.header('WWW-Authenticate', 'Bearer');
+        return c.json({ error: 'unauthorized' }, 401);
+      }
+      let body: unknown;
+      try {
+        body = await c.req.json();
+      } catch {
+        return c.json({ error: 'body must be JSON' }, 400);
+      }
+      const v = validateEvents(body);
+      if (!v.ok) return c.json({ error: v.error }, 400);
+      if (v.events.length > 1 && !bucket.take(v.events.length - 1)) return c.json({ error: 'rate limited' }, 429);
+      const ids = v.events.map((e) => store.addEvent(e).id);
+      return c.json({ accepted: ids.length, ids }, 202);
+    },
+  );
+
+  app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
+
+  if (template !== null) {
+    const assets = serveStatic({ root: config.webDist, precompressed: true });
+    app.get(
+      '/assets/*',
+      afterHeaders((h, status) => status === 200 && h.set('Cache-Control', IMMUTABLE)),
+      assets,
+      (c) => c.text('not found', 404), // never answer a missing chunk with index.html (MIME errors, cached forever)
+    );
+    // Other files at the dist root (favicon, manifest, robots.txt): short cache, they are not content-hashed.
+    const rootFiles = serveStatic({ root: config.webDist, precompressed: true });
+    app.get('*', async (c, next) => {
+      const p = c.req.path;
+      if (!/\.[a-z0-9]+$/i.test(p) || /\/index\.html$/i.test(p)) return next();
+      const res = await rootFiles(c, async () => {});
+      if (res) {
+        res.headers.set('Cache-Control', 'public, max-age=3600');
+        return res;
+      }
+      return c.text('not found', 404);
+    });
+  }
+
+  // SPA fallback: the app shell with the current snapshot inlined.
+  app.get('*', compress(), (c) => {
+    c.header('Cache-Control', 'no-cache');
+    if (template === null) return c.html(NOT_BUILT);
+    const nonce = randomBytes(16).toString('base64');
+    c.header('Content-Security-Policy', csp(nonce));
+    return c.html(renderIndex(template, store.snapshot(), nonce));
+  });
+
+  return app;
+}

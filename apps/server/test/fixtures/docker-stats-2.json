@@ -1,0 +1,22 @@
+{
+  "cpu_stats": {
+    "cpu_usage": {
+      "total_usage": 1400000000
+    },
+    "system_cpu_usage": 102000000000,
+    "online_cpus": 8
+  },
+  "memory_stats": {
+    "usage": 325058560,
+    "limit": 34359738368,
+    "stats": {
+      "inactive_file": 104857600
+    }
+  },
+  "networks": {
+    "eth0": {
+      "rx_bytes": 21000,
+      "tx_bytes": 10500
+    }
+  }
+}

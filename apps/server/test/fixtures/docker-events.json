@@ -1,0 +1,53 @@
+[
+  {
+    "Type": "container",
+    "Action": "start",
+    "Actor": {
+      "ID": "a1",
+      "Attributes": {
+        "name": "media-sonarr-1",
+        "com.docker.compose.service": "sonarr",
+        "com.docker.compose.project": "media",
+        "image": "x"
+      }
+    },
+    "time": 1765580000,
+    "timeNano": 1765580000123456789
+  },
+  {
+    "Type": "container",
+    "Action": "die",
+    "Actor": {
+      "ID": "a5",
+      "Attributes": {
+        "name": "redis",
+        "exitCode": "137"
+      }
+    },
+    "time": 1765580001
+  },
+  {
+    "Type": "container",
+    "Action": "kill",
+    "Actor": {
+      "ID": "a5",
+      "Attributes": {
+        "name": "redis",
+        "signal": "15"
+      }
+    },
+    "time": 1765580001
+  },
+  {
+    "Type": "container",
+    "Action": "health_status: unhealthy",
+    "Actor": {
+      "ID": "a3",
+      "Attributes": {
+        "name": "grafana",
+        "com.docker.compose.service": "grafana"
+      }
+    },
+    "time": 1765580002
+  }
+]

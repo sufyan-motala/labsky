@@ -1,0 +1,53 @@
+# labsky behind a read-only Docker socket proxy.
+# Copy to compose.yaml, adjust, then: docker compose up -d   ->   http://<this-host>:8080
+#
+# labsky never talks to the Docker socket directly here. The proxy exposes only the read endpoints labsky needs
+# (container list/stats, engine info, the event stream) and rejects everything else, including all writes.
+
+services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      EVENTS: 1
+      # Everything else off. POST=0 makes the proxy read-only even for the sections above.
+      POST: 0
+      AUTH: 0
+      BUILD: 0
+      COMMIT: 0
+      CONFIGS: 0
+      DISTRIBUTION: 0
+      EXEC: 0
+      IMAGES: 0
+      NETWORKS: 0
+      NODES: 0
+      PLUGINS: 0
+      SECRETS: 0
+      SERVICES: 0
+      SESSION: 0
+      SWARM: 0
+      SYSTEM: 0
+      TASKS: 0
+      VOLUMES: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [labsky]
+    # No ports: only labsky can reach the proxy.
+
+  labsky:
+    image: ghcr.io/sufyan-motala/labsky:latest
+    restart: unless-stopped
+    depends_on: [socket-proxy]
+    environment:
+      DOCKER_HOST: tcp://socket-proxy:2375
+      LABSKY_SITE_NAME: homelab
+      # Uncomment to accept POST /api/events (use a long random string, e.g. `openssl rand -hex 32`).
+      # LABSKY_EVENT_TOKEN: change-me
+    ports:
+      - "8080:8080"
+    networks: [labsky]
+
+networks:
+  labsky: {}

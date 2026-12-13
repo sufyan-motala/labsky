@@ -1,0 +1,74 @@
+[
+  {
+    "Id": "a1",
+    "Names": [
+      "/media-sonarr-1"
+    ],
+    "Image": "lscr.io/linuxserver/sonarr:latest",
+    "State": "running",
+    "Status": "Up 3 hours (healthy)",
+    "Labels": {
+      "com.docker.compose.project": "media",
+      "com.docker.compose.service": "sonarr"
+    }
+  },
+  {
+    "Id": "a2",
+    "Names": [
+      "/media-plex-1"
+    ],
+    "Image": "plexinc/pms-docker",
+    "State": "running",
+    "Status": "Up 3 hours (unhealthy)",
+    "Labels": {
+      "com.docker.compose.project": "media",
+      "com.docker.compose.service": "plex"
+    }
+  },
+  {
+    "Id": "a3",
+    "Names": [
+      "/grafana"
+    ],
+    "Image": "grafana/grafana:11",
+    "State": "running",
+    "Status": "Up 2 minutes (health: starting)",
+    "Labels": {
+      "com.docker.compose.project": "monitoring",
+      "com.docker.compose.service": "grafana"
+    }
+  },
+  {
+    "Id": "a4",
+    "Names": [
+      "/prometheus"
+    ],
+    "Image": "prom/prometheus",
+    "State": "exited",
+    "Status": "Exited (137) 5 minutes ago",
+    "Labels": {
+      "com.docker.compose.project": "monitoring",
+      "com.docker.compose.service": "prometheus"
+    }
+  },
+  {
+    "Id": "a5",
+    "Names": [
+      "/redis"
+    ],
+    "Image": "redis:7-alpine",
+    "State": "running",
+    "Status": "Up 5 days",
+    "Labels": {}
+  },
+  {
+    "Id": "a6",
+    "Names": [
+      "/watchtower-xyz"
+    ],
+    "Image": "containrrr/watchtower",
+    "State": "restarting",
+    "Status": "Restarting (1) 3 seconds ago",
+    "Labels": {}
+  }
+]

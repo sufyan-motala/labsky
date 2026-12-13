@@ -1,0 +1,9 @@
+{
+  "Name": "box",
+  "NCPU": 8,
+  "MemTotal": 34359738368,
+  "OperatingSystem": "Debian GNU/Linux 13 (trixie)",
+  "ServerVersion": "29.1.2",
+  "Containers": 6,
+  "ContainersRunning": 5
+}

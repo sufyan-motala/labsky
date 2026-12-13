@@ -1,0 +1,68 @@
+/// <reference types="node" />
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Snapshot } from '@labsky/model';
+import { Store, type Change } from '../src/state.ts';
+
+const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
+  rev: 1,
+  site: 'lab',
+  entities: [
+    { id: 'h', kind: 'host', label: 'h', status: 'ok', source: 'd' },
+    { id: 's', kind: 'stack', label: 's', status: 'ok', source: 'd', parent: 'h' },
+  ],
+  edges: [],
+  events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'hello' }],
+  sources: [{ id: 'd', label: 'd', ok: true }],
+  ...over,
+});
+
+test('snapshot then deltas: topology vs metric changes are told apart', () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  st.applySnapshot(snap());
+  assert.equal(seen[0].topo, true);
+  assert.equal(seen[0].events.length, 1);
+
+  st.applyDelta({ rev: 2, upsert: [{ id: 's', kind: 'stack', label: 's', status: 'warn', source: 'd', parent: 'h' }] });
+  assert.equal(seen[1].topo, false);
+  assert.equal(seen[1].metrics, true);
+  assert.equal(st.entities.get('s')!.status, 'warn');
+
+  st.applyDelta({ rev: 3, remove: ['s'] });
+  assert.equal(seen[2].topo, true);
+  assert.equal(st.entities.has('s'), false);
+});
+
+test('reconnect snapshot does not replay already printed events; stale deltas are ignored', () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  st.applySnapshot(snap());
+  st.applyDelta({ rev: 2, events: [{ id: 2, ts: 0, source: 'd', level: 'warn', text: 'x', target: 'h' }] });
+  st.applySnapshot(
+    snap({
+      rev: 5,
+      events: [
+        { id: 1, ts: 0, source: 'd', level: 'info', text: 'hello' },
+        { id: 2, ts: 0, source: 'd', level: 'warn', text: 'x' },
+        { id: 3, ts: 0, source: 'd', level: 'info', text: 'new' },
+      ],
+    }),
+  );
+  assert.deepEqual(seen[2].events.map((e) => e.id), [3]);
+  assert.equal(seen[2].topo, false, 'same entity set: no rebuild');
+
+  st.applyDelta({ rev: 4, upsert: [{ id: 'z', kind: 'service', label: 'z', status: 'ok', source: 'd' }] });
+  assert.equal(st.entities.has('z'), false);
+});
+
+test('a restarted server (event ids reset) still prints its events', () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  st.applySnapshot(snap({ events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
+  st.applySnapshot(snap({ rev: 1, events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'fresh' }] }));
+  assert.deepEqual(seen[1].events.map((e) => e.text), ['fresh']);
+});

@@ -102,12 +102,14 @@ export class Store {
   }
 
   snapshot(): Snapshot {
+    // Events not flushed yet go out in the next delta; leaving them out here stops a new client seeing them twice.
+    const cut = this.pendingEvents.length ? this.pendingEvents[0].id : Infinity;
     return {
       rev: this.rev,
       site: this.site,
       entities: [...this.entities.values()],
       edges: [...this.edgesBySource.values()].flat(),
-      events: this.events.slice(-60),
+      events: this.events.filter((e) => e.id < cut).slice(-60),
       sources: [...this.sources.values()],
     };
   }
