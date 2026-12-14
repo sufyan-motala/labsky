@@ -42,12 +42,17 @@ test('tautulli: start/stop events carry no user or title by default', () => {
   assert.deepEqual(sessionEvents(sessions, sessions, false), [], 'no change, no line');
 });
 
-test('tautulli: TAUTULLI_SHOW_TITLES adds the title (still never the user)', () => {
+test('tautulli: TAUTULLI_SHOW_TITLES adds the title and the viewer', () => {
   const { sessions } = mapTautulli(busy);
-  const texts = sessionEvents(new Map(), sessions, true).map((e) => e.text);
-  assert.deepEqual(texts, ['stream started: Big Buck Bunny (direct play, 1080p)', 'stream started: Example Show - Pilot (transcode, 4k → 720p)']);
-  for (const t of texts) assert.doesNotMatch(t, /alice|bob/i);
-  assert.deepEqual(sessionEvents(sessions, new Map(), true).map((e) => e.text), ['stream ended: Big Buck Bunny', 'stream ended: Example Show - Pilot']);
+  const started = sessionEvents(new Map(), sessions, true).map((e) => e.text);
+  assert.deepEqual(started, [
+    'stream started: Big Buck Bunny (direct play, 1080p) · Alice',
+    'stream started: Example Show - Pilot (transcode, 4k → 720p) · Bob',
+  ]);
+  assert.deepEqual(sessionEvents(sessions, new Map(), true).map((e) => e.text), [
+    'stream ended: Big Buck Bunny (Alice)',
+    'stream ended: Example Show - Pilot (Bob)',
+  ]);
 });
 
 test('tautulli: music has no resolution', () => {

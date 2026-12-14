@@ -1,5 +1,5 @@
 // Tautulli (Plex monitoring): stream counts and bandwidth on the Plex body, a terminal line per stream start/stop.
-// The wall screen is public in the house: lines never name users, and titles only with TAUTULLI_SHOW_TITLES=1.
+// The wall screen is public in the house: lines never name titles or viewers unless TAUTULLI_SHOW_TITLES=1.
 import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
@@ -13,6 +13,7 @@ export interface TautulliSession {
   media_type?: string; // movie | episode | track | photo | clip
   transcode_decision?: string; // direct play | copy | transcode
   full_title?: string;
+  friendly_name?: string; // the viewer; only shown with showTitles
   video_full_resolution?: string; // source, e.g. 4k, 1080p
   stream_video_full_resolution?: string; // what is sent
 }
@@ -31,13 +32,14 @@ interface Envelope {
 export interface TautulliHistoryRow {
   stopped?: number; // unix seconds
   full_title?: string;
+  friendly_name?: string;
 }
 
-/** First-poll seed from get_history: the newest few finished streams, with their real stop times. Never names users. */
+/** First-poll seed from get_history: the newest few finished streams, with their real stop times. Viewer names only with showTitles. */
 export function historySeed(rows: TautulliHistoryRow[] = [], showTitles: boolean): NewEvent[] {
   const lines = rows.map((r): NewEvent & { ts?: number } => {
     const ts = toMs(r.stopped, 's');
-    return { source: 'tautulli', level: 'info', text: showTitles && r.full_title ? `stream ended: ${r.full_title}` : 'stream ended', target: PLEX_ID, ...(ts ? { ts } : {}) };
+    return { source: 'tautulli', level: 'info', text: showTitles && r.full_title ? `stream ended: ${r.full_title}${r.friendly_name ? ` (${r.friendly_name})` : ''}` : 'stream ended', target: PLEX_ID, ...(ts ? { ts } : {}) };
   });
   return newestOf(lines);
 }
@@ -49,6 +51,7 @@ const DECISION: Record<string, string> = { 'direct play': 'direct play', copy: '
 export interface SessionInfo {
   how: string; // "direct play, 1080p"
   title: string;
+  user: string;
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -68,7 +71,7 @@ export function mapTautulli(a: TautulliActivity): { entity: Entity; sessions: Ma
       const out = s.stream_video_full_resolution || src;
       quality = src && out && src !== out ? `${src} → ${out}` : out;
     }
-    sessions.set(String(key), { how: [decision, quality].filter(Boolean).join(', '), title: s.full_title ?? '' });
+    sessions.set(String(key), { how: [decision, quality].filter(Boolean).join(', '), title: s.full_title ?? '', user: s.friendly_name ?? '' });
   }
   const entity: Entity = {
     id: PLEX_ID,
@@ -92,11 +95,11 @@ export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: 
   const line = (text: string): NewEvent => ({ source: 'tautulli', level: 'info', text, target: PLEX_ID });
   for (const [k, s] of next) {
     if (prev.has(k)) continue;
-    out.push(line(showTitles && s.title ? `stream started: ${s.title} (${s.how})` : `stream started (${s.how})`));
+    out.push(line(showTitles && s.title ? `stream started: ${s.title} (${s.how})${s.user ? ` · ${s.user}` : ''}` : `stream started (${s.how})`));
   }
   for (const [k, s] of prev) {
     if (next.has(k)) continue;
-    out.push(line(showTitles && s.title ? `stream ended: ${s.title}` : 'stream ended'));
+    out.push(line(showTitles && s.title ? `stream ended: ${s.title}${s.user ? ` (${s.user})` : ''}` : 'stream ended'));
   }
   return out;
 }

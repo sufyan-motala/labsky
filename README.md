@@ -111,7 +111,7 @@ All configuration is environment variables. Everything is optional.
 | `SCRUTINY_HOST` | unset | Host name the drives belong to when the Scrutiny collector sends no `--host-id`. Set it, or those drives float free instead of joining their host's asteroid belt. |
 | `LABSKY_SCRUTINY_INTERVAL` | `60000` | Scrutiny poll interval in ms. |
 | `TAUTULLI_URL`, `TAUTULLI_API_KEY` | unset | Tautulli base URL and API key (Settings > Web Interface). Both enable Plex stream counts and stream start/stop lines. |
-| `TAUTULLI_SHOW_TITLES` | off | `1` adds titles to stream lines. Off by default because the wall is public; user names are never shown. |
+| `TAUTULLI_SHOW_TITLES` | off | `1` adds titles and the viewer's name to stream lines. Off by default because the wall may be public. |
 | `LABSKY_TAUTULLI_INTERVAL` | `15000` | Tautulli poll interval in ms. |
 | `SABNZBD_URL`, `SABNZBD_API_KEY` | unset | SABnzbd base URL and API key. Both enable download speed, queue and "download finished" lines. |
 | `SABNZBD_SHOW_NAMES` | off | `1` adds download names to the lines. |
