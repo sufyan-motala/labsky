@@ -11,7 +11,7 @@ import {
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { FrameMeter, formatDebug, parseDebug } from '../overlay.ts';
+import { FpsChip, FrameMeter, formatDebug, parseDebug } from '../overlay.ts';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { LabEvent } from '@labsky/model';
 import type { Hud, Layout } from '../hud.ts';
@@ -657,13 +657,15 @@ export function start(o: SceneOptions): void {
   let lastCost = 0;
   const costWin: number[] = [];
   const meter = showDebug ? new FrameMeter(o.fps) : null;
-  const dbgEl = showDebug ? document.createElement('div') : null;
+  // fps = the header chip only; verbose = the chip plus a detail panel in the corner.
+  const chip = showDebug ? new FpsChip(document.getElementById('stats') ?? document.body) : null;
+  const dbgEl = debugLevel === 'verbose' ? document.createElement('div') : null;
   if (dbgEl) {
     dbgEl.style.cssText =
-      'position:fixed;right:8px;bottom:6px;font:' + (debugLevel === 'fps' ? '600 14px' : '11px') + '/1.35 ui-monospace,monospace;white-space:pre;text-align:right;color:#8fa;background:#04080e;border:1px solid rgba(143,255,170,.18);padding:3px 7px;pointer-events:none;z-index:9';
+      'position:fixed;right:8px;bottom:6px;font:11px/1.35 ui-monospace,monospace;white-space:pre;text-align:right;color:#8fa;background:#04080e;border:1px solid rgba(143,255,170,.18);padding:3px 7px;pointer-events:none;z-index:9';
     document.body.appendChild(dbgEl);
     // Draw calls and triangles are summed over every pass of a frame (bloom, output), not just the last one.
-    if (debugLevel === 'verbose') renderer.info.autoReset = false;
+    renderer.info.autoReset = false;
   }
   let dbgAt = 0;
   function remember(): void {
@@ -772,27 +774,31 @@ export function start(o: SceneOptions): void {
     if (level === 0) composer.render(dt);
     else renderer.render(scene, camera);
     frames++;
-    if (dbgEl && meter && now - dbgAt > 500) {
+    if (meter && now - dbgAt > 500) {
       dbgAt = now;
-      const ri = renderer.info;
-      const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
-      dbgEl.textContent = formatDebug(debugLevel, meter.summary(), {
-        cap: o.fps,
-        tier,
-        tierMode: choice.auto ? 'auto' : 'fixed',
-        tierMax: choice.max,
-        pixelRatio: pr,
-        width: renderer.domElement.width,
-        height: renderer.domElement.height,
-        jsP95: costWin.length ? percentile(costWin, 0.95) : NaN,
-        calls: ri.render.calls,
-        triangles: ri.render.triangles,
-        geometries: ri.memory.geometries,
-        textures: ri.memory.textures,
-        bodies: uni.bodies.length,
-        gpu: gpuName,
-        heapMB: heap ? heap.usedJSHeapSize / 1e6 : NaN,
-      });
+      const sum = meter.summary();
+      chip?.update(sum, meter, o.fps);
+      if (dbgEl) {
+        const ri = renderer.info;
+        const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+        dbgEl.textContent = formatDebug(debugLevel, sum, {
+          cap: o.fps,
+          tier,
+          tierMode: choice.auto ? 'auto' : 'fixed',
+          tierMax: choice.max,
+          pixelRatio: pr,
+          width: renderer.domElement.width,
+          height: renderer.domElement.height,
+          jsP95: costWin.length ? percentile(costWin, 0.95) : NaN,
+          calls: ri.render.calls,
+          triangles: ri.render.triangles,
+          geometries: ri.memory.geometries,
+          textures: ri.memory.textures,
+          bodies: uni.bodies.length,
+          gpu: gpuName,
+          heapMB: heap ? heap.usedJSHeapSize / 1e6 : NaN,
+        });
+      }
     }
     if (measure) {
       // Cost = JS time of the whole frame (cheap, every frame, does not disturb the GPU pipeline). Measured on the

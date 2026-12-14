@@ -1,7 +1,7 @@
 // Frame-rate overlay (`?debug`, or LABSKY_DEBUG for every screen). Lives in the lazy scene chunk, so a page that
 // never shows it pays nothing. The meter is a fixed ring buffer: no allocation per frame, one sort per refresh.
 
-/** off = nothing; fps = just the number; verbose = frame times, hitches, tier, GPU, draw calls. */
+/** off = nothing; fps = a header chip (number + frame-time sparkline); verbose = the chip plus a panel of frame times, hitches, tier, GPU, draw calls. */
 export type DebugLevel = 'off' | 'fps' | 'verbose';
 
 /**
@@ -62,6 +62,13 @@ export class FrameMeter {
     if (dt > this.thresholdMs) this.hitches++;
   }
 
+  /** Fills `out` with the newest intervals, oldest first; returns how many it wrote (fewer than out.length early on). */
+  recent(out: Float32Array): number {
+    const n = Math.min(this.n, WINDOW, out.length);
+    for (let i = 0; i < n; i++) out[i] = this.ring[(this.n - n + i) % WINDOW];
+    return n;
+  }
+
   summary(): FrameSummary {
     const n = Math.min(this.n, WINDOW);
     if (!n) return { n: 0, fps: 0, avg: 0, p50: 0, p95: 0, p99: 0, max: 0, hitches: this.hitches, total: this.n };
@@ -105,9 +112,8 @@ export function shortGpu(s: string): string {
 }
 
 export function formatDebug(level: DebugLevel, s: FrameSummary, x: DebugExtras): string {
-  if (level === 'off') return '';
+  if (level !== 'verbose') return ''; // the fps level is the header chip (FpsChip), not text
   const head = `${s.fps ? s.fps.toFixed(0) : '--'} fps`;
-  if (level === 'fps') return head;
   const k = (v: number) => (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(v));
   return [
     head + (x.cap ? `  (cap ${x.cap})` : ''),
@@ -121,4 +127,98 @@ export function formatDebug(level: DebugLevel, s: FrameSummary, x: DebugExtras):
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+// ---- header chip ----------------------------------------------------------------------------------------------
+
+export type Tone = 'ok' | 'warn' | 'crit';
+
+/** The rate the screen is aiming for: the cap, else 60 (120 when frames are clearly arriving faster than 13 ms). */
+export function targetFps(cap: number, p50: number): number {
+  if (cap > 0) return cap;
+  return p50 > 0 && p50 < 13 ? 120 : 60;
+}
+
+/** Green within 8% of the target, amber within 25%, red below that. */
+export function fpsTone(fps: number, target: number): Tone {
+  if (!fps || !target) return 'ok';
+  const r = fps / target;
+  return r >= 0.92 ? 'ok' : r >= 0.75 ? 'warn' : 'crit';
+}
+
+/** One frame's colour in the sparkline: on time, one missed refresh, or worse. */
+export function intervalTone(ms: number, target: number): Tone {
+  const ideal = 1000 / target;
+  return ms <= ideal * 1.25 ? 'ok' : ms <= ideal * 2.2 ? 'warn' : 'crit';
+}
+
+const COLOR: Record<Tone, string> = { ok: '#5fe0a8', warn: '#ffb547', crit: '#ff4d5e' };
+const BARS = 24;
+const CW = 72;
+const CH = 20;
+const CSS = `
+#st-fps{flex-direction:row;align-items:center;gap:.7em;--tone:var(--ok)}
+#st-fps[data-tone=warn]{--tone:var(--warn)}#st-fps[data-tone=crit]{--tone:var(--crit)}
+#st-fps canvas{width:3.6em;height:1.15em;display:block;opacity:.9}
+#st-fps .v{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
+#st-fps b::before{content:"";display:inline-block;width:.42em;height:.42em;border-radius:50%;margin-right:.45em;vertical-align:.08em;background:var(--tone);box-shadow:0 0 8px var(--tone)}
+#st-fps[data-tone=warn] b{color:var(--warn)}#st-fps[data-tone=crit] b{color:var(--crit)}`;
+
+/** Header stat: status dot + fps number in the HUD's own type, with a sparkline of the last ~60 frame times. */
+export class FpsChip {
+  private root = document.createElement('div');
+  private num = document.createElement('b');
+  private cv = document.createElement('canvas');
+  private g: CanvasRenderingContext2D | null;
+  private style = document.createElement('style');
+  private buf = new Float32Array(BARS * 2); // two frames per bar
+  private tone: Tone | '' = '';
+
+  constructor(host: HTMLElement) {
+    this.style.textContent = CSS;
+    document.head.appendChild(this.style);
+    this.cv.width = CW;
+    this.cv.height = CH;
+    this.g = this.cv.getContext('2d');
+    this.root.id = 'st-fps';
+    this.root.className = 'st';
+    const v = document.createElement('div');
+    v.className = 'v';
+    const label = document.createElement('i');
+    label.textContent = 'fps';
+    this.num.textContent = '--';
+    v.append(this.num, label);
+    this.root.append(this.cv, v);
+    host.appendChild(this.root);
+  }
+
+  update(s: FrameSummary, meter: FrameMeter, cap: number): void {
+    const target = targetFps(cap, s.p50);
+    const tone = fpsTone(s.fps, target);
+    this.num.textContent = s.fps ? s.fps.toFixed(0) : '--';
+    if (tone !== this.tone) {
+      this.tone = tone;
+      this.root.dataset.tone = tone;
+    }
+    const g = this.g;
+    if (!g) return;
+    g.clearRect(0, 0, CW, CH);
+    // Height 100% = 50 ms. A faint line marks the target frame time; bars above it are frames that were late.
+    const full = 50;
+    const base = CH - Math.max(1, (1000 / target / full) * CH);
+    g.globalAlpha = 1;
+    g.fillStyle = 'rgba(127,216,255,.38)';
+    for (let x = 0; x < CW; x += 4) g.fillRect(x, Math.round(base), 2, 1);
+    const n = meter.recent(this.buf);
+    const bars = Math.floor(n / 2);
+    const bw = CW / BARS; // 3 px per bar: 2 drawn, 1 gap
+    for (let i = 0; i < bars; i++) {
+      const ms = (this.buf[n - 2 * (bars - i)] + this.buf[n - 2 * (bars - i) + 1]) / 2;
+      const h = Math.max(2, Math.min(1, ms / full) * CH);
+      const tone = intervalTone(ms, target);
+      g.globalAlpha = tone === 'ok' ? 0.6 : 0.95; // good frames recede, late ones stand out
+      g.fillStyle = COLOR[tone];
+      g.fillRect(CW - (bars - i) * bw, CH - h, bw - 1, h);
+    }
+  }
 }
