@@ -11,6 +11,7 @@ import {
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { FrameMeter, formatDebug, parseDebug } from '../overlay.ts';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { LabEvent } from '@labsky/model';
 import type { Hud, Layout } from '../hud.ts';
@@ -40,6 +41,8 @@ export interface SceneOptions {
   q: string | null; // '0'..'4' fixed tier, 'auto' / null = capability guess + runtime governor
   qmax: string | null; // highest tier the governor may use
   fps: number; // 0 = uncapped
+  debug: string | null; // raw ?debug value (null = parameter absent): the frame-rate overlay, see overlay.ts
+  debugDefault: string | null; // LABSKY_DEBUG from the server
 }
 
 const FOV = 46;
@@ -91,8 +94,9 @@ export function start(o: SceneOptions): void {
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   const nav = navigator as Navigator & { deviceMemory?: number };
+  const gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
   const picked = pickTier({
-    renderer: dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '',
+    renderer: gpuName,
     dpr: devicePixelRatio || 1,
     deviceMemory: nav.deviceMemory,
     cores: nav.hardwareConcurrency,
@@ -642,18 +646,24 @@ export function start(o: SceneOptions): void {
   // Tier governor (see quality.ts).
   // A fixed ?q only collects stats for the debug line: tier 0 / max 0 can neither climb nor drop.
   const gov = choice.auto ? newGov(tier, choice.max, performance.now(), store0.banned) : newGov(0, 0, performance.now());
-  const showDebug = location.search.includes('debug');
-  const measure = (choice.auto && o.fps === 0) || showDebug;
+  const debugLevel = parseDebug(o.debug, o.debugDefault);
+  const showDebug = debugLevel !== 'off';
+  // JS cost per frame feeds the governor, and the verbose overlay shows it. The fps-only overlay measures nothing extra.
+  const measure = (choice.auto && o.fps === 0) || debugLevel === 'verbose';
   const startAt = performance.now();
   let ladderAt = 0;
   let tierAt = 0; // when the tier last changed (the legacy ladder must not read the rebuild hitch as a verdict)
   let smoothDt = 0;
   let lastCost = 0;
   const costWin: number[] = [];
+  const meter = showDebug ? new FrameMeter(o.fps) : null;
   const dbgEl = showDebug ? document.createElement('div') : null;
   if (dbgEl) {
-    dbgEl.style.cssText = 'position:fixed;right:6px;bottom:4px;font:9px/1.2 monospace;color:#8fa;opacity:.55;pointer-events:none;z-index:9';
+    dbgEl.style.cssText =
+      'position:fixed;right:8px;bottom:6px;font:' + (debugLevel === 'fps' ? '600 14px' : '11px') + '/1.35 ui-monospace,monospace;white-space:pre;text-align:right;color:#8fa;background:#04080e;border:1px solid rgba(143,255,170,.18);padding:3px 7px;pointer-events:none;z-index:9';
     document.body.appendChild(dbgEl);
+    // Draw calls and triangles are summed over every pass of a frame (bloom, output), not just the last one.
+    if (debugLevel === 'verbose') renderer.info.autoReset = false;
   }
   let dbgAt = 0;
   function remember(): void {
@@ -679,11 +689,6 @@ export function start(o: SceneOptions): void {
         gov.tier = tier;
       }
     }
-    if (dbgEl && now - dbgAt > 500) {
-      dbgAt = now;
-      const st = stats(gov, now, GOV.windowMs);
-      dbgEl.textContent = `q${tier}${choice.auto ? ' auto' : ' fixed'} max${choice.max} fps ${st.fps.toFixed(0)} p95 ${st.p95.toFixed(1)} cost ${percentile(costWin, 0.95).toFixed(1)} px${pr.toFixed(2)}`;
-    }
   }
 
   function stepDown(): void {
@@ -704,6 +709,7 @@ export function start(o: SceneOptions): void {
   function frame(now: number): void {
     raf = requestAnimationFrame(frame);
     if (minFrame && now - lastFrame < minFrame) return;
+    meter?.tick(now);
     const dtMs = now - last;
     last = now;
     lastFrame = now;
@@ -762,9 +768,32 @@ export function start(o: SceneOptions): void {
     autopilot(dt, clock);
     hud.declutter(now);
 
+    if (debugLevel === 'verbose') renderer.info.reset();
     if (level === 0) composer.render(dt);
     else renderer.render(scene, camera);
     frames++;
+    if (dbgEl && meter && now - dbgAt > 500) {
+      dbgAt = now;
+      const ri = renderer.info;
+      const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+      dbgEl.textContent = formatDebug(debugLevel, meter.summary(), {
+        cap: o.fps,
+        tier,
+        tierMode: choice.auto ? 'auto' : 'fixed',
+        tierMax: choice.max,
+        pixelRatio: pr,
+        width: renderer.domElement.width,
+        height: renderer.domElement.height,
+        jsP95: costWin.length ? percentile(costWin, 0.95) : NaN,
+        calls: ri.render.calls,
+        triangles: ri.render.triangles,
+        geometries: ri.memory.geometries,
+        textures: ri.memory.textures,
+        bodies: uni.bodies.length,
+        gpu: gpuName,
+        heapMB: heap ? heap.usedJSHeapSize / 1e6 : NaN,
+      });
+    }
     if (measure) {
       // Cost = JS time of the whole frame (cheap, every frame, does not disturb the GPU pipeline). Measured on the
       // kiosk: blocking probes (gl.finish / readPixels) cost a weak iGPU enough frames to trip the degrade ladder.
@@ -779,7 +808,7 @@ export function start(o: SceneOptions): void {
   const replay = store.recent.filter((e) => e.target || e.actor).slice(-REPLAY);
   let replayAt = 1.4;
   // Read-only introspection for debugging on the kiosk (`?debug` in the URL).
-  if (location.search.includes('debug'))
+  if (showDebug)
     (window as unknown as Record<string, unknown>).__labskyScene = () => ({
       frames,
       level,

@@ -25,6 +25,8 @@ export function parseDisplay(e: Record<string, string | undefined>): Display {
   if (/^([0-4]|auto)$/.test(q)) out.q = q;
   const qmax = (e.LABSKY_QUALITY_MAX ?? '').trim();
   if (/^[0-4]$/.test(qmax)) out.qmax = qmax;
+  const debug = (e.LABSKY_DEBUG ?? '').trim().toLowerCase();
+  if (debug === 'fps' || debug === 'verbose') out.debug = debug;
   return out;
 }
 

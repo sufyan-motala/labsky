@@ -82,6 +82,8 @@ export interface Display {
   q?: string;
   /** Highest tier the auto governor may climb to, '0'..'4'. */
   qmax?: string;
+  /** Frame-rate overlay on every screen: 'fps' (just the number) or 'verbose' (frame times, hitches, tier, GPU). */
+  debug?: 'fps' | 'verbose';
 }
 
 export interface Snapshot {

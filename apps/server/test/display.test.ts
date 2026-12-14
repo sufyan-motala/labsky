@@ -12,6 +12,9 @@ test('display: env -> render defaults', () => {
 });
 
 test('display: invalid values are dropped, never guessed at', () => {
+  assert.equal(parseDisplay({ LABSKY_DEBUG: 'Verbose' }).debug, 'verbose');
+  assert.equal(parseDisplay({ LABSKY_DEBUG: ' fps ' }).debug, 'fps');
+  assert.deepEqual(parseDisplay({ LABSKY_DEBUG: 'yes' }), {}, 'only fps or verbose');
   assert.deepEqual(parseDisplay({ LABSKY_FPS: 'fast', LABSKY_QUALITY_TIER: '7', LABSKY_QUALITY_MAX: 'auto' }), {});
   assert.deepEqual(parseDisplay({ LABSKY_FPS: '0' }), {}, '0 means uncapped, same as unset');
   assert.deepEqual(parseDisplay({ LABSKY_FPS: '5' }), {}, 'below 10 would look broken');
