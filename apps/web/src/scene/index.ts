@@ -15,15 +15,30 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { LabEvent } from '@labsky/model';
 import type { Hud, Layout } from '../hud.ts';
 import type { Store } from '../state.ts';
+import {
+  GOV,
+  TIERS,
+  clampTier,
+  governorStep,
+  newGov,
+  parseChoice,
+  percentile,
+  pickTier,
+  pixelRatio,
+  stats,
+  type Tier,
+} from '../quality.ts';
 import { Backdrop } from './backdrop.ts';
 import { U } from './materials.ts';
-import { Universe } from './universe.ts';
+import { Universe, type Quality } from './universe.ts';
 
 export interface SceneOptions {
   container: HTMLElement;
   store: Store;
   hud: Hud;
   quality: string | null; // 'low' | 'high' | null (adaptive)
+  q: string | null; // '0'..'3' fixed tier, 'auto' / null = capability guess + runtime governor
+  qmax: string | null; // highest tier the governor may use
   fps: number; // 0 = uncapped
 }
 
@@ -46,6 +61,17 @@ const REPLAY = 6; // events from the first snapshot replayed as beams once the s
 const TAN = Math.tan((FOV * Math.PI) / 360);
 const HOST_TAGS = Array.from({ length: 12 }, (_, i) => 'h' + i);
 
+/** The last stable tier and banned tiers survive reloads within the browser session (no re-climb on every F5). */
+function readStored(): { tier: Tier | null; banned: boolean[] | undefined } {
+  try {
+    const v = JSON.parse(sessionStorage.getItem('labsky.q') ?? 'null') as { tier?: number; banned?: boolean[] } | null;
+    if (v && typeof v.tier === 'number') return { tier: clampTier(v.tier), banned: Array.isArray(v.banned) ? v.banned.map(Boolean) : undefined };
+  } catch {
+    /* unavailable */
+  }
+  return { tier: null, banned: undefined };
+}
+
 export function start(o: SceneOptions): void {
   const { container, store, hud } = o;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -60,26 +86,49 @@ export function start(o: SceneOptions): void {
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 4000);
 
-  // Quality ladder: 0 full, 1 no bloom, 2 half dust, 3 lower pixel ratio.
-  const basePR = Math.min(devicePixelRatio || 1, 1.5);
-  let level = o.quality === 'low' ? 2 : 0;
-  let pr = o.quality === 'low' ? Math.min(basePR, 1) : basePR;
+  // Quality tiers (src/quality.ts): 0 = the original look/cost, 3 = most fidelity. Chosen from the GPU string
+  // unless ?q= pins one; a runtime governor then moves between tiers without reloads.
+  const gl = renderer.getContext();
+  const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const picked = pickTier({
+    renderer: dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '',
+    dpr: devicePixelRatio || 1,
+    deviceMemory: nav.deviceMemory,
+    cores: nav.hardwareConcurrency,
+    width: innerWidth,
+    height: innerHeight,
+  });
+  const store0 = readStored();
+  const choice = parseChoice(o.q, o.qmax, picked, store0.tier);
+  let tier: Tier = choice.tier;
+  // Inside tier 0 the original degrade ladder still exists as the last resort:
+  // 0 full, 1 no bloom, 2 half dust, 3 lower pixel ratio.
+  const tierPR = () => pixelRatio(tier, devicePixelRatio || 1);
+  let level = tier === 0 && o.quality === 'low' ? 2 : 0;
+  let pr = level ? Math.min(tierPR(), 1) : tierPR();
   const adaptive = o.quality !== 'high';
   const dustFor = (l: number) => (l >= 2 ? 0.5 : 1);
+  const qualityOf = (t: Tier): Quality => {
+    const s = TIERS[t];
+    return { dust: s.dust, edgeSegs: s.edgeSegs, trailSegs: s.trailSegs, sun: s.sun, ring: s.ring, downloads: s.downloads, packets: s.packets };
+  };
 
-  const backdrop = new Backdrop(2600);
+  const backdrop = new Backdrop(Math.round(2600 * TIERS[tier].stars), TIERS[tier].wan);
   scene.add(backdrop.group);
-  let uni = new Universe(store, { dust: 1 });
+  let uni = new Universe(store, qualityOf(tier));
   scene.add(uni.group);
   applyDust();
 
   const composer = new EffectComposer(renderer);
+  let bloomK = TIERS[tier].bloom;
+  applySamples();
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new Vector2(256, 256), 0.7, 0.5, 0.2);
   // Half-resolution bloom: the pass already blurs at /2 internally; feeding it /2 sizes keeps the
   // whole chain at a quarter of the pixels, which is what makes bloom affordable on an iGPU.
   const bloomSetSize = bloom.setSize.bind(bloom);
-  bloom.setSize = (w: number, h: number) => bloomSetSize(Math.max(1, w / 2), Math.max(1, h / 2));
+  bloom.setSize = (w: number, h: number) => bloomSetSize(Math.max(1, w * bloomK), Math.max(1, h * bloomK));
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
@@ -109,6 +158,35 @@ export function start(o: SceneOptions): void {
   new ResizeObserver(resize).observe(container);
   resize();
 
+  /** MSAA on the composer targets (WebGL2 multisampled render targets: no context re-creation needed). */
+  function applySamples(): void {
+    for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
+      if (rt.samples === TIERS[tier].msaa) continue;
+      rt.samples = TIERS[tier].msaa;
+      rt.dispose(); // reallocated with the new sample count on next use
+    }
+  }
+
+  /** Moves to another tier live: geometry that depends on the tier is rebuilt, the rest is just re-parameterised. */
+  function applyTier(t: Tier): void {
+    const old = TIERS[tier];
+    tier = t;
+    tierAt = performance.now();
+    const s = TIERS[t];
+    level = 0;
+    pr = tierPR();
+    bloomK = s.bloom;
+    applySamples();
+    if (s.stars !== old.stars) backdrop.setDensity(Math.round(2600 * s.stars));
+    backdrop.setWanCount(s.wan);
+    smoothDt = 0;
+    resize();
+    rebuild();
+    ns = 0;
+    sampleT = 0;
+    console.info('labsky: tier ->', t, 'pr', pr.toFixed(2));
+  }
+
   function applyDust(): void {
     uni.setDust(dustFor(level));
     backdrop.setStars(level >= 2 ? 0.6 : 1);
@@ -132,7 +210,7 @@ export function start(o: SceneOptions): void {
 
   function rebuild(): void {
     const old = uni;
-    uni = new Universe(store, { dust: 1 });
+    uni = new Universe(store, qualityOf(tier));
     uni.gateway.copy(old.gateway);
     uni.gwSize = old.gwSize;
     uni.wpp = old.wpp;
@@ -549,6 +627,53 @@ export function start(o: SceneOptions): void {
   const minFrame = o.fps > 0 ? 1000 / o.fps - 1.5 : 0;
   const slow = Math.max(28, o.fps > 0 ? (1000 / o.fps) * 1.25 : 0);
 
+  // Tier governor (see quality.ts).
+  // A fixed ?q only collects stats for the debug line: tier 0 / max 0 can neither climb nor drop.
+  const gov = choice.auto ? newGov(tier, choice.max, performance.now(), store0.banned) : newGov(0, 0, performance.now());
+  const showDebug = location.search.includes('debug');
+  const measure = (choice.auto && o.fps === 0) || showDebug;
+  const startAt = performance.now();
+  let ladderAt = 0;
+  let tierAt = 0; // when the tier last changed (the legacy ladder must not read the rebuild hitch as a verdict)
+  let smoothDt = 0;
+  let lastCost = 0;
+  const costWin: number[] = [];
+  const dbgEl = showDebug ? document.createElement('div') : null;
+  if (dbgEl) {
+    dbgEl.style.cssText = 'position:fixed;right:6px;bottom:4px;font:9px/1.2 monospace;color:#8fa;opacity:.55;pointer-events:none;z-index:9';
+    document.body.appendChild(dbgEl);
+  }
+  let dbgAt = 0;
+  function remember(): void {
+    try {
+      sessionStorage.setItem('labsky.q', JSON.stringify({ tier, banned: gov.banned }));
+    } catch {
+      /* private mode */
+    }
+  }
+  function govern(now: number, dtMs: number, cost: number | undefined): void {
+    if (cost !== undefined) {
+      costWin.push(cost);
+      if (costWin.length > 60) costWin.shift();
+    }
+    if (o.fps === 0) {
+      const t = governorStep(gov, now, dtMs, cost);
+      if (!choice.auto) {
+        /* stats only */
+      } else if (t !== null && !(t > tier && level > 0)) {
+        applyTier(t);
+        remember();
+      } else if (t !== null) {
+        gov.tier = tier;
+      }
+    }
+    if (dbgEl && now - dbgAt > 500) {
+      dbgAt = now;
+      const st = stats(gov, now, GOV.windowMs);
+      dbgEl.textContent = `q${tier}${choice.auto ? ' auto' : ' fixed'} max${choice.max} fps ${st.fps.toFixed(0)} p95 ${st.p95.toFixed(1)} cost ${percentile(costWin, 0.95).toFixed(1)} px${pr.toFixed(2)}`;
+    }
+  }
+
   function stepDown(): void {
     if (level === 0) {
       level = 1;
@@ -560,6 +685,7 @@ export function start(o: SceneOptions): void {
       pr = Math.max(0.6, Math.min(pr, 1) * 0.75);
       resize();
     } else return;
+    ladderAt = Math.round((performance.now() - startAt) / 1000);
     console.info('labsky: quality ->', level, 'pr', pr.toFixed(2));
   }
 
@@ -569,9 +695,19 @@ export function start(o: SceneOptions): void {
     const dtMs = now - last;
     last = now;
     lastFrame = now;
-    const dt = Math.min(0.1, dtMs / 1000) * dbgSpeed;
+    let dtRaw = Math.min(0.1, dtMs / 1000);
+    // Higher tiers smooth the motion clock (exponential, frame-rate independent enough at 30..144 fps).
+    const sm = TIERS[tier].dtSmooth;
+    if (sm > 0) {
+      smoothDt = smoothDt ? smoothDt * sm + dtRaw * (1 - sm) : dtRaw;
+      dtRaw = smoothDt;
+    }
+    const dt = dtRaw * dbgSpeed;
+    const frameStart = measure ? performance.now() : 0;
 
-    if (adaptive && dtMs < 1000) {
+    // The legacy ladder also counts the start-up hitches (shader compile, first rebuild); under the governor those
+    // are not a verdict, so it waits out a warm-up first (a fixed ?q=0 keeps the original behaviour byte for byte).
+    if (adaptive && tier === 0 && dtMs < 1000 && (!choice.auto || (now - startAt > 20000 && now - tierAt > 8000))) {
       samples[ns++ % samples.length] = dtMs;
       sampleT += dt;
       if (sampleT > 3 && ns >= 30) {
@@ -617,6 +753,14 @@ export function start(o: SceneOptions): void {
     if (level === 0) composer.render(dt);
     else renderer.render(scene, camera);
     frames++;
+    if (measure) {
+      // Cost = JS time of the whole frame (cheap, every frame, does not disturb the GPU pipeline). Measured on the
+      // kiosk: blocking probes (gl.finish / readPixels) cost a weak iGPU enough frames to trip the degrade ladder.
+      // The GPU's verdict is the frame interval instead: a tier that does not fit is dropped again within seconds.
+      const cost = performance.now() - frameStart;
+      lastCost = cost;
+      govern(now, dtMs, cost);
+    }
   }
   let frames = 0;
   let focus = 0;
@@ -627,6 +771,10 @@ export function start(o: SceneOptions): void {
     (window as unknown as Record<string, unknown>).__labskyScene = () => ({
       frames,
       level,
+      ladderAt,
+      tier,
+      auto: choice.auto,
+      cost: +lastCost.toFixed(1),
       pr,
       cam: camera.position.toArray().map((v) => +v.toFixed(1)),
       dist: +cur.dist.toFixed(1),
