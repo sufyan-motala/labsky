@@ -1,0 +1,4 @@
+{"data":[
+{"action":1,"title":"Example Movie","description":"English subtitles downloaded from provider with a score of 90%.","subs_id":"1001","parsed_timestamp":"01/03/26 15:39:15"},
+{"action":3,"title":"Example Movie","description":"upgraded","subs_id":"1002","parsed_timestamp":"01/03/26 14:00:00"},
+{"action":2,"title":"Example Movie","description":"manually uploaded","subs_id":"1003","parsed_timestamp":"01/03/26 13:00:00"}]}
