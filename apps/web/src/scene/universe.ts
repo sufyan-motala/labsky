@@ -837,29 +837,33 @@ export class Universe {
       // small device orbits round the sun keep only a whisper of their full circle.
       const floor = b.kind === 'agent' ? 0 : b.kind === 'device' ? 0.07 : 0.14;
       tmpCol.copy(b.color).lerp(ORBIT_C, 0.55);
-      let px = 0;
-      let py = 0;
-      let pz = 0;
-      for (let s = 0; s <= this.q.trailSegs; s++) {
-        const a = b.ang + dir * (s / this.q.trailSegs) * TAU;
+      const segs = this.q.trailSegs;
+      const tr = tmpCol.r;
+      const tg = tmpCol.g;
+      const tb = tmpCol.b;
+      // Each point is written twice (end of one segment, start of the next) straight into the output array, instead
+      // of being carried in locals across iterations: V8 boxes loop-carried doubles on the heap every iteration,
+      // which made this loop ~40% of all per-frame garbage (a minor GC about once a second).
+      for (let s = 0; s <= segs; s++) {
+        const a = b.ang + dir * (s / segs) * TAU;
         const ca = Math.cos(a) * b.r;
         const sa = Math.sin(a) * b.r;
         const x = cx + b.ax.x * ca + b.bx.x * sa;
         const y = cy + b.ax.y * ca + b.bx.y * sa;
         const z = cz + b.ax.z * ca + b.bx.z * sa;
         if (s > 0) {
-          const u = (s - 0.5) / this.q.trailSegs;
+          const u = (s - 0.5) / segs;
           const f = base * (floor + (1 - floor) * (1 - u) * (1 - u) * (1 - u));
-          P[o] = px; P[o + 1] = py; P[o + 2] = pz;
           P[o + 3] = x; P[o + 4] = y; P[o + 5] = z;
-          C[o] = C[o + 3] = tmpCol.r * f;
-          C[o + 1] = C[o + 4] = tmpCol.g * f;
-          C[o + 2] = C[o + 5] = tmpCol.b * f;
+          C[o] = C[o + 3] = tr * f;
+          C[o + 1] = C[o + 4] = tg * f;
+          C[o + 2] = C[o + 5] = tb * f;
           o += 6;
         }
-        px = x;
-        py = y;
-        pz = z;
+        if (s < segs) {
+          // Start of the next segment.
+          P[o] = x; P[o + 1] = y; P[o + 2] = z;
+        }
       }
     }
     (this.trailGeo.getAttribute('position') as BufferAttribute).needsUpdate = true;
@@ -1419,12 +1423,31 @@ export class Universe {
       const a = B[ed.a].pos;
       const b = B[ed.b].pos;
       ctrl(a, b, tmpC);
-      for (let sgi = 0; sgi < this.q.edgeSegs; sgi++) {
-        bez(a, tmpC, b, sgi / this.q.edgeSegs, tmpA);
-        bez(a, tmpC, b, (sgi + 1) / this.q.edgeSegs, tmpB);
-        const o = (e * this.q.edgeSegs + sgi) * 6;
-        lp[o] = tmpA.x; lp[o + 1] = tmpA.y; lp[o + 2] = tmpA.z;
-        lp[o + 3] = tmpB.x; lp[o + 4] = tmpB.y; lp[o + 5] = tmpB.z;
+      // The curve is evaluated inline, once per point (each shared by two segments), with no calls taking doubles:
+      // a double passed to a function that V8 does not inline is boxed on the heap, and this runs thousands of
+      // times a frame.
+      const segs = this.q.edgeSegs;
+      const cx = tmpC.x;
+      const cy = tmpC.y;
+      const cz = tmpC.z;
+      const base = e * segs * 6;
+      for (let sgi = 0; sgi <= segs; sgi++) {
+        const u = sgi / segs;
+        const v = 1 - u;
+        const w0 = v * v;
+        const w1 = 2 * v * u;
+        const w2 = u * u;
+        const x = a.x * w0 + cx * w1 + b.x * w2;
+        const y = a.y * w0 + cy * w1 + b.y * w2;
+        const z = a.z * w0 + cz * w1 + b.z * w2;
+        if (sgi > 0) {
+          const o = base + (sgi - 1) * 6 + 3;
+          lp[o] = x; lp[o + 1] = y; lp[o + 2] = z;
+        }
+        if (sgi < segs) {
+          const o = base + sgi * 6;
+          lp[o] = x; lp[o + 1] = y; lp[o + 2] = z;
+        }
       }
     }
     (this.lineGeo.getAttribute('position') as BufferAttribute).needsUpdate = true;
