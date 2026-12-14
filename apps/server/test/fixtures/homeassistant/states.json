@@ -1,0 +1,113 @@
+[
+ {
+  "entity_id": "person.p1",
+  "state": "home",
+  "attributes": {
+   "friendly_name": "Alex"
+  }
+ },
+ {
+  "entity_id": "person.p2",
+  "state": "not_home",
+  "attributes": {
+   "friendly_name": "Sam"
+  }
+ },
+ {
+  "entity_id": "light.l1",
+  "state": "on",
+  "attributes": {
+   "friendly_name": "Lamp"
+  }
+ },
+ {
+  "entity_id": "light.l2",
+  "state": "off",
+  "attributes": {}
+ },
+ {
+  "entity_id": "light.l3",
+  "state": "unavailable",
+  "attributes": {}
+ },
+ {
+  "entity_id": "binary_sensor.s1",
+  "state": "off",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Front Door"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.s2",
+  "state": "on",
+  "attributes": {
+   "device_class": "window"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.s3",
+  "state": "on",
+  "attributes": {
+   "device_class": "motion"
+  }
+ },
+ {
+  "entity_id": "sensor.w1",
+  "state": "120.5",
+  "attributes": {
+   "device_class": "power",
+   "unit_of_measurement": "W"
+  }
+ },
+ {
+  "entity_id": "sensor.w2",
+  "state": "0.5",
+  "attributes": {
+   "device_class": "power",
+   "unit_of_measurement": "kW"
+  }
+ },
+ {
+  "entity_id": "sensor.t1",
+  "state": "21.4",
+  "attributes": {
+   "device_class": "temperature",
+   "unit_of_measurement": "\u00b0C"
+  }
+ },
+ {
+  "entity_id": "automation.a1",
+  "state": "on",
+  "attributes": {
+   "last_triggered": "2026-01-01T10:00:00+00:00"
+  }
+ },
+ {
+  "entity_id": "automation.a2",
+  "state": "off",
+  "attributes": {
+   "last_triggered": null
+  }
+ },
+ {
+  "entity_id": "sun.sun",
+  "state": "above_horizon",
+  "attributes": {}
+ },
+ {
+  "entity_id": "weather.home",
+  "state": "sunny",
+  "attributes": {}
+ },
+ {
+  "entity_id": "update.u1",
+  "state": "off",
+  "attributes": {}
+ },
+ {
+  "entity_id": "zone.home",
+  "state": "0",
+  "attributes": {}
+ }
+]

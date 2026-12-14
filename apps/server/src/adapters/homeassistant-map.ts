@@ -1,0 +1,237 @@
+// Home Assistant: pure mapping (GET /api/states -> entities) and the transition tracker that makes terminal lines.
+// Designed for any HA, from 5 entities to 5000: nothing assumes an integration, the summary body is useful with an
+// empty allowlist, and names (friendly_name, people) only leave this file when `showNames` is on.
+import { createHash } from 'node:crypto';
+import type { Entity } from '@labsky/model';
+import type { NewEvent } from '../store.ts';
+
+export interface HaState {
+  entity_id: string;
+  state: string;
+  attributes?: Record<string, unknown>;
+}
+
+export interface HaOpts {
+  /** comma list of entity ids or `domain.*` globs */
+  entities: string;
+  showNames: boolean;
+}
+
+export const SUMMARY_ID = 'homeassistant:app';
+export const SUMMARY_REF = 'key:app:homeassistant';
+export const MAX_ALLOWED = 30;
+export const COOLDOWN_MS = 60_000;
+
+/** Domains that change constantly or describe plumbing, not the home: never counted, never evented. */
+const NOISY = new Set([
+  'sun', 'weather', 'update', 'zone', 'tts', 'stt', 'conversation', 'event', 'button', 'input_button', 'ai_task',
+  'todo', 'calendar', 'persistent_notification', 'notify', 'number', 'select', 'text', 'time', 'date', 'datetime',
+]);
+const CONTACT_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
+
+export const domainOf = (id: string): string => id.slice(0, id.indexOf('.'));
+const cls = (s: HaState): string => String(s.attributes?.device_class ?? '');
+const isNoisy = (s: HaState): boolean => NOISY.has(domainOf(s.entity_id));
+const isGone = (s: HaState): boolean => s.state === 'unavailable';
+const isContact = (s: HaState): boolean => domainOf(s.entity_id) === 'binary_sensor' && CONTACT_CLASSES.has(cls(s));
+const num = (v: string): number | undefined => {
+  if (v.trim() === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : undefined;
+};
+
+/** Valid states only: HA can answer with junk while starting. */
+export const cleanStates = (raw: unknown): HaState[] =>
+  Array.isArray(raw)
+    ? raw.filter((s): s is HaState => !!s && typeof s.entity_id === 'string' && s.entity_id.includes('.') && typeof s.state === 'string')
+    : [];
+
+export function parseAllowlist(list: string): { ids: Set<string>; domains: Set<string> } {
+  const ids = new Set<string>();
+  const domains = new Set<string>();
+  for (const raw of list.split(',')) {
+    const t = raw.trim().toLowerCase();
+    if (!t.includes('.')) continue;
+    if (t.endsWith('.*')) domains.add(t.slice(0, -2));
+    else ids.add(t);
+  }
+  return { ids, domains };
+}
+
+function allowed(states: HaState[], list: string): HaState[] {
+  const { ids, domains } = parseAllowlist(list);
+  if (!ids.size && !domains.size) return [];
+  return states
+    .filter((s) => ids.has(s.entity_id) || domains.has(domainOf(s.entity_id)))
+    .sort((a, b) => a.entity_id.localeCompare(b.entity_id))
+    .slice(0, MAX_ALLOWED);
+}
+
+/** Generic label that says what it is without saying whose it is: "door sensor", "light 3". */
+function genericLabel(s: HaState, n: number): string {
+  const d = domainOf(s.entity_id);
+  if (d === 'binary_sensor' && cls(s)) return `${cls(s).replace(/_/g, ' ')} sensor`;
+  if (d === 'sensor' && cls(s)) return `${cls(s).replace(/_/g, ' ')} sensor ${n}`;
+  return `${d.replace(/_/g, ' ')} ${n}`;
+}
+
+const label = (s: HaState, n: number, showNames: boolean): string =>
+  showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : genericLabel(s, n);
+
+/** Ids that never contain the entity's name unless names are enabled elsewhere: a short hash keeps them stable. */
+export const bodyId = (entityId: string): string => `homeassistant:e/${createHash('sha1').update(entityId).digest('hex').slice(0, 10)}`;
+
+function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
+  const d = domainOf(s.entity_id);
+  const unit = typeof s.attributes?.unit_of_measurement === 'string' ? (s.attributes.unit_of_measurement as string) : '';
+  const v = isGone(s) ? undefined : num(s.state);
+  const metrics: Record<string, number> = {};
+  if (v !== undefined) {
+    metrics.value = v;
+    if (cls(s) === 'power' && unit === 'W') metrics.power = v;
+    if (cls(s) === 'temperature' && unit === '°C') metrics.temp = v;
+  }
+  return {
+    id: bodyId(s.entity_id),
+    kind: d === 'sensor' || d === 'binary_sensor' ? 'probe' : 'service',
+    label: label(s, n, showNames),
+    status: isGone(s) ? 'down' : s.state === 'unknown' ? 'unknown' : 'ok',
+    source: 'homeassistant',
+    category: 'home',
+    parent: SUMMARY_REF,
+    detail: isGone(s) ? 'unavailable' : `${s.state}${unit ? ` ${unit}` : ''}`.slice(0, 60),
+    ...(Object.keys(metrics).length ? { metrics } : {}),
+  };
+}
+
+/** Pure: states -> the summary body plus allowlisted bodies. */
+export function mapHa(all: HaState[], opts: HaOpts): Entity[] {
+  const states = all.filter((s) => !isNoisy(s));
+  const total = states.length;
+  const unavailable = states.filter(isGone).length;
+  const people = states.filter((s) => domainOf(s.entity_id) === 'person');
+  const lights = states.filter((s) => domainOf(s.entity_id) === 'light' && !isGone(s));
+  const contacts = states.filter((s) => isContact(s) && !isGone(s));
+  const autos = states.filter((s) => domainOf(s.entity_id) === 'automation');
+  let watts = 0;
+  let wattSensors = 0;
+  for (const s of states) {
+    if (domainOf(s.entity_id) !== 'sensor' || cls(s) !== 'power' || isGone(s)) continue;
+    const v = num(s.state);
+    if (v === undefined) continue;
+    const u = s.attributes?.unit_of_measurement;
+    watts += u === 'kW' ? v * 1000 : u === 'mW' ? v / 1000 : v;
+    wattSensors++;
+  }
+
+  const metrics: Record<string, number> = { entities: total, unavailable };
+  if (people.length) {
+    metrics.peopleHome = people.filter((s) => s.state === 'home').length;
+    metrics.peopleTotal = people.length;
+  }
+  if (lights.length) metrics.lightsOn = lights.filter((s) => s.state === 'on').length;
+  if (contacts.length) metrics.openContacts = contacts.filter((s) => s.state === 'on').length;
+  if (wattSensors) metrics.power = Math.round(watts);
+  if (autos.length) metrics.automations = autos.filter((s) => s.state === 'on').length;
+
+  const sick = unavailable >= 5 && unavailable / Math.max(total, 1) > 0.25;
+  const bits = [`${total} entities`];
+  if (people.length) bits.push(`${metrics.peopleHome}/${people.length} home`);
+  if (metrics.lightsOn !== undefined) bits.push(`${metrics.lightsOn} lights on`);
+  if (metrics.openContacts) bits.push(`${metrics.openContacts} open`);
+  const detail = sick ? `${unavailable} of ${total} entities unavailable` : bits.join(' · ');
+
+  const summary: Entity = {
+    id: SUMMARY_ID,
+    kind: 'service',
+    label: 'Home Assistant',
+    status: sick ? 'warn' : 'ok',
+    source: 'homeassistant',
+    category: 'home',
+    keys: ['app:homeassistant', 'svc:homeassistant'],
+    weak: true,
+    metrics,
+    detail,
+  };
+
+  const perDomain = new Map<string, number>();
+  const bodies = allowed(all, opts.entities).map((s) => {
+    const n = (perDomain.get(domainOf(s.entity_id)) ?? 0) + 1;
+    perDomain.set(domainOf(s.entity_id), n);
+    return mapAllowed(s, n, opts.showNames);
+  });
+  return [summary, ...bodies];
+}
+
+interface Seen {
+  state: string;
+  triggered: string;
+}
+
+/**
+ * Compares polls and returns terminal lines. State lives here, not in the store: first poll is silent, per-entity
+ * cooldown stops a flapping sensor from flooding, and bulk changes (HA restarting, a new integration) become one line.
+ */
+export class HaTracker {
+  private prev: Map<string, Seen> | undefined;
+  private last = new Map<string, number>();
+
+  private ready(key: string, now: number): boolean {
+    const t = this.last.get(key);
+    if (t !== undefined && now - t < COOLDOWN_MS) return false;
+    this.last.set(key, now);
+    return true;
+  }
+
+  update(all: HaState[], opts: HaOpts, now = Date.now()): NewEvent[] {
+    const cur = new Map<string, Seen>();
+    const states = new Map<string, HaState>();
+    for (const s of all) {
+      if (isNoisy(s)) continue;
+      cur.set(s.entity_id, { state: s.state, triggered: String(s.attributes?.last_triggered ?? '') });
+      states.set(s.entity_id, s);
+    }
+    const prev = this.prev;
+    this.prev = cur;
+    if (!prev) return [];
+
+    const out: NewEvent[] = [];
+    const push = (key: string, level: 'info' | 'warn', text: string) => {
+      if (this.ready(key, now)) out.push({ source: 'homeassistant', level, text, target: SUMMARY_REF });
+    };
+    const name = (s: HaState, fallback: string) => (opts.showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : fallback);
+    const usable = (v: string) => v !== 'unavailable' && v !== 'unknown';
+
+    let added = 0;
+    let newlyGone = 0;
+    for (const [id, now_] of cur) {
+      const s = states.get(id) as HaState;
+      const old = prev.get(id);
+      if (!old) {
+        added++;
+        continue;
+      }
+      if (now_.state === 'unavailable' && old.state !== 'unavailable') newlyGone++;
+      const d = domainOf(id);
+      if (d === 'person' && usable(old.state) && usable(now_.state)) {
+        const was = old.state === 'home';
+        const is = now_.state === 'home';
+        if (was !== is) push(id, 'info', is ? `${name(s, 'someone')} arrived home` : `${name(s, 'someone')} left home`);
+      } else if (isContact(s) && usable(old.state) && usable(now_.state) && old.state !== now_.state) {
+        const what = name(s, `${cls(s).replace(/_/g, ' ')}`);
+        push(id, 'info', `${what} ${now_.state === 'on' ? 'opened' : 'closed'}`);
+      } else if (d === 'automation' && now_.triggered && old.triggered !== now_.triggered) {
+        push(id, 'info', opts.showNames ? `automation ${name(s, '')} triggered` : 'an automation triggered');
+      }
+    }
+
+    // Bulk lines: one per kind, named only for a handful and only when names are on.
+    if (added > 0) {
+      const names = [...cur.keys()].filter((id) => !prev.has(id));
+      const shown = opts.showNames && added <= 3 ? `: ${names.map((id) => name(states.get(id) as HaState, id)).join(', ')}` : '';
+      push('digest:new', 'info', `${added} new ${added === 1 ? 'entity' : 'entities'} appeared${shown}`);
+    }
+    if (newlyGone >= 3) push('digest:gone', 'warn', `${newlyGone} entities went unavailable`);
+    return out;
+  }
+}
