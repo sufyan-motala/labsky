@@ -48,6 +48,28 @@ export const config = {
     showNames: flag(env.SABNZBD_SHOW_NAMES),
     intervalMs: Number(env.LABSKY_SABNZBD_INTERVAL ?? 10000),
   },
+  unraid: {
+    url: env.UNRAID_URL ?? '', // e.g. http://192.168.1.201 ; GraphQL at /graphql, Viewer-role key
+    apiKey: env.UNRAID_API_KEY ?? '',
+    intervalMs: Number(env.LABSKY_UNRAID_INTERVAL ?? 30000),
+  },
+  /** *arr family + Seerr. Each app is enabled by its own URL+key pair. */
+  arr: {
+    radarr: { url: env.RADARR_URL ?? '', apiKey: env.RADARR_API_KEY ?? '' },
+    sonarr: { url: env.SONARR_URL ?? '', apiKey: env.SONARR_API_KEY ?? '' },
+    prowlarr: { url: env.PROWLARR_URL ?? '', apiKey: env.PROWLARR_API_KEY ?? '' },
+    bazarr: { url: env.BAZARR_URL ?? '', apiKey: env.BAZARR_API_KEY ?? '' },
+    seerr: { url: env.SEERR_URL ?? '', apiKey: env.SEERR_API_KEY ?? '' },
+    showTitles: flag(env.ARR_SHOW_TITLES), // off: titles and requester names never reach the wall
+    intervalMs: Number(env.LABSKY_ARR_INTERVAL ?? 20000),
+  },
+  /** Keyless/local service probes: Ollama (/api/ps), Honcho (health), cloudflared (/metrics). */
+  services: {
+    ollamaUrl: env.OLLAMA_URL ?? '',
+    honchoUrl: env.HONCHO_URL ?? '',
+    cloudflaredMetricsUrl: env.CLOUDFLARED_METRICS_URL ?? '',
+    intervalMs: Number(env.LABSKY_SERVICES_INTERVAL ?? 20000),
+  },
   /** `<name>@<parent ref>,...` -> agent bodies (see docs/events-api.md). */
   agents: env.LABSKY_AGENTS ?? '',
 };

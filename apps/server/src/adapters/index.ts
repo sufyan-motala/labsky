@@ -4,6 +4,9 @@ import { agentsAdapter } from './agents.ts';
 import { demoAdapter } from './demo.ts';
 import { dockerAdapter } from './docker.ts';
 import { createPrometheusAdapter } from './prometheus.ts';
+import { createArrAdapter, arrEnabled } from './arr.ts';
+import { createServicesAdapter, servicesEnabled } from './services.ts';
+import { unraidAdapter } from './unraid.ts';
 import { sabnzbdAdapter } from './sabnzbd.ts';
 import { scrutinyAdapter } from './scrutiny.ts';
 import { tautulliAdapter } from './tautulli.ts';
@@ -20,6 +23,9 @@ export function buildAdapters(config: Config): Adapter[] {
   if (config.scrutiny.url) list.push(scrutinyAdapter(config.scrutiny));
   if (config.tautulli.url && config.tautulli.apiKey) list.push(tautulliAdapter(config.tautulli));
   if (config.sabnzbd.url && config.sabnzbd.apiKey) list.push(sabnzbdAdapter(config.sabnzbd));
+  if (config.unraid.url && config.unraid.apiKey) list.push(unraidAdapter(config.unraid));
+  if (arrEnabled(config.arr)) list.push(createArrAdapter(config.arr));
+  if (servicesEnabled(config.services)) list.push(createServicesAdapter(config.services));
   if (config.agents.trim()) list.push(agentsAdapter(config.agents));
   return list;
 }
