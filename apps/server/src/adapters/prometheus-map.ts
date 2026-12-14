@@ -48,8 +48,11 @@ export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 const M = 'lsky_m';
 // Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
 const RATE = '15s';
-// The gateway's WAN interface as named in SNMP ifDescr (UDM Pro: eth8 = WAN1 RJ45, eth9 = WAN2 SFP+).
-const WAN_IF = 'eth8';
+// The gateway's WAN interface, discovered rather than configured: unpoller labels every WAN series with its `port`
+// (UDM Pro: eth8 = WAN1, eth9 = WAN2), and snmp_exporter's if_mib names the same interface in `ifDescr`. Joining the two
+// follows a failover or a moved cable by itself. No snmp_exporter (or no unpoller) = empty result = the unpoller rate is used.
+const wanPorts = (m: 'receive' | 'transmit') =>
+  `label_replace(unpoller_device_wan_${m}_rate_bytes, "ifDescr", "$1", "port", "(.*)")`;
 
 // Interfaces that carry no traffic of their own (loopback, container/VM plumbing, tunnels) or carry it twice
 // (bridges and bonds sit on top of a physical NIC, VLAN sub-interfaces `eth0.10` on top of their parent).
@@ -136,10 +139,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       ['wanUp', `max by (${D}) (unpoller_device_wan_status)`],
       ['latency', `avg by (${D}) (unpoller_device_wan_monitor_latency_average_seconds{monitor_type="icmp"})`],
       // Site-level WAN numbers: a fallback for older unpoller versions without per-device WAN series.
-      // Live WAN counters from the UDM over SNMP (snmp-exporter job, 2 s; homelab repo). The UniFi controller behind unpoller only
-      // refreshes its WAN rate about every 20 s, so these win when present; eth8 is the UDM Pro's WAN port.
-      ['snmpWanRx', `sum(rate(ifHCInOctets{ifDescr="${WAN_IF}"}[${RATE}]))`],
-      ['snmpWanTx', `sum(rate(ifHCOutOctets{ifDescr="${WAN_IF}"}[${RATE}]))`],
+      // Optional live WAN counters from the gateway over SNMP (snmp_exporter, standard if_mib names). The UniFi controller
+      // behind unpoller only refreshes its WAN rate about every 20 s, so these win when present.
+      ['snmpWanRx', `sum(rate(ifHCInOctets[${RATE}]) and on (ifDescr) ${wanPorts('receive')})`],
+      ['snmpWanTx', `sum(rate(ifHCOutOctets[${RATE}]) and on (ifDescr) ${wanPorts('transmit')})`],
       ['siteRx', 'sum by (site_name, source) (unpoller_site_receive_rate_bytes{subsystem="wan"})'],
       ['siteTx', 'sum by (site_name, source) (unpoller_site_transmit_rate_bytes{subsystem="wan"})'],
       ['siteLatency', 'max by (site_name, source) (unpoller_site_latency_seconds{subsystem="www"} > 0)'],

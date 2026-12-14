@@ -333,7 +333,7 @@ test('host temperature prefers CPU chips and only then falls back to the hottest
 });
 
 test('UniFi: live SNMP WAN counters (snmp-exporter) win over unpoller\'s 20 s controller rate', () => {
-  assert.match(buildQueries().unifi, /rate\(ifHCInOctets\{ifDescr="eth8"\}/);
+  assert.match(buildQueries().unifi, /rate\(ifHCInOctets\[15s\]\) and on \(ifDescr\) label_replace\(unpoller_device_wan_receive_rate_bytes/);
   const data = load();
   data.unifi!.push({ metric: { lsky_m: 'snmpWanRx' }, value: [1797126508.9, '123456.4'] }, { metric: { lsky_m: 'snmpWanTx' }, value: [1797126508.9, '789.6'] });
   const core = index(mapPrometheus(data, { clientNames: true }).entities).get('prom:core')!;
