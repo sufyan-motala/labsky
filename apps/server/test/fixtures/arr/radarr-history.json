@@ -1,0 +1,4 @@
+{"page":1,"pageSize":20,"totalRecords":3,"records":[
+{"id":103,"movieId":3,"sourceTitle":"Example.Movie.2020.1080p.BluRay.x264-GRP","eventType":"downloadFolderImported","date":"2026-01-03T04:12:00Z","movie":{"title":"Example Movie"}},
+{"id":102,"movieId":3,"sourceTitle":"Example.Movie.2020.1080p.BluRay.x264-GRP","eventType":"grabbed","date":"2026-01-03T04:00:00Z","movie":{"title":"Example Movie"}},
+{"id":101,"movieId":2,"sourceTitle":"Other.Movie.2019.720p.WEB.x264-GRP","eventType":"movieFileDeleted","date":"2026-01-02T04:00:00Z","movie":{"title":"Other Movie"}}]}

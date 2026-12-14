@@ -1,0 +1,3 @@
+{"page":1,"pageSize":20,"totalRecords":2,"records":[
+{"id":52,"episodeId":9,"seriesId":1,"sourceTitle":"Example.Show.S02E05","eventType":"downloadFolderImported","date":"2026-01-03T07:07:03Z","series":{"title":"Example Show"},"episode":{"seasonNumber":2,"episodeNumber":5}},
+{"id":51,"episodeId":8,"seriesId":1,"sourceTitle":"Example.Show.S02E04","eventType":"grabbed","date":"2026-01-03T06:00:00Z","series":{"title":"Example Show"},"episode":{"seasonNumber":2,"episodeNumber":4}}]}
