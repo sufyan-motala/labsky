@@ -116,6 +116,13 @@ All configuration is environment variables. Everything is optional.
 | `SABNZBD_URL`, `SABNZBD_API_KEY` | unset | SABnzbd base URL and API key. Both enable download speed, queue and "download finished" lines. |
 | `SABNZBD_SHOW_NAMES` | off | `1` adds download names to the lines. |
 | `LABSKY_SABNZBD_INTERVAL` | `10000` | SABnzbd poll interval in ms. |
+| `KOMODO_URL`, `KOMODO_API_KEY`, `KOMODO_API_SECRET` | unset | Komodo core URL and an API key pair. Read-only: stack/server state, deploys, "update available". |
+| `LABSKY_GITHUB_REPOS`, `LABSKY_GITHUB_TOKEN` | unset | `owner/repo,owner/repo` to watch (CI runs, PRs, releases). The token is optional: public repos work without one (60 requests/hour, ETag-cached), a token is needed for private repos. |
+| `WIREGUARD_URL` + (`WIREGUARD_USER`, `WIREGUARD_PASSWORD`) or `WIREGUARD_API_KEY` | unset | wg-easy v15: peers connected and transfer. Basic auth user/password, or the Bearer password of its metrics endpoint (Admin > General > Metrics). `WIREGUARD_SHOW_NAMES=1` shows peer names. |
+| `SCRYPTED_URL`, `SCRYPTED_USER`/`SCRYPTED_PASSWORD` or `SCRYPTED_TOKEN` | unset | Scrypted liveness and login health only (its device API is an RPC socket). Post motion lines yourself via the events API. |
+| `SUBGEN_URL` | unset | subgen liveness and version only (it has no job API). |
+| `HASS_URL`, `HASS_TOKEN` | unset | Home Assistant long-lived token: summary metrics (people home, lights on, open doors, power) and state-change lines. |
+| `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
 ## How the cosmos maps
