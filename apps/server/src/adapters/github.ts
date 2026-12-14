@@ -1,7 +1,148 @@
-// STUB: owned by its builder. Replace entirely (keep the export name and signature).
+// GitHub: CI runs, PRs and releases for a list of repos. Public repos work without a token (60 requests/hour per IP);
+// a token raises the limit and unlocks private repos. Every request is conditional (ETag / If-None-Match): a 304
+// does not count against the rate limit, so an unchanged poll is free. When the limit runs low the adapter stops
+// asking until the window resets and keeps showing its last good picture.
+import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
-import type { Adapter } from './types.ts';
+import type { NewEvent } from '../store.ts';
+import type { Adapter, PollResult } from './types.ts';
+import { type Candidate, type GhPull, type GhRelease, type GhRepo, type GhRun, type RepoData, mapRepo, newGithubEvents, parseRepos, repoCandidates } from './github-map.ts';
 
-export function githubAdapter(cfg: Config['github']): Adapter {
-  return { id: 'github', label: 'GitHub', intervalMs: cfg.intervalMs, poll: async () => ({ entities: [] }) };
+const API = 'https://api.github.com';
+/** Stop fetching when this few requests remain in the window. */
+const LOW_WATER = 5;
+
+/** The request failed because of the rate limit (not a real error): the caller backs off. */
+class RateLimited extends Error {
+  resetAt: number;
+  constructor(resetAt: number) {
+    super('github: rate limited');
+    this.resetAt = resetAt;
+  }
+}
+
+export function githubAdapter(cfg: Config['github'], apiBase: string = API): Adapter {
+  const repos = parseRepos(cfg.repos);
+  let emit: ((e: NewEvent) => void) | null = null;
+  let seen: Set<string> | undefined;
+  const cache = new Map<string, { etag: string; body: unknown }>();
+  let backoffUntil = 0;
+  let lastGood: PollResult | undefined;
+
+  const headers = (etag?: string): Record<string, string> => ({
+    accept: 'application/vnd.github+json',
+    'user-agent': 'labsky',
+    'x-github-api-version': '2022-11-28',
+    ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}),
+    ...(etag ? { 'if-none-match': etag } : {}),
+  });
+
+  /** Conditional GET. Errors name the status, never the URL's query or the token. */
+  async function get<T>(path: string, signal: AbortSignal): Promise<T> {
+    const hit = cache.get(path);
+    let res: Response;
+    try {
+      res = await fetch(`${apiBase}${path}`, { signal, headers: headers(hit?.etag) });
+    } catch (err) {
+      if (signal.aborted) throw new Error('github: timed out');
+      const e = err as Error & { cause?: { code?: string; message?: string } };
+      throw new Error(`github: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
+    }
+    const remaining = Number(res.headers.get('x-ratelimit-remaining'));
+    const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
+    const resetAt = Number.isFinite(reset) && reset > Date.now() ? reset : Date.now() + 60_000;
+    if (res.headers.get('x-ratelimit-remaining') !== null && remaining <= LOW_WATER) backoffUntil = resetAt;
+    if (res.status === 304 && hit) {
+      await res.body?.cancel();
+      return hit.body as T;
+    }
+    if (res.status === 403 || res.status === 429) {
+      const retry = Number(res.headers.get('retry-after'));
+      const limited = remaining === 0 || res.status === 429 || Number.isFinite(retry);
+      await res.body?.cancel();
+      if (limited) {
+        const until = retry > 0 ? Date.now() + retry * 1000 : resetAt;
+        backoffUntil = Math.max(backoffUntil, until);
+        throw new RateLimited(backoffUntil);
+      }
+      throw new Error('github: HTTP 403 (forbidden)');
+    }
+    if (res.status === 404) {
+      await res.body?.cancel();
+      throw new Error('github: repo not found (private? set a token)');
+    }
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`github: HTTP ${res.status}`);
+    }
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      throw new Error('github: response is not JSON');
+    }
+    const etag = res.headers.get('etag');
+    if (etag) cache.set(path, { etag, body });
+    return body as T;
+  }
+
+  async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData> {
+    const repo = await get<GhRepo>(`/repos/${full}`, signal);
+    // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs
+    const soft = <T>(p: Promise<T>, empty: T): Promise<T> =>
+      p.catch((e) => {
+        if (e instanceof RateLimited) throw e;
+        return empty;
+      });
+    const [runs, open, pulls, releases] = await Promise.all([
+      soft(get<{ workflow_runs?: GhRun[] }>(`/repos/${full}/actions/runs?per_page=50`, signal), {}),
+      soft(get<GhPull[]>(`/repos/${full}/pulls?state=open&per_page=100`, signal), []),
+      soft(get<GhPull[]>(`/repos/${full}/pulls?state=all&sort=updated&direction=desc&per_page=15`, signal), []),
+      soft(get<GhRelease[]>(`/repos/${full}/releases?per_page=5`, signal), []),
+    ]);
+    return { repo, runs: runs.workflow_runs ?? [], openPrs: open.length, pulls, releases };
+  }
+
+  return {
+    id: 'github',
+    label: 'GitHub',
+    intervalMs: cfg.intervalMs,
+    async poll(signal) {
+      if (!repos.length) return { entities: [] };
+      if (Date.now() < backoffUntil && lastGood) return lastGood;
+      const results = await Promise.allSettled(repos.map((r) => oneRepo(r, signal)));
+      const limited = results.find((r) => r.status === 'rejected' && r.reason instanceof RateLimited);
+      if (limited) {
+        // keep what we had; with nothing yet, say so (the poller shows the error and retries)
+        if (lastGood) return lastGood;
+        throw new Error('github: rate limited (set LABSKY_GITHUB_TOKEN for a higher limit)');
+      }
+      const entities: Entity[] = [];
+      const cands: Candidate[] = [];
+      const errors: string[] = [];
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') {
+          entities.push(mapRepo(r.value));
+          cands.push(...repoCandidates(r.value));
+        } else {
+          errors.push(`${repos[i]}: ${(r.reason as Error).message}`);
+        }
+      });
+      if (!entities.length) throw new Error(errors[0]);
+      const r = newGithubEvents(seen, cands);
+      seen = r.seen;
+      for (const ev of r.events) emit?.(ev);
+      // a repo that failed this time keeps its previous body rather than vanishing
+      const have = new Set(entities.map((e) => e.id));
+      for (const old of lastGood?.entities ?? []) if (!have.has(old.id) && repos.some((n) => old.id === `github:${n}`)) entities.push(old);
+      lastGood = { entities };
+      return lastGood;
+    },
+    start(e) {
+      emit = e;
+    },
+    stop() {
+      emit = null;
+    },
+  };
 }

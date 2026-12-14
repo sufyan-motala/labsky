@@ -1,0 +1,127 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { komodoAdapter } from '../src/adapters/komodo.ts';
+import { alertEvents, mapServers, mapStacks, openAlertLevels, stackStatus, updateAvailableEvents, updateEvents } from '../src/adapters/komodo-map.ts';
+import type { NewEvent } from '../src/store.ts';
+
+const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/komodo/${n}`, import.meta.url), 'utf8'));
+const stacks = fx('stacks.json');
+const servers = fx('servers.json');
+const updates = fx('updates.json').updates;
+const alerts = fx('alerts.json').alerts;
+const names = new Map<string, string>(stacks.map((s: { id: string; name: string }) => [s.id, s.name]));
+
+test('komodo: stacks are weak stack bodies keyed stack:<name>', () => {
+  const [media, ops, lab] = mapStacks(stacks);
+  assert.equal(media.id, 'komodo:stack/media');
+  assert.equal(media.kind, 'stack');
+  assert.equal(media.weak, true);
+  assert.deepEqual(media.keys, ['stack:media']);
+  assert.equal(media.parent, 'key:host:box');
+  assert.equal(media.status, 'ok');
+  assert.equal(media.detail, 'update available');
+  assert.equal(media.metrics?.updates, 1);
+  assert.equal(ops.status, 'warn');
+  assert.deepEqual(lab.keys, ['stack:lab']);
+  assert.equal(lab.status, 'down');
+});
+
+test('komodo: state mapping', () => {
+  assert.equal(stackStatus('running'), 'ok');
+  assert.equal(stackStatus('dead'), 'crit');
+  assert.equal(stackStatus('weird'), 'unknown');
+});
+
+test('komodo: servers are weak hosts with fractions; unreachable warns; open alert flags', () => {
+  const [box, edge] = mapServers(servers, openAlertLevels(alerts));
+  assert.equal(box.keys?.[0], 'host:box');
+  assert.equal(box.weak, true);
+  assert.equal(box.metrics?.cpu, 0.25);
+  assert.equal(box.metrics?.mem, 0.375);
+  assert.equal(box.metrics?.disk, 0.5);
+  assert.equal(box.status, 'warn'); // open memory alert
+  assert.equal(edge.status, 'warn');
+  assert.equal(edge.metrics, undefined);
+  assert.equal(mapServers(servers)[0].status, 'ok');
+});
+
+test('komodo: first poll seeds the 3 newest stack lines with real timestamps, never names who', () => {
+  const r = updateEvents(undefined, updates, names);
+  assert.equal(r.events.length, 3);
+  assert.deepEqual(r.events.map((e) => e.text).sort(), ['media: deploy started', 'media: restarted', 'ops: deploy failed']);
+  const byText = Object.fromEntries(r.events.map((e) => [e.text, e]));
+  assert.equal(byText['ops: deploy failed'].level, 'warn');
+  assert.equal(byText['ops: deploy failed'].ts, 1797213900000);
+  assert.equal(byText['media: deploy started'].ts, 1797214000000);
+  assert.ok(byText['media: restarted']);
+  for (const e of r.events) assert.ok(!/someone|op-1/.test(JSON.stringify(e)));
+});
+
+test('komodo: lines never repeat; started then finished', () => {
+  const first = updateEvents(undefined, updates, names);
+  const again = updateEvents(first.seen, updates, names);
+  assert.deepEqual(again.events, []);
+  const done = updates.map((u: { id: string }) => (u.id === 'u5' ? { ...u, status: 'Complete', success: true } : u));
+  const fin = updateEvents(again.seen, done, names);
+  assert.deepEqual(fin.events.map((e) => e.text), ['media: deployed']);
+  assert.deepEqual(updateEvents(fin.seen, done, names).events, []);
+});
+
+test('komodo: config edits and unknown stacks are not news', () => {
+  const r = updateEvents(undefined, [{ id: 'x', operation: 'UpdateStack', start_ts: 1, status: 'Complete', success: true, target: { type: 'Stack', id: 'stack-id-1' } }, { id: 'y', operation: 'DeployStack', start_ts: 1, status: 'Complete', target: { type: 'Stack', id: 'nope' } }], names);
+  assert.deepEqual(r.events, []);
+});
+
+test('komodo: update-available and alert lines only on change', () => {
+  const a = updateAvailableEvents(undefined, stacks);
+  assert.deepEqual(a.events, []);
+  assert.deepEqual([...a.keys], ['media/indexer']);
+  const clean = stacks.map((s: { info: { services: object[] } }) => ({ ...s, info: { ...s.info, services: [] } }));
+  const b = updateAvailableEvents(a.keys, clean);
+  assert.deepEqual(b.events, []);
+  assert.deepEqual(updateAvailableEvents(b.keys, stacks).events.map((e) => e.text), ['media: update available for indexer']);
+
+  const s0 = alertEvents(undefined, []);
+  assert.deepEqual(s0.events, []);
+  const s1 = alertEvents(s0.seen, alerts);
+  assert.deepEqual(s1.events.map((e) => e.text), ['Box: mem alert']);
+  assert.equal(s1.events[0].level, 'warn');
+  assert.deepEqual(alertEvents(s1.seen, alerts).events, []);
+});
+
+test('komodo: adapter reads only /read, sends the key pair, emits seeded lines once', async () => {
+  const calls: Array<{ url: string; type: string; key: string | null }> = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const type = JSON.parse(init.body as string).type as string;
+    calls.push({ url, type, key: new Headers(init.headers).get('x-api-key') });
+    const body = { ListStacks: stacks, ListServers: servers, ListUpdates: { updates }, ListAlerts: { alerts } }[type];
+    return new Response(JSON.stringify(body), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const a = komodoAdapter({ url: 'http://komodo.test/', apiKey: 'k', apiSecret: 's', intervalMs: 1 });
+    const got: NewEvent[] = [];
+    a.start?.((e) => got.push(e));
+    const r = await a.poll(new AbortController().signal);
+    assert.equal(r.entities.length, 5);
+    assert.equal(got.length, 3);
+    await a.poll(new AbortController().signal);
+    assert.equal(got.length, 3);
+    assert.ok(calls.every((c) => c.url === 'http://komodo.test/read' && c.key === 'k'));
+    assert.deepEqual([...new Set(calls.map((c) => c.type))].sort(), ['ListAlerts', 'ListServers', 'ListStacks', 'ListUpdates']);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test('komodo: HTTP failure throws without leaking the secret', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('no', { status: 401 })) as typeof fetch;
+  try {
+    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 'topsecret', intervalMs: 1 });
+    await assert.rejects(a.poll(new AbortController().signal), (e: Error) => /401/.test(e.message) && !/topsecret/.test(e.message));
+  } finally {
+    globalThis.fetch = real;
+  }
+});

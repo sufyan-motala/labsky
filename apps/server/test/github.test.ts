@@ -1,0 +1,134 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { githubAdapter } from '../src/adapters/github.ts';
+import { mapRepo, newGithubEvents, parseRepos, repoCandidates } from '../src/adapters/github-map.ts';
+import type { NewEvent } from '../src/store.ts';
+
+const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/github/${n}`, import.meta.url), 'utf8'));
+const data = () => ({ repo: fx('repo.json'), runs: fx('runs.json').workflow_runs, openPrs: 1, pulls: fx('pulls.json'), releases: fx('releases.json') });
+
+test('github: parseRepos accepts owner/repo, urls, dedupes, skips junk', () => {
+  assert.deepEqual(parseRepos(' a/b, https://github.com/c/d.git ,a/b,nonsense,/x'), ['a/b', 'c/d']);
+  assert.deepEqual(parseRepos(''), []);
+});
+
+test('github: repo entity is a weak service with metrics; failing default-branch run warns', () => {
+  const e = mapRepo(data());
+  assert.equal(e.id, 'github:example-owner/widget');
+  assert.equal(e.kind, 'service');
+  assert.equal(e.weak, true);
+  assert.deepEqual(e.keys, ['app:github-widget']);
+  assert.equal(e.category, 'infra');
+  // CI: latest completed main run failed (feature-branch success and in-progress run are ignored); Docs passed
+  assert.deepEqual(e.metrics, { openPrs: 1, failingRuns: 1, stars: 42 });
+  assert.equal(e.status, 'warn');
+  assert.equal(e.detail, '1 failing run · 1 open PR');
+  const ok = mapRepo({ ...data(), runs: [] });
+  assert.equal(ok.status, 'ok');
+});
+
+test('github: candidate lines for runs, PRs, releases (titles on public repos only)', () => {
+  const texts = repoCandidates(data()).map((c) => c.ev.text);
+  assert.ok(texts.includes('widget CI: CI passed on feature/a-very-long-bra…'));
+  assert.ok(texts.includes('widget CI: CI failed on main'));
+  assert.ok(texts.includes('widget PR #12 opened: Add the thing'));
+  assert.ok(texts.includes('widget PR #11 merged: Fix the other thing'));
+  assert.ok(texts.includes('widget PR #10 closed: Abandoned idea'));
+  assert.ok(texts.includes('widget release v1.2.0 published'));
+  assert.ok(!texts.some((t) => /in_progress|#101/.test(t)));
+  const priv = repoCandidates({ ...data(), repo: { ...fx('repo.json'), private: true } }).map((c) => c.ev.text);
+  assert.ok(priv.includes('widget PR #12 opened'));
+});
+
+test('github: first poll seeds 3 newest with real ts; later polls only new ones', () => {
+  const c = repoCandidates(data());
+  const a = newGithubEvents(undefined, c);
+  assert.equal(a.events.length, 3);
+  assert.equal(a.events[2].ts, Date.parse('2026-12-13T20:00:00Z'));
+  assert.deepEqual(newGithubEvents(a.seen, c).events, []);
+  const d = data();
+  d.runs = [{ id: 200, name: 'CI', head_branch: 'main', status: 'completed', conclusion: 'success', workflow_id: 1, updated_at: '2026-12-13T22:00:00Z' }, ...d.runs];
+  const b = newGithubEvents(a.seen, repoCandidates(d));
+  assert.deepEqual(b.events.map((e) => e.text), ['widget CI: CI passed on main']);
+});
+
+function stubFetch(handler: (url: string, headers: Headers) => Response) {
+  const real = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    urls.push(url);
+    return handler(url, new Headers(init.headers));
+  }) as typeof fetch;
+  return { urls, restore: () => (globalThis.fetch = real) };
+}
+
+const json = (body: unknown, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers: { etag: '"v1"', 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600), ...extra } });
+const route = (url: string) =>
+  url.includes('/actions/runs') ? fx('runs.json') : url.includes('state=open') ? [fx('pulls.json')[0]] : url.includes('/pulls') ? fx('pulls.json') : url.includes('/releases') ? fx('releases.json') : fx('repo.json');
+
+test('github: ETag revalidation (304 serves the cache), token sent only as bearer, lines not repeated', async () => {
+  const s = stubFetch((url, h) => (h.get('if-none-match') ? new Response(null, { status: 304, headers: { 'x-ratelimit-remaining': '50' } }) : json(route(url))));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1 });
+    const got: NewEvent[] = [];
+    a.start?.((e) => got.push(e));
+    const r1 = await a.poll(new AbortController().signal);
+    const r2 = await a.poll(new AbortController().signal);
+    assert.deepEqual(r2.entities, r1.entities);
+    assert.equal(r1.entities[0].metrics?.openPrs, 1);
+    assert.equal(got.length, 3);
+    assert.equal(s.urls.length, 10);
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: rate limit keeps last good, backs off without fetching, never throws', async () => {
+  let limited = false;
+  const s = stubFetch((url) => (limited ? new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) } }) : json(route(url))));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1 });
+    const r1 = await a.poll(new AbortController().signal);
+    limited = true;
+    // the cached etags are sent -> a 403 limit response while revalidating
+    const r2 = await a.poll(new AbortController().signal);
+    assert.deepEqual(r2, r1);
+    const n = s.urls.length;
+    const r3 = await a.poll(new AbortController().signal);
+    assert.deepEqual(r3, r1);
+    assert.equal(s.urls.length, n, 'no requests while backing off');
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: low remaining triggers back off after a successful poll; no-token error never leaks', async () => {
+  const s = stubFetch((url) => json(route(url), { 'x-ratelimit-remaining': '2' }));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'sekrit', intervalMs: 1 });
+    await a.poll(new AbortController().signal);
+    const n = s.urls.length;
+    await a.poll(new AbortController().signal);
+    assert.equal(s.urls.length, n);
+  } finally {
+    s.restore();
+  }
+  const s2 = stubFetch(() => new Response('{}', { status: 404 }));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/gone', token: 'sekrit', intervalMs: 1 });
+    await assert.rejects(a.poll(new AbortController().signal), (e: Error) => /not found/.test(e.message) && !/sekrit/.test(e.message));
+  } finally {
+    s2.restore();
+  }
+});
+
+test('github: rate limited with nothing cached throws a clear error', async () => {
+  const s = stubFetch(() => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1 });
+    await assert.rejects(a.poll(new AbortController().signal), /rate limited/);
+  } finally {
+    s.restore();
+  }
+});

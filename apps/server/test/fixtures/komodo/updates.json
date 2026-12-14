@@ -1,0 +1,7 @@
+{"updates":[
+  {"id":"u5","operation":"DeployStack","start_ts":1797214000000,"success":true,"username":"someone","operator":"op-1","target":{"type":"Stack","id":"stack-id-1"},"status":"InProgress"},
+  {"id":"u4","operation":"DeployStack","start_ts":1797213900000,"success":false,"username":"someone","operator":"op-1","target":{"type":"Stack","id":"stack-id-2"},"status":"Complete"},
+  {"id":"u3","operation":"RestartStackService","start_ts":1797213800000,"success":true,"username":"someone","operator":"op-1","target":{"type":"Stack","id":"stack-id-1"},"status":"Complete"},
+  {"id":"u2","operation":"UpdateStack","start_ts":1797213700000,"success":true,"username":"someone","operator":"op-1","target":{"type":"Stack","id":"stack-id-1"},"status":"Complete"},
+  {"id":"u1","operation":"PullStack","start_ts":1797213600000,"success":true,"username":"someone","operator":"op-1","target":{"type":"Stack","id":"stack-id-3"},"status":"Complete"}
+],"next_page":null}

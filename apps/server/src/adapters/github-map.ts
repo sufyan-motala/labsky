@@ -1,0 +1,142 @@
+// Pure mapping for the GitHub adapter: REST responses -> one entity per repo + terminal lines.
+import type { Entity } from '@labsky/model';
+import type { NewEvent } from '../store.ts';
+
+export interface GhRepo {
+  name: string;
+  full_name: string;
+  private?: boolean;
+  default_branch?: string;
+  stargazers_count?: number;
+}
+export interface GhRun {
+  id: number;
+  name?: string | null;
+  head_branch?: string | null;
+  status?: string | null;
+  conclusion?: string | null;
+  workflow_id?: number;
+  updated_at?: string;
+  run_started_at?: string;
+}
+export interface GhPull {
+  number: number;
+  title?: string;
+  state?: string;
+  created_at?: string;
+  closed_at?: string | null;
+  merged_at?: string | null;
+}
+export interface GhRelease {
+  id: number;
+  tag_name?: string;
+  name?: string | null;
+  draft?: boolean;
+  prerelease?: boolean;
+  published_at?: string | null;
+}
+
+export interface RepoData {
+  repo: GhRepo;
+  runs: GhRun[];
+  openPrs: number;
+  pulls: GhPull[];
+  releases: GhRelease[];
+}
+
+/** `owner/repo,owner/repo` -> unique valid names. Anything that is not `owner/repo` is skipped, not an error. */
+export function parseRepos(list: string): string[] {
+  const out: string[] = [];
+  for (const raw of list.split(',')) {
+    const r = raw.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) && !out.includes(r)) out.push(r);
+  }
+  return out;
+}
+
+const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
+const DONE_BAD = new Set(['cancelled', 'skipped', 'neutral', 'stale', 'action_required']);
+
+/** Latest completed run per workflow on the default branch. */
+function latestPerWorkflow(runs: GhRun[], branch: string | undefined): GhRun[] {
+  const seen = new Set<number | string>();
+  const out: GhRun[] = [];
+  for (const r of runs) {
+    if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
+    if (branch && r.head_branch !== branch) continue;
+    const k = r.workflow_id ?? r.name ?? r.id;
+    if (seen.has(k)) continue; // runs arrive newest first
+    seen.add(k);
+    out.push(r);
+  }
+  return out;
+}
+
+export const repoId = (full: string) => `github:${full}`;
+
+export function mapRepo(d: RepoData): Entity {
+  const latest = latestPerWorkflow(d.runs, d.repo.default_branch);
+  const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
+  const parts: string[] = [];
+  if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
+  else if (latest.length) parts.push('CI passing');
+  parts.push(`${d.openPrs} open PR${d.openPrs === 1 ? '' : 's'}`);
+  return {
+    id: repoId(d.repo.full_name),
+    kind: 'service',
+    label: d.repo.name,
+    status: failing ? 'warn' : 'ok',
+    source: 'github',
+    keys: [`app:github-${d.repo.name.toLowerCase()}`],
+    weak: true,
+    category: 'infra',
+    metrics: { openPrs: d.openPrs, failingRuns: failing, stars: d.repo.stargazers_count ?? 0 },
+    detail: parts.join(' · '),
+  };
+}
+
+const ms = (s?: string | null) => (s ? Date.parse(s) : NaN);
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** Candidate lines for one repo, each with a stable dedupe key and its real timestamp. */
+export interface Candidate {
+  key: string;
+  ev: NewEvent;
+}
+
+export function repoCandidates(d: RepoData): Candidate[] {
+  const id = repoId(d.repo.full_name);
+  const name = d.repo.name;
+  const out: Candidate[] = [];
+  const add = (key: string, ts: number, level: 'info' | 'warn', text: string) => {
+    if (Number.isFinite(ts)) out.push({ key: `${d.repo.full_name}:${key}`, ev: { source: 'github', level, text, target: id, ts } });
+  };
+  for (const r of d.runs) {
+    if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
+    const ok = r.conclusion === 'success';
+    add(`run:${r.id}`, ms(r.updated_at), ok ? 'info' : 'warn', `${name} CI: ${r.name ?? 'workflow'} ${ok ? 'passed' : 'failed'} on ${clip(r.head_branch ?? '?', 24)}`);
+  }
+  // PR titles only for public repos: a private repo's titles can say more than a wall screen should
+  const title = (p: GhPull) => (d.repo.private || !p.title ? '' : `: ${clip(p.title, 60)}`);
+  for (const p of d.pulls) {
+    if (p.merged_at) add(`pr:${p.number}:merged`, ms(p.merged_at), 'info', `${name} PR #${p.number} merged${title(p)}`);
+    else if (p.state === 'closed') add(`pr:${p.number}:closed`, ms(p.closed_at), 'info', `${name} PR #${p.number} closed${title(p)}`);
+    else add(`pr:${p.number}:opened`, ms(p.created_at), 'info', `${name} PR #${p.number} opened${title(p)}`);
+  }
+  for (const r of d.releases) {
+    if (r.draft) continue;
+    add(`rel:${r.id}`, ms(r.published_at), 'info', `${name} ${r.prerelease ? 'pre-release' : 'release'} ${clip(r.tag_name ?? r.name ?? '', 30)} published`);
+  }
+  return out;
+}
+
+/**
+ * New lines out of every repo's candidates. `seen` = keys already reported; undefined = first poll, which seeds only
+ * the `seed` most recent candidates overall (everything else is marked seen so it never shows up later).
+ */
+export function newGithubEvents(seen: Set<string> | undefined, cands: Candidate[], seed = 3): { events: NewEvent[]; seen: Set<string> } {
+  const next = new Set(cands.map((c) => c.key));
+  const fresh = (seen ? cands.filter((c) => !seen.has(c.key)) : [...cands]).sort((a, b) => (b.ev.ts ?? 0) - (a.ev.ts ?? 0));
+  if (!seen) fresh.splice(seed);
+  return { events: fresh.map((c) => c.ev).sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0)), seen: next };
+}

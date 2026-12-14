@@ -1,0 +1,4 @@
+[
+  {"id":"srv-1","type":"Server","name":"Box","info":{"state":"Ok","err":null,"stats":{"cpu_perc":25,"load_average":{"one":0.88,"five":0.9,"fifteen":1.0},"mem_used_gb":6,"mem_total_gb":16,"disk_used_gb":40,"disk_total_gb":80}}},
+  {"id":"srv-2","type":"Server","name":"Edge","info":{"state":"NotOk","err":null,"stats":null}}
+]

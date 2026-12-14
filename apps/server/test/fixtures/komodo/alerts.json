@@ -1,0 +1,4 @@
+{"alerts":[
+  {"_id":{"$oid":"a1"},"ts":1797209715000,"resolved":false,"level":"WARNING","target":{"type":"Server","id":"srv-1"},"data":{"type":"ServerMem","data":{"id":"srv-1","name":"Box","used_gb":12.0,"total_gb":16.0}},"resolved_ts":null},
+  {"_id":{"$oid":"a2"},"ts":1797109715000,"resolved":true,"level":"CRITICAL","target":{"type":"Server","id":"srv-1"},"data":{"type":"ServerUnreachable","data":{"id":"srv-1","name":"Box"}},"resolved_ts":1797109815000}
+],"next_page":null}

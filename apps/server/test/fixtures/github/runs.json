@@ -1,0 +1,6 @@
+{"total_count":4,"workflow_runs":[
+  {"id":104,"name":"CI","head_branch":"feature/a-very-long-branch-name-that-goes-on","status":"completed","conclusion":"success","workflow_id":1,"updated_at":"2026-12-13T20:00:00Z"},
+  {"id":103,"name":"CI","head_branch":"main","status":"completed","conclusion":"failure","workflow_id":1,"updated_at":"2026-12-13T19:00:00Z"},
+  {"id":102,"name":"Docs","head_branch":"main","status":"completed","conclusion":"success","workflow_id":2,"updated_at":"2026-12-13T18:00:00Z"},
+  {"id":101,"name":"CI","head_branch":"main","status":"in_progress","conclusion":null,"workflow_id":1,"updated_at":"2026-12-13T21:00:00Z"}
+]}
