@@ -1,0 +1,5 @@
+[
+  {"id":1,"name":"example-phone","enabled":true,"publicKey":"AAAA+example+key+one=","ipv4Address":"10.8.0.2","latestHandshakeAt":"2026-01-01T12:00:00.000Z","endpoint":"203.0.113.5:51820","transferRx":1000,"transferTx":5000},
+  {"id":2,"name":"example-laptop","enabled":true,"publicKey":"BBBB+example+key+two=","ipv4Address":"10.8.0.3","latestHandshakeAt":"2026-01-01T11:00:00.000Z","endpoint":"203.0.113.6:51820","transferRx":200,"transferTx":300},
+  {"id":3,"name":"example-never","enabled":false,"publicKey":"CCCC+example+key+three=","ipv4Address":"10.8.0.4","latestHandshakeAt":null,"endpoint":null,"transferRx":null,"transferTx":null}
+]

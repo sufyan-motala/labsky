@@ -1,0 +1,1 @@
+{"authorization":"Bearer example-token","username":"example-user","expiration":86400000,"queryToken":{"scryptedToken":"example"}}
