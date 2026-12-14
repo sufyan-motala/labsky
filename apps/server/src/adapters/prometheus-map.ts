@@ -46,8 +46,8 @@ export type QueryName =
 export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 
 const M = 'lsky_m';
-// Short enough to follow a 5-10 s scrape: a 2m window made every cpu/net/WAN number lag by a minute or more.
-const RATE = '30s';
+// Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
+const RATE = '15s';
 
 // Interfaces that carry no traffic of their own (loopback, container/VM plumbing, tunnels) or carry it twice
 // (bridges and bonds sit on top of a physical NIC, VLAN sub-interfaces `eth0.10` on top of their parent).
