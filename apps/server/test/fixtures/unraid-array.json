@@ -1,0 +1,18 @@
+{
+  "server": { "name": "tower", "status": "ONLINE" },
+  "info": { "os": { "hostname": "tower" } },
+  "array": {
+    "state": "STARTED",
+    "capacity": { "kilobytes": { "used": "418281628", "total": "3998833471" } },
+    "parityCheckStatus": { "status": "CANCELLED", "running": null, "paused": null, "progress": 0, "errors": null },
+    "parities": [
+      { "name": "parity", "device": "sdc", "status": "DISK_OK", "temp": 29, "size": 3907018532, "numErrors": 0, "id": "0000000000000000000000000000000000000000000000000000000000000000:ST4000XX000-0AA000_SERIAL0002" }
+    ],
+    "disks": [
+      { "name": "disk1", "device": "sdb", "status": "DISK_OK", "temp": 30, "size": 3907018532, "fsSize": 3998833471, "fsUsed": 418281628, "type": "DATA", "numErrors": 0, "rotational": true, "id": "0000000000000000000000000000000000000000000000000000000000000000:ST4000XX000-0AA000_SERIAL0001" }
+    ],
+    "caches": [
+      { "name": "cache", "device": "nvme0n1", "status": "DISK_OK", "temp": 43, "size": 976761560, "fsSize": 999715402, "fsUsed": 137389822, "type": "CACHE", "numErrors": 0, "rotational": false, "id": "0000000000000000000000000000000000000000000000000000000000000000:EXAMPLE-NVME-1TB_SERIAL0003" }
+    ]
+  }
+}
