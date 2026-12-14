@@ -657,8 +657,8 @@ export function start(o: SceneOptions): void {
   let lastCost = 0;
   const costWin: number[] = [];
   const meter = showDebug ? new FrameMeter(o.fps) : null;
-  // fps = the header chip only; verbose = the chip plus a detail panel in the corner.
-  const chip = showDebug ? new FpsChip(document.getElementById('stats') ?? document.body) : null;
+  // fps = the header chip only (second header row); verbose = the chip plus a detail panel in the corner.
+  const chip = showDebug ? new FpsChip(document.getElementById('top') ?? document.body) : null;
   const dbgEl = debugLevel === 'verbose' ? document.createElement('div') : null;
   if (dbgEl) {
     dbgEl.style.cssText =
