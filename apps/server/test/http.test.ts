@@ -159,3 +159,28 @@ test('static: index inlined with nonce, assets immutable + precompressed, root f
   const idx = await app.request('/index.html');
   assert.ok((await idx.text()).includes('window.__LABSKY__='), '/index.html is rendered, not served raw');
 });
+
+test('pickEncoding prefers br, honours q=0, falls back to identity', async () => {
+  const { pickEncoding } = await import('../src/http.ts');
+  assert.equal(pickEncoding('gzip, deflate, br'), 'br');
+  assert.equal(pickEncoding('gzip'), 'gzip');
+  assert.equal(pickEncoding('br;q=0, gzip'), 'gzip');
+  assert.equal(pickEncoding('identity'), null);
+  assert.equal(pickEncoding(undefined), null);
+});
+
+test('GET / is compressed when accepted and round-trips to the same page', async () => {
+  const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
+  const { app } = setup({ dist: makeDist() });
+  const plain = await (await app.request('/', { headers: { 'Accept-Encoding': 'identity' } })).text();
+  assert.match(plain, /window\.__LABSKY__=/);
+  for (const [enc, dec] of [['br', brotliDecompressSync], ['gzip', gunzipSync]] as const) {
+    const res = await app.request('/', { headers: { 'Accept-Encoding': enc } });
+    assert.equal(res.headers.get('Content-Encoding'), enc);
+    assert.equal(res.headers.get('Vary'), 'Accept-Encoding');
+    assert.equal(res.headers.get('Cache-Control'), 'no-cache');
+    assert.match(res.headers.get('Content-Security-Policy')!, /nonce-/);
+    const html = dec(Buffer.from(await res.arrayBuffer())).toString();
+    assert.equal(html.replace(/nonce="[^"]+"/g, '').replace(/nonce-[^']+/g, ''), plain.replace(/nonce="[^"]+"/g, ''));
+  }
+});

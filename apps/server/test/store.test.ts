@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Delta, Entity } from '@labsky/model';
-import { Store } from '../src/store.ts';
+import { Store, diffEntity } from '../src/store.ts';
+import { applyPatch } from '../../web/src/state.ts';
 
 const ent = (id: string, cpu = 0.1): Entity => ({ id, kind: 'service', label: id, status: 'ok', source: 'x', metrics: { cpu } });
 
@@ -20,8 +21,8 @@ test('upserts only on a real change', () => {
   assert.equal(s.flush(), null, 'identical result -> no delta');
   s.applyResult('a', [ent('a:1', 0.5), ent('a:2')]);
   const d2 = s.flush()!;
-  assert.deepEqual(d2.upsert?.map((e) => e.id), ['a:1']);
-  assert.equal(d2.upsert?.[0].metrics?.cpu, 0.5);
+  assert.equal(d2.upsert, undefined, 'known entities go out as patches');
+  assert.deepEqual(d2.patch, [{ id: 'a:1', metrics: { cpu: 0.5 } }]);
 });
 
 test('entities a source stops reporting are removed', () => {
@@ -114,9 +115,8 @@ test('weak docker host: prometheus host is primary and the container follows it'
   s.applyResult('prometheus', [host('prometheus:vega', 'prometheus', { metrics: { cpu: 0.5 } })]);
   const d = s.flush()!;
   assert.deepEqual(d.remove, ['docker:vega'], 'the weak body is replaced by the merged one');
-  const up = new Map(d.upsert!.map((e) => [e.id, e]));
-  assert.equal(up.get('prometheus:vega')!.metrics!.cpu, 0.5);
-  assert.equal(up.get('docker:vega/plex')!.parent, 'prometheus:vega');
+  assert.equal(d.upsert!.find((e) => e.id === 'prometheus:vega')!.metrics!.cpu, 0.5, 'new body in full');
+  assert.deepEqual(d.patch, [{ id: 'docker:vega/plex', parent: 'prometheus:vega' }]);
 });
 
 test('unchanged merged entities produce no upserts even when a raw member changes invisibly', () => {
@@ -129,7 +129,35 @@ test('unchanged merged entities produce no upserts even when a raw member change
   s.applyResult('b', [host('b:vega', 'b', { weak: true, metrics: { cpu: 0.9 } })]); // shadowed by the strong cpu
   assert.equal(s.flush(), null);
   s.applyResult('b', [host('b:vega', 'b', { weak: true, metrics: { cpu: 0.9, temp: 40 } })]); // fills a gap
-  assert.deepEqual(s.flush()!.upsert!.map((e) => e.metrics), [{ cpu: 0.5, temp: 40 }]);
+  assert.deepEqual(s.flush()!.patch, [{ id: 'a:vega', metrics: { temp: 40 } }]);
+});
+
+test('quantised-equal metrics produce no delta', () => {
+  const s = new Store('lab');
+  const e = (cpu: number, rx: number, uptime: number): Entity => ({ id: 'a:1', kind: 'host', label: 'h', status: 'ok', source: 'a', metrics: { cpu, rx, uptime } });
+  s.applyResult('a', [e(0.401, 123456, 3600)]);
+  s.flush();
+  s.applyResult('a', [e(0.402, 123400, 3659)]); // same 0.5% step, same 3 sig digits, same minute
+  assert.equal(s.flush(), null);
+  assert.deepEqual(s.snapshot().entities[0].metrics, { cpu: 0.4, rx: 123000, uptime: 3600 }, 'snapshot carries the quantised values');
+  s.applyResult('a', [e(0.43, 123400, 3660)]);
+  assert.deepEqual(s.flush()!.patch, [{ id: 'a:1', metrics: { cpu: 0.43, uptime: 3660 } }]);
+});
+
+test('patch carries only changed fields; removals and unsets are explicit', () => {
+  const s = new Store('lab');
+  const base: Entity = { id: 'a:1', kind: 'service', label: 'one', status: 'ok', source: 'a', parent: 'a:h', detail: 'x', keys: ['svc:one'], metrics: { cpu: 0.1, qps: 5 } };
+  s.applyResult('a', [base]);
+  s.flush();
+  s.applyResult('a', [{ ...base, status: 'warn', detail: undefined, metrics: { cpu: 0.1 } }]);
+  assert.deepEqual(s.flush()!.patch, [{ id: 'a:1', status: 'warn', unset: ['detail'], dropMetrics: ['qps'] }]);
+});
+
+test('diffEntity patches reproduce the target entity', () => {
+  const a: Entity = { id: 'x', kind: 'host', label: 'a', status: 'ok', source: 's', keys: ['k'], metrics: { cpu: 0.1, temp: 40 } };
+  const b: Entity = { id: 'x', kind: 'host', label: 'b', status: 'crit', source: 's', parent: 'p', category: 'infra', metrics: { cpu: 0.2 } };
+  assert.equal(diffEntity(a, a), null);
+  assert.deepEqual(applyPatch(a, diffEntity(a, b)!), b);
 });
 
 test('sources not in the registration list are ordered by first report', () => {

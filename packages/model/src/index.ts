@@ -86,10 +86,34 @@ export interface Snapshot {
   sources: SourceStatus[];
 }
 
-/** Sent over SSE after the first snapshot. `edges`/`sources` replace the whole list when present. */
+/**
+ * Field-level change to an entity the client already holds. Present fields replace; `unset` names optional
+ * top-level fields to delete; `metrics` holds only added/changed metric values and `dropMetrics` removed ones.
+ */
+export interface EntityPatch {
+  id: string;
+  kind?: Kind;
+  label?: string;
+  status?: Status;
+  source?: string;
+  parent?: string;
+  keys?: string[];
+  weak?: boolean;
+  category?: Category;
+  detail?: string;
+  metrics?: Record<string, number>;
+  dropMetrics?: string[];
+  unset?: string[];
+}
+
+/**
+ * Sent over SSE after the first snapshot. `upsert` = whole entities the client has not seen (new ones);
+ * `patch` = changes to entities it has. `edges`/`sources` replace the whole list when present.
+ */
 export interface Delta {
   rev: number;
   upsert?: Entity[];
+  patch?: EntityPatch[];
   remove?: string[];
   edges?: Edge[];
   events?: LabEvent[];
