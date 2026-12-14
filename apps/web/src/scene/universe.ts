@@ -44,17 +44,13 @@ const MESH_MOON = 1;
 const MESH_NONE = 2;
 const COMETS = 40;
 const TAIL = 14;
-const MAX_EDGE_PKTS = 900;
-const EDGE_SEGS = 18;
 const BEAMS = 8; // persistent light threads for events (agent actions draw these)
 const BEAM_PTS = 96;
-const MAX_DL = 220; // download packets from the internet gateway
 const MAX_SPARKS = 160; // DNS query sparks
 const MAX_RIPPLES = 96;
 const SPARK_LIFE = 1.5;
 const SUN_R = 0.6;
 const CORONA = 8;
-const TRAIL_SEG = 64; // segments per orbit trail
 const MAX_TRAILS = 32;
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
@@ -144,9 +140,18 @@ interface EdgeRec {
   color: Color;
 }
 
+/** What a quality tier changes in the universe's geometry. TIER0 is the original (argus baseline) cost. */
 export interface Quality {
-  dust: number; // 1 = full budget, 0.5 = half
+  dust: number; // 1 = full budget, 0.5 = half, >1 = denser galaxies (needs a rebuild)
+  edgeSegs: number; // segments per network link curve
+  trailSegs: number; // segments per orbit trail
+  sun: [number, number]; // sun sphere width/height segments
+  ring: number; // agent halo ring segments
+  downloads: number; // MAX_DL: download packets from the gateway
+  packets: number; // MAX_EDGE_PKTS: packets travelling on links
 }
+
+export const TIER0: Quality = { dust: 1, edgeSegs: 18, trailSegs: 64, sun: [32, 16], ring: 128, downloads: 220, packets: 900 };
 
 const tmpA = new Vector3();
 const tmpB = new Vector3();
@@ -240,10 +245,11 @@ export class Universe {
   private streamers: number[] = [];
   private sparkers: number[] = [];
   private probes: number[] = [];
-  private dlBody = new Int16Array(MAX_DL).fill(-1);
-  private dlPhase = new Float32Array(MAX_DL);
-  private dlSpeed = new Float32Array(MAX_DL);
-  private dlOff = new Float32Array(MAX_DL * 3);
+  private q: Quality;
+  private dlBody: Int16Array;
+  private dlPhase: Float32Array;
+  private dlSpeed: Float32Array;
+  private dlOff: Float32Array;
   private spBody = new Int16Array(MAX_SPARKS).fill(-1);
   private spAge = new Float32Array(MAX_SPARKS);
   private spDir = new Float32Array(MAX_SPARKS * 3);
@@ -253,6 +259,11 @@ export class Universe {
 
   constructor(store: Store, q: Quality) {
     this.store = store;
+    this.q = q;
+    this.dlBody = new Int16Array(q.downloads).fill(-1);
+    this.dlPhase = new Float32Array(q.downloads);
+    this.dlSpeed = new Float32Array(q.downloads);
+    this.dlOff = new Float32Array(q.downloads * 3);
     this.build(q);
   }
 
@@ -593,7 +604,7 @@ export class Universe {
     this.disposables.push(mat, pg, mg, this.planets, this.moons);
 
     // Sun: a small white-hot core, a corona + slow rays billboard behind it, glow sprites in update().
-    const sg = new SphereGeometry(SUN_R, 32, 16);
+    const sg = new SphereGeometry(SUN_R, this.q.sun[0], this.q.sun[1]);
     const sm = new MeshBasicMaterial({ color: new Color('#ffe9c8').multiplyScalar(0.82) });
     this.sun = new Mesh(sg, sm);
     this.group.add(this.sun);
@@ -609,8 +620,8 @@ export class Universe {
 
     // Agent halos: a thin inner ring with a travelling highlight and an outer ring of three arcs, counter-rotating.
     if (this.agents.length) {
-      const ga = new RingGeometry(1.62, 1.78, 128, 1);
-      const gb = new RingGeometry(2.2, 2.3, 128, 1);
+      const ga = new RingGeometry(1.62, 1.78, this.q.ring, 1);
+      const gb = new RingGeometry(2.2, 2.3, this.q.ring, 1);
       this.disposables.push(ga, gb);
       for (const i of this.agents) {
         const r = rng(hash(this.bodies[i].id) ^ 77);
@@ -633,7 +644,7 @@ export class Universe {
     const want = this.galaxies.map((g) => {
       let d = 0;
       for (const x of this.bodies) if (this.isUnder(x, g.body)) d++;
-      return Math.min(6500, 2200 + 140 * d);
+      return Math.min(6500 * q.dust, (2200 + 140 * d) * q.dust);
     });
     const sum = want.reduce((a, b) => a + b, 0) || 1;
     const scale = Math.min(1, budget / sum);
@@ -710,6 +721,11 @@ export class Universe {
         col[i * 3 + 1] = tmpCol.g;
         col[i * 3 + 2] = tmpCol.b;
       }
+      // Denser galaxies keep the same total light: more, fainter points (smoother, not brighter).
+      if (q.dust > 1) {
+        const k = Math.pow(q.dust, -0.8);
+        for (let i = 0; i < nDust * 3; i++) col[i] *= k;
+      }
       // Asteroid belt: one arc segment per disk, recoloured in place when disk status changes.
       let o = nDust;
       g.belt = [];
@@ -781,7 +797,7 @@ export class Universe {
       )
         this.trailIdx.push(i);
     }
-    const nT = this.trailIdx.length * TRAIL_SEG * 2;
+    const nT = this.trailIdx.length * this.q.trailSegs * 2;
     this.trailPos = new Float32Array(Math.max(1, nT) * 3);
     this.trailCol = new Float32Array(Math.max(1, nT) * 3);
     this.trailGeo.setAttribute('position', new BufferAttribute(this.trailPos, 3).setUsage(DynamicDrawUsage));
@@ -822,15 +838,15 @@ export class Universe {
       let px = 0;
       let py = 0;
       let pz = 0;
-      for (let s = 0; s <= TRAIL_SEG; s++) {
-        const a = b.ang + dir * (s / TRAIL_SEG) * TAU;
+      for (let s = 0; s <= this.q.trailSegs; s++) {
+        const a = b.ang + dir * (s / this.q.trailSegs) * TAU;
         const ca = Math.cos(a) * b.r;
         const sa = Math.sin(a) * b.r;
         const x = cx + b.ax.x * ca + b.bx.x * sa;
         const y = cy + b.ax.y * ca + b.bx.y * sa;
         const z = cz + b.ax.z * ca + b.bx.z * sa;
         if (s > 0) {
-          const u = (s - 0.5) / TRAIL_SEG;
+          const u = (s - 0.5) / this.q.trailSegs;
           const f = base * (floor + (1 - floor) * (1 - u) * (1 - u) * (1 - u));
           P[o] = px; P[o + 1] = py; P[o + 2] = pz;
           P[o + 3] = x; P[o + 4] = y; P[o + 5] = z;
@@ -943,11 +959,11 @@ export class Universe {
       const ed = this.edges[i];
       const rate = ed.rate < 0 ? this.hostRate(ed.b) : ed.rate;
       const n = Math.round(clamp(3 + 3 * Math.log10(1 + rate / 1000), 3, 16));
-      for (let k = 0; k < n && this.pkts.length < MAX_EDGE_PKTS; k++) {
+      for (let k = 0; k < n && this.pkts.length < this.q.packets; k++) {
         this.pkts.push({ edge: i, phase: r(), speed: 0.12 + r() * 0.12, rev: r() < 0.4 });
       }
     }
-    const nv = this.edges.length * EDGE_SEGS * 2;
+    const nv = this.edges.length * this.q.edgeSegs * 2;
     this.linePos = new Float32Array(Math.max(1, nv) * 3);
     this.lineGeo.setAttribute('position', new BufferAttribute(this.linePos, 3).setUsage(DynamicDrawUsage));
     const lc = new Float32Array(Math.max(1, nv) * 3);
@@ -961,9 +977,9 @@ export class Universe {
       // fixed in world units (~1.6), so short and long links share one rhythm.
       const spd = 0.4 + 0.5 * clamp(Math.log10(1 + rate / 1000), 0, 4);
       const dashes = Math.max(3, Math.round(this.bodies[ed.a].pos.distanceTo(this.bodies[ed.b].pos) / 1.6));
-      for (let k = 0; k < EDGE_SEGS * 2; k++) {
-        const t = Math.floor((k + 1) / 2) / EDGE_SEGS;
-        const o = i * EDGE_SEGS * 2 + k;
+      for (let k = 0; k < this.q.edgeSegs * 2; k++) {
+        const t = Math.floor((k + 1) / 2) / this.q.edgeSegs;
+        const o = i * this.q.edgeSegs * 2 + k;
         // Fade at both ends: links read as light paths leaving and arriving, not wires.
         const f = 0.7 * Math.min(1, t * 6, (1 - t) * 6);
         lc[o * 3] = c.r * f;
@@ -992,7 +1008,7 @@ export class Universe {
 
   private buildGlow(): void {
     const n =
-      this.bodies.length + 2 + this.galaxies.length + MAX_EDGE_PKTS + COMETS * TAIL + BEAMS * BEAM_PTS + MAX_DL + MAX_SPARKS + 2;
+      this.bodies.length + 2 + this.galaxies.length + this.q.packets + COMETS * TAIL + BEAMS * BEAM_PTS + this.q.downloads + MAX_SPARKS + 2;
     this.glowPos = new Float32Array(n * 3);
     this.glowCol = new Float32Array(n * 3);
     this.glowSize = new Float32Array(n);
@@ -1020,7 +1036,7 @@ export class Universe {
         event: false,
       });
     const rr = rng(99);
-    for (let i = 0; i < MAX_DL; i++) {
+    for (let i = 0; i < this.q.downloads; i++) {
       this.dlPhase[i] = rr();
       this.dlSpeed[i] = 0.1 + rr() * 0.07;
       this.dlOff[i * 3] = gauss(rr) * 0.3;
@@ -1138,10 +1154,10 @@ export class Universe {
     let k = 0;
     for (const i of L) {
       const w = clamp(Math.log10(this.bodies[i].dl / 2e4), 0.4, 4);
-      const n = Math.round(clamp((MAX_DL * w) / Math.max(sum, 4), 10, 70));
-      for (let j = 0; j < n && k < MAX_DL; j++) this.dlBody[k++] = i;
+      const n = Math.round(clamp((this.q.downloads * w) / Math.max(sum, 4), 10, 70));
+      for (let j = 0; j < n && k < this.q.downloads; j++) this.dlBody[k++] = i;
     }
-    for (; k < MAX_DL; k++) this.dlBody[k] = -1;
+    for (; k < this.q.downloads; k++) this.dlBody[k] = -1;
   }
 
   /** Applies the adaptive dust level without a rebuild: draw a prefix (points are randomly ordered). */
@@ -1400,17 +1416,17 @@ export class Universe {
       const a = B[ed.a].pos;
       const b = B[ed.b].pos;
       ctrl(a, b, tmpC);
-      for (let sgi = 0; sgi < EDGE_SEGS; sgi++) {
-        bez(a, tmpC, b, sgi / EDGE_SEGS, tmpA);
-        bez(a, tmpC, b, (sgi + 1) / EDGE_SEGS, tmpB);
-        const o = (e * EDGE_SEGS + sgi) * 6;
+      for (let sgi = 0; sgi < this.q.edgeSegs; sgi++) {
+        bez(a, tmpC, b, sgi / this.q.edgeSegs, tmpA);
+        bez(a, tmpC, b, (sgi + 1) / this.q.edgeSegs, tmpB);
+        const o = (e * this.q.edgeSegs + sgi) * 6;
         lp[o] = tmpA.x; lp[o + 1] = tmpA.y; lp[o + 2] = tmpA.z;
         lp[o + 3] = tmpB.x; lp[o + 4] = tmpB.y; lp[o + 5] = tmpB.z;
       }
     }
     (this.lineGeo.getAttribute('position') as BufferAttribute).needsUpdate = true;
     const edgeDim = 1 - 0.5 * this.focus;
-    for (let p = 0; p < MAX_EDGE_PKTS; p++, k++) {
+    for (let p = 0; p < this.q.packets; p++, k++) {
       const pk = this.pkts[p];
       if (!pk) {
         gs[k] = 0;
@@ -1505,7 +1521,7 @@ export class Universe {
     }
     // Downloads: packets pouring from the internet gateway into each downloading body.
     const gw = this.gateway;
-    for (let p = 0; p < MAX_DL; p++, k++) {
+    for (let p = 0; p < this.q.downloads; p++, k++) {
       const bi = this.dlBody[p];
       if (bi < 0) {
         gs[k] = 0;

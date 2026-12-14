@@ -17,6 +17,7 @@ import { skyMaterial, starMaterial, wanMaterial } from './materials.ts';
 import { clamp, gauss, rng } from './util.ts';
 
 const TAU = Math.PI * 2;
+const WAN_MAX = 2000; // the highest tier's stream; lower tiers draw a prefix
 
 function nebulaCanvas(): HTMLCanvasElement {
   const W = 1024;
@@ -85,11 +86,24 @@ function nebulaCanvas(): HTMLCanvasElement {
 
 export class Backdrop {
   group = new Group();
-  wan: ShaderMaterial;
-  private stars: BufferGeometry;
+  wan!: ShaderMaterial;
+  private stars!: BufferGeometry;
+  private starMat!: ShaderMaterial;
+  private starPts?: Points;
+  private wanGeo!: BufferGeometry;
   private disposables: { dispose(): void }[] = [];
 
-  constructor(starCount: number) {
+  /** Rebuilds the stars for a new density without touching the sky texture (tier change). */
+  setDensity(starCount: number): void {
+    this.makeStars(starCount);
+  }
+
+  /** Tier change: draw a prefix of the stream points (they are built at the maximum and randomly ordered). */
+  setWanCount(n: number): void {
+    this.wanGeo.setDrawRange(0, Math.min(n, WAN_MAX));
+  }
+
+  constructor(starCount: number, wanCount = 700) {
     // Sky sphere.
     const tex = new CanvasTexture(nebulaCanvas());
     tex.colorSpace = SRGBColorSpace;
@@ -101,6 +115,19 @@ export class Backdrop {
     this.group.add(sky);
     this.disposables.push(tex, sg, sm);
 
+    this.makeStars(starCount);
+    this.makeWan(WAN_MAX);
+    this.setWanCount(wanCount);
+  }
+
+  /** (Re)builds the starfield: 1.6x `count` points. Used at start and when the quality tier changes the density. */
+  private makeStars(count: number): void {
+    if (this.starPts) {
+      this.group.remove(this.starPts);
+      this.stars.dispose();
+      this.starMat.dispose();
+    }
+    let starCount = count;
     // Stars in three layers, interleaved so a draw-range prefix (low quality) keeps the mix: a far field,
     // a nearer faint dust of tiny stars (parallax as the camera turns) and a few bright hero stars.
     const r = rng(7);
@@ -135,15 +162,17 @@ export class Backdrop {
     geo.setAttribute('aMisc', new BufferAttribute(misc, 3));
     geo.setAttribute('color', new BufferAttribute(col, 3));
     const stm = starMaterial();
+    this.starMat = stm;
     const stars = new Points(geo, stm);
+    this.starPts = stars;
     stars.frustumCulled = false;
     stars.renderOrder = -1;
     this.group.add(stars);
     this.stars = geo;
-    this.disposables.push(geo, stm);
 
-    // WAN stream.
-    const n = 700;
+  }
+
+  private makeWan(n: number): void {
     const wp = new Float32Array(n * 3);
     const wm = new Float32Array(n * 3);
     const wl = new Float32Array(n * 3);
@@ -160,6 +189,7 @@ export class Backdrop {
     wg.setAttribute('position', new BufferAttribute(wp, 3));
     wg.setAttribute('aMisc', new BufferAttribute(wm, 3));
     wg.setAttribute('aLane', new BufferAttribute(wl, 3));
+    this.wanGeo = wg;
     this.wan = wanMaterial();
     const wpts = new Points(wg, this.wan);
     wpts.frustumCulled = false;
