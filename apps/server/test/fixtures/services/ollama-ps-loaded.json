@@ -1,0 +1,1 @@
+{"models":[{"name":"example-model:8b","model":"example-model:8b","size":6291456000,"digest":"0000","details":{"family":"example","parameter_size":"8B","quantization_level":"Q4_K_M"},"expires_at":"2026-01-01T00:05:00Z","size_vram":5368709120,"context_length":4096}]}

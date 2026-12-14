@@ -1,0 +1,16 @@
+# HELP cloudflared_tunnel_ha_connections Number of active ha connections
+# TYPE cloudflared_tunnel_ha_connections gauge
+cloudflared_tunnel_ha_connections 4
+# HELP cloudflared_tunnel_request_errors Count of error proxying to origin
+# TYPE cloudflared_tunnel_request_errors counter
+cloudflared_tunnel_request_errors 3
+# HELP cloudflared_tunnel_total_requests Amount of requests proxied through all the tunnels
+# TYPE cloudflared_tunnel_total_requests counter
+cloudflared_tunnel_total_requests 1200
+# HELP cloudflared_tunnel_response_by_code Count of responses by HTTP status code
+# TYPE cloudflared_tunnel_response_by_code counter
+cloudflared_tunnel_response_by_code{status_code="200"} 1100
+cloudflared_tunnel_response_by_code{status_code="404"} 20
+cloudflared_tunnel_response_by_code{status_code="502"} 3
+cloudflared_tunnel_response_by_code{status_code="530"} 1
+go_goroutines 42
