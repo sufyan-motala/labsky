@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GOV, TIERS, governorStep, guessFromRenderer, newGov, parseChoice, pickTier, pixelRatio, type GovState, type Tier } from '../src/quality.ts';
 
-/** Feeds `seconds` of frames: interval `iv` ms, cost `cost` ms on every 6th frame. Returns [time, tier] changes. */
+/** Feeds `seconds` of frames: interval `iv` ms, cost `cost` ms on every 30th frame. Returns [time, tier] changes. */
 function run(g: GovState, t0: number, seconds: number, iv: number, cost: number): { t: number; tier: number }[] {
   const out: { t: number; tier: number }[] = [];
   let n = 0;
   for (let t = t0; t < t0 + seconds * 1000; t += iv) {
-    const r = governorStep(g, t, iv, ++n % 6 === 0 ? cost : undefined);
+    const r = governorStep(g, t, iv, ++n % 1 === 0 ? cost : undefined);
     if (r !== null) out.push({ t, tier: r });
   }
   return out;
@@ -81,13 +81,13 @@ test('governor: a vsynced client with high real cost does not climb', () => {
   assert.deepEqual(run(g, 0, 60, 16.7, 15), []);
 });
 
-test('governor: p95 > 20 ms or fps < 52 steps down immediately (within ~2 s)', () => {
+test('governor: p95 > 20 ms or fps < 52 steps down once there is 3 s of evidence', () => {
   const g = newGov(2, 3, 0);
   const ch = run(g, 0, 8, 25, 22);
   assert.equal(ch[0].tier, 1);
   assert.ok(ch[0].t <= GOV.settleMs + GOV.downMinMs + 400, `late: ${ch[0].t}`);
   const h = newGov(2, 3, 0);
-  assert.equal(run(h, 0, 6, 20, 10)[0]?.tier, 1); // steady 50 fps
+  assert.equal(run(h, 0, 10, 20, 10)[0]?.tier, 1); // steady 50 fps
 });
 
 test('governor: spikes below the thresholds do not step down', () => {
@@ -97,7 +97,7 @@ test('governor: spikes below the thresholds do not step down', () => {
   for (let t = 0; t < 30000; ) {
     const iv = ++n % 40 === 0 ? 45 : 16.7; // 2.5 % hitches: p95 stays at 16.7
     t += iv;
-    const r = governorStep(g, t, iv, n % 6 === 0 ? 8 : undefined);
+    const r = governorStep(g, t, iv, n % 1 === 0 ? 8 : undefined);
     if (r !== null) out.push(r);
   }
   assert.deepEqual(out, []);
@@ -113,7 +113,7 @@ test('governor: never oscillates; a tier that failed twice is banned for the ses
     const bad = g.tier >= 2;
     const iv = bad ? 30 : 16.7;
     t += iv;
-    const r = governorStep(g, t, iv, ++n % 6 === 0 ? (bad ? 25 : 6) : undefined);
+    const r = governorStep(g, t, iv, ++n % 1 === 0 ? (bad ? 25 : 6) : undefined);
     if (r !== null) log.push(r);
   }
   // 0->1->2 (fail) ->1 ... retry of 2 only after retryDownMs, banned after the second fail.
@@ -126,10 +126,12 @@ test('governor: never oscillates; a tier that failed twice is banned for the ses
 
 test('governor: respects retry cooldown after a down and ignores hidden-tab gaps', () => {
   const g = newGov(1, 3, 0);
-  run(g, 0, 4, 30, 25);
+  run(g, 0, 8, 30, 25);
   assert.equal(g.tier, 0);
-  const ch = run(g, 4000, 40, 16.7, 5); // fine now, but tier 1 is cooling down for 60 s
+  const ch = run(g, 8000, 150, 16.7, 5); // fine now, but tier 1 is cooling down for 180 s
   assert.deepEqual(ch, []);
+  const later = run(g, 158000, 60, 16.7, 5);
+  assert.equal(later[0]?.tier, 1);
   const h = newGov(1, 3, 0);
   assert.equal(governorStep(h, 5000, 5000, 5), null); // a 5 s gap is not a signal
   assert.equal(h.intervals.length, 0);

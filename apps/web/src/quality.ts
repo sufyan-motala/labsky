@@ -106,15 +106,16 @@ export function parseChoice(q: string | null, qmax: string | null, picked: Tier,
 export const GOV = {
   windowMs: 5000, // observation window for a step up
   upMinGapMs: 10000, // at least this long between two changes (also the settle time after a step)
-  settleMs: 1500, // frames right after a change are ignored (shader compile, rebuild hitch)
-  downMinMs: 1500, // minimum data before an immediate step down
-  upCostP95: 12, // ms of real frame work (CPU + GPU) at the 95th percentile: 60 fps with ~30 % headroom
+  settleMs: 3000, // frames right after a change are ignored (shader compile, geometry rebuild: seen on the kiosk)
+  downMinMs: 3000, // minimum data before an immediate step down
+  upCostP95: 12, // ms of JS frame work at the 95th percentile: 60 fps with ~30 % headroom on the CPU side
   downIntervalP95: 20, // ms between frames
   downFps: 52,
-  retryDownMs: 60000, // after stepping down from tier t, do not return to t for this long
+  retryDownMs: 180000, // after stepping down from tier t, do not return to t for this long
   banAfterDowns: 2, // downs from the same tier before it is banned for the session
-  minCostSamples: 20,
+  minCostSamples: 30,
   minFrames: 60,
+  upSlowFrac: 0.03, // share of frames over 25 ms tolerated before a step up
 } as const;
 
 export interface GovState {
@@ -168,11 +169,11 @@ export function stats(g: GovState, now: number, windowMs: number): Stats {
 }
 
 /**
- * Feed one frame: `interval` = ms since the previous frame, `cost` = measured work for this frame (CPU+GPU, only
- * sampled on some frames; pass undefined otherwise). Returns the new tier when it changes (state is mutated).
+ * Feed one frame: `interval` = ms since the previous frame, `cost` = JS time spent on this frame (optional). Returns the new tier when it changes (state is mutated).
  *
- * Why two signals: on a vsynced display every healthy frame interval is ~16.7 ms, so the interval can only prove
- * a client is *failing* (dropped frames). Headroom for stepping up needs the real per-frame cost.
+ * Why two signals: on a vsynced display every healthy frame interval is ~16.7 ms, so intervals only prove a
+ * client is *failing*. Headroom on the CPU side is the per-frame JS cost; the GPU side is found by trying the next
+ * tier and dropping straight back if it does not fit (cooldown + ban keep that rare).
  */
 export function governorStep(g: GovState, now: number, interval: number, cost?: number): Tier | null {
   if (interval > 1000) return null; // tab was hidden / throttled: not a performance signal
@@ -196,10 +197,22 @@ export function governorStep(g: GovState, now: number, interval: number, cost?: 
   if (next <= g.max && next <= MAX_TIER && now - g.since >= GOV.upMinGapMs && spanMs >= GOV.windowMs - 250) {
     if (g.banned[next] || now < g.retryAt[next]) return null;
     const s = stats(g, now, GOV.windowMs);
-    if (s.frames >= GOV.minFrames && s.costs >= GOV.minCostSamples && s.costP95 < GOV.upCostP95 && s.p95 <= 18.5 && s.fps >= 57)
+    if (s.frames >= GOV.minFrames && s.costs >= GOV.minCostSamples && s.costP95 < GOV.upCostP95 && s.p95 <= 18.5 && s.fps >= 57 && slowFrac(g, now) < GOV.upSlowFrac)
       return move(g, now, next as Tier, false);
   }
   return null;
+}
+
+function slowFrac(g: GovState, now: number): number {
+  const from = now - GOV.windowMs;
+  let n = 0;
+  let slow = 0;
+  for (const [t, iv] of g.intervals)
+    if (t >= from) {
+      n++;
+      if (iv > 25) slow++;
+    }
+  return n ? slow / n : 0;
 }
 
 function move(g: GovState, now: number, tier: Tier, down: boolean): Tier {

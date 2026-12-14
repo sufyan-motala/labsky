@@ -171,6 +171,7 @@ export function start(o: SceneOptions): void {
   function applyTier(t: Tier): void {
     const old = TIERS[tier];
     tier = t;
+    tierAt = performance.now();
     const s = TIERS[t];
     level = 0;
     pr = tierPR();
@@ -626,14 +627,15 @@ export function start(o: SceneOptions): void {
   const minFrame = o.fps > 0 ? 1000 / o.fps - 1.5 : 0;
   const slow = Math.max(28, o.fps > 0 ? (1000 / o.fps) * 1.25 : 0);
 
-  // Tier governor (see quality.ts). Frame cost = CPU + GPU time of the frame, sampled on every 6th frame with a
-  // gl.finish(); cheap, and the only way to see headroom on a vsynced display where every interval is ~16.7 ms.
+  // Tier governor (see quality.ts).
   // A fixed ?q only collects stats for the debug line: tier 0 / max 0 can neither climb nor drop.
   const gov = choice.auto ? newGov(tier, choice.max, performance.now(), store0.banned) : newGov(0, 0, performance.now());
   const showDebug = location.search.includes('debug');
   const measure = (choice.auto && o.fps === 0) || showDebug;
+  const startAt = performance.now();
+  let ladderAt = 0;
+  let tierAt = 0; // when the tier last changed (the legacy ladder must not read the rebuild hitch as a verdict)
   let smoothDt = 0;
-  let nFrame = 0;
   let lastCost = 0;
   const costWin: number[] = [];
   const dbgEl = showDebug ? document.createElement('div') : null;
@@ -683,6 +685,7 @@ export function start(o: SceneOptions): void {
       pr = Math.max(0.6, Math.min(pr, 1) * 0.75);
       resize();
     } else return;
+    ladderAt = Math.round((performance.now() - startAt) / 1000);
     console.info('labsky: quality ->', level, 'pr', pr.toFixed(2));
   }
 
@@ -700,10 +703,11 @@ export function start(o: SceneOptions): void {
       dtRaw = smoothDt;
     }
     const dt = dtRaw * dbgSpeed;
-    const timed = measure && ++nFrame % 6 === 0;
-    const t0 = timed ? performance.now() : 0;
+    const frameStart = measure ? performance.now() : 0;
 
-    if (adaptive && tier === 0 && dtMs < 1000) {
+    // The legacy ladder also counts the start-up hitches (shader compile, first rebuild); under the governor those
+    // are not a verdict, so it waits out a warm-up first (a fixed ?q=0 keeps the original behaviour byte for byte).
+    if (adaptive && tier === 0 && dtMs < 1000 && (!choice.auto || (now - startAt > 20000 && now - tierAt > 8000))) {
       samples[ns++ % samples.length] = dtMs;
       sampleT += dt;
       if (sampleT > 3 && ns >= 30) {
@@ -750,11 +754,11 @@ export function start(o: SceneOptions): void {
     else renderer.render(scene, camera);
     frames++;
     if (measure) {
-      let cost: number | undefined;
-      if (timed) {
-        gl.finish();
-        cost = lastCost = performance.now() - t0;
-      }
+      // Cost = JS time of the whole frame (cheap, every frame, does not disturb the GPU pipeline). Measured on the
+      // kiosk: blocking probes (gl.finish / readPixels) cost a weak iGPU enough frames to trip the degrade ladder.
+      // The GPU's verdict is the frame interval instead: a tier that does not fit is dropped again within seconds.
+      const cost = performance.now() - frameStart;
+      lastCost = cost;
       govern(now, dtMs, cost);
     }
   }
@@ -767,6 +771,7 @@ export function start(o: SceneOptions): void {
     (window as unknown as Record<string, unknown>).__labskyScene = () => ({
       frames,
       level,
+      ladderAt,
       tier,
       auto: choice.auto,
       cost: +lastCost.toFixed(1),
