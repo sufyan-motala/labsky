@@ -110,20 +110,59 @@ test('ha tracker: cooldown per entity, no events via unavailable flaps', () => {
   assert.equal(t.update(c, quiet, 5000 + COOLDOWN_MS).length, 1);
   const d = clone();
   set(d, 'binary_sensor.s1', 'unavailable');
-  assert.equal(t.update(d, quiet, 500_000).length, 0);
+  assert.deepEqual(t.update(d, quiet, 500_000).map((e) => e.text), ['a binary sensor went unavailable']);
   set(d, 'binary_sensor.s1', 'on');
-  assert.equal(t.update(d, quiet, 600_000).length, 0, 'unavailable -> on is not an opening');
+  const back = t.update(d, quiet, 600_000).map((e) => e.text);
+  assert.ok(!back.some((x) => /opened/.test(x)), 'unavailable -> on is not an opening');
+  assert.deepEqual(back, ['a binary sensor is back (on)']);
 });
 
-test('ha tracker: noisy domains ignored; new entities and bulk outages are digests', () => {
+test('ha tracker: all entities speak;  new entities and bulk outages are digests', () => {
   const t = new HaTracker();
   t.update(fixture, quiet, 0);
   const s = clone();
   set(s, 'sun.sun', 'below_horizon');
-  assert.deepEqual(t.update(s, quiet, 1000), []);
+  assert.deepEqual(t.update(s, quiet, 1000).map((e) => e.text), ['a sun: above_horizon → below_horizon'], 'every entity is activity');
   s.push({ entity_id: 'sensor.new1', state: '1' }, { entity_id: 'sensor.new2', state: '2' });
   assert.deepEqual(t.update(s, quiet, 2000).map((e) => e.text), ['2 new entities appeared']);
   for (const id of ['light.l1', 'light.l2', 'person.p1']) set(s, id, 'unavailable');
   const ev = t.update(s, quiet, 3000);
   assert.deepEqual(ev.map((e) => [e.level, e.text]), [['warn', '3 entities went unavailable']]);
+});
+
+test('ha tracker: any entity change is a line; names only when shown', () => {
+  const named = { entities: '', showNames: true };
+  const t = new HaTracker();
+  t.update(fixture, named, 0);
+  const a = clone();
+  set(a, 'light.l2', 'on', { friendly_name: 'Kitchen' });
+  const first = t.update(a, named, 1000).map((e) => e.text);
+  assert.ok(first.some((x) => x === 'Kitchen turned on' || x === 'Kitchen: off → on'), first.join('|'));
+  const quietT = new HaTracker();
+  quietT.update(fixture, quiet, 0);
+  const b = clone();
+  set(b, 'light.l2', 'on');
+  assert.deepEqual(quietT.update(b, quiet, 1000).map((e) => e.text), ['a light turned on']);
+  // a flick on, then off 2 s later, shows both (no cooldown on discrete states)
+  const c = clone();
+  set(c, 'light.l2', 'off');
+  assert.deepEqual(quietT.update(c, quiet, 3000).map((e) => e.text), ['a light turned off']);
+});
+
+test('ha tracker: numeric sensors need a real move and cool down; bursts are capped', () => {
+  const t = new HaTracker();
+  const base: HaState[] = [{ entity_id: 'sensor.temp', state: '20', attributes: { unit_of_measurement: '°C' } }];
+  t.update(base, quiet, 0);
+  const nudge = [{ ...base[0], state: '20.4' }];
+  assert.deepEqual(t.update(nudge, quiet, 1000), [], 'under 10%/0.5 is noise');
+  const move = [{ ...base[0], state: '24' }];
+  assert.deepEqual(t.update(move, quiet, 2000).map((e) => e.text), ['a sensor: 20.4 → 24 °C']);
+  const again = [{ ...base[0], state: '30' }];
+  assert.deepEqual(t.update(again, quiet, 3000), [], 'inside the 5 min numeric cooldown');
+  const many: HaState[] = Array.from({ length: 12 }, (_, i) => ({ entity_id: `switch.s${i}`, state: 'off' }));
+  const t2 = new HaTracker();
+  t2.update(many, quiet, 0);
+  const out = t2.update(many.map((e) => ({ ...e, state: 'on' })), quiet, 1000).map((e) => e.text);
+  assert.equal(out.length, 9);
+  assert.equal(out[8], '4 more changes in the house');
 });

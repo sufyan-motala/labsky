@@ -122,7 +122,7 @@ All configuration is environment variables. Everything is optional.
 | `SCRYPTED_URL`, `SCRYPTED_USER`/`SCRYPTED_PASSWORD` or `SCRYPTED_TOKEN` | unset | Scrypted liveness and login health only (its device API is an RPC socket). Post motion lines yourself via the events API. |
 | `SUBGEN_URL` | unset | subgen liveness and version only (it has no job API). |
 | `HASS_URL`, `HASS_TOKEN` | unset | Home Assistant long-lived token: summary metrics (people home, lights on, open doors, power) and state-change lines. |
-| `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on. |
+| `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Every entity state change becomes an activity line (numeric sensors only on a real move, 5 min apart; at most 8 lines per poll). Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
 ## How the cosmos maps

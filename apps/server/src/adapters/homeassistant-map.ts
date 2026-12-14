@@ -27,6 +27,11 @@ const NOISY = new Set([
   'sun', 'weather', 'update', 'zone', 'tts', 'stt', 'conversation', 'event', 'button', 'input_button', 'ai_task',
   'todo', 'calendar', 'persistent_notification', 'notify', 'number', 'select', 'text', 'time', 'date', 'datetime',
 ]);
+/** Entities whose changes are plumbing, never worth a line. Everything else is activity. */
+const EVENT_SKIP = new Set(['tts', 'stt', 'conversation', 'ai_task', 'time', 'date', 'datetime', 'persistent_notification']);
+/** Numeric sensors only speak on a real move (10%, at least 1 unit... or 0.5 for small values) and at most every 5 min. */
+export const NUMERIC_COOLDOWN_MS = 5 * 60_000;
+export const MAX_LINES_PER_POLL = 8;
 const CONTACT_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
 
 export const domainOf = (id: string): string => id.slice(0, id.indexOf('.'));
@@ -183,11 +188,33 @@ export class HaTracker {
     return true;
   }
 
+  private lastNumeric = new Map<string, number>();
+
+  /** One line for any entity whose state changed, or undefined when it is not worth saying. */
+  private generic(s: HaState, from: string, to: string, who: string, now: number): { level: 'info' | 'warn'; text: string } | undefined {
+    const bad = (v: string) => v === 'unavailable' || v === 'unknown';
+    if (bad(to)) return bad(from) ? undefined : { level: 'warn', text: `${who} went ${to}` };
+    if (bad(from)) return { level: 'info', text: `${who} is back (${to})` };
+    const a = num(from);
+    const b = num(to);
+    if (a !== undefined && b !== undefined) {
+      const t = this.lastNumeric.get(s.entity_id);
+      if (t !== undefined && now - t < NUMERIC_COOLDOWN_MS) return undefined;
+      if (Math.abs(b - a) < Math.max(0.1 * Math.abs(a), Math.abs(a) < 10 ? 0.5 : 1)) return undefined;
+      this.lastNumeric.set(s.entity_id, now);
+      const unit = String(s.attributes?.unit_of_measurement ?? '');
+      return { level: 'info', text: `${who}: ${from} → ${to}${unit ? ` ${unit}` : ''}` };
+    }
+    if (to === 'on') return { level: 'info', text: `${who} turned on` };
+    if (to === 'off') return { level: 'info', text: `${who} turned off` };
+    return { level: 'info', text: `${who}: ${from} → ${to}` };
+  }
+
   update(all: HaState[], opts: HaOpts, now = Date.now()): NewEvent[] {
     const cur = new Map<string, Seen>();
     const states = new Map<string, HaState>();
     for (const s of all) {
-      if (isNoisy(s)) continue;
+      if (EVENT_SKIP.has(domainOf(s.entity_id))) continue;
       cur.set(s.entity_id, { state: s.state, triggered: String(s.attributes?.last_triggered ?? '') });
       states.set(s.entity_id, s);
     }
@@ -202,6 +229,7 @@ export class HaTracker {
     const name = (s: HaState, fallback: string) => (opts.showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : fallback);
     const usable = (v: string) => v !== 'unavailable' && v !== 'unknown';
 
+    const lines: { level: 'info' | 'warn'; text: string }[] = [];
     let added = 0;
     let newlyGone = 0;
     for (const [id, now_] of cur) {
@@ -222,8 +250,17 @@ export class HaTracker {
         push(id, 'info', `${what} ${now_.state === 'on' ? 'opened' : 'closed'}`);
       } else if (d === 'automation' && now_.triggered && old.triggered !== now_.triggered) {
         push(id, 'info', opts.showNames ? `automation ${name(s, '')} triggered` : 'an automation triggered');
+      } else if (old.state !== now_.state) {
+        const line = this.generic(s, old.state, now_.state, name(s, `a ${d.replace(/_/g, ' ')}`), now);
+        if (line) lines.push(line);
       }
     }
+    // Everything else that changed: not suppressed by the per-entity cooldown (a light flicked on then off must show
+    // both), but capped per poll so a scene change or an HA restart cannot flood the log.
+    // A bulk outage (HA restarting, an integration dropping) is one digest line below, not one line per entity.
+    if (newlyGone >= 3) for (let i = lines.length - 1; i >= 0; i--) if (lines[i].text.endsWith('went unavailable')) lines.splice(i, 1);
+    for (const l of lines.slice(0, MAX_LINES_PER_POLL)) out.push({ source: 'homeassistant', level: l.level, text: l.text, target: SUMMARY_REF });
+    if (lines.length > MAX_LINES_PER_POLL) push('digest:more', 'info', `${lines.length - MAX_LINES_PER_POLL} more changes in the house`);
 
     // Bulk lines: one per kind, named only for a handful and only when names are on.
     if (added > 0) {
