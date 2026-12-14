@@ -1,3 +1,4 @@
+import type { Display } from '@labsky/model';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -15,12 +16,25 @@ function validTz(tz: string | undefined): string {
   }
 }
 
+/** Render defaults sent to the page (see `Display` in the model). Invalid values are dropped, not guessed at. */
+export function parseDisplay(e: Record<string, string | undefined>): Display {
+  const out: Display = {};
+  const fps = Number(e.LABSKY_FPS);
+  if (Number.isFinite(fps) && fps >= 10) out.fps = Math.min(240, Math.round(fps));
+  const q = (e.LABSKY_QUALITY_TIER ?? '').trim().toLowerCase();
+  if (/^([0-4]|auto)$/.test(q)) out.q = q;
+  const qmax = (e.LABSKY_QUALITY_MAX ?? '').trim();
+  if (/^[0-4]$/.test(qmax)) out.qmax = qmax;
+  return out;
+}
+
 export const config = {
   port: Number(env.PORT ?? 8080),
   host: env.LISTEN_HOST ?? '0.0.0.0',
   site: env.LABSKY_SITE_NAME ?? 'homelab',
   /** Display time zone: TZ if it is a valid IANA name, else the process's own. */
   tz: validTz(env.TZ),
+  display: parseDisplay(env),
   demo: flag(env.DEMO),
   /** POST /api/events is off unless a token is set. */
   eventToken: env.LABSKY_EVENT_TOKEN ?? '',

@@ -75,11 +75,22 @@ export interface SourceStatus {
   lastOk?: number;
 }
 
+export interface Display {
+  /** Frame-rate cap (>= 10). Snaps down to the screen's refresh rate divided by a whole number (60 Hz: 30, 20, 15). */
+  fps?: number;
+  /** Pin one render tier '0'..'4', or 'auto' for the capability guess plus runtime governor. */
+  q?: string;
+  /** Highest tier the auto governor may climb to, '0'..'4'. */
+  qmax?: string;
+}
+
 export interface Snapshot {
   rev: number;
   site: string;
   /** IANA time zone the server runs in (from TZ); the page shows times in it, not the browser's. */
   tz?: string;
+  /** Render defaults for every screen this server feeds (LABSKY_FPS etc.); URL parameters on the page win over them. */
+  display?: Display;
   entities: Entity[];
   edges: Edge[];
   events: LabEvent[];

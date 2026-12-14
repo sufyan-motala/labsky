@@ -1,5 +1,5 @@
 import { config } from './config.ts';
-import type { Delta, Edge, Entity, EntityPatch, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
+import type { Delta, Display, Edge, Entity, EntityPatch, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
 import { quantiseEdge, quantiseEntity } from './quantise.ts';
 
@@ -58,6 +58,7 @@ export const MAX_EVENT_AGE_MS = config.eventMaxAgeHours * 3600 * 1000;
 export class Store {
   site: string;
   tz: string;
+  display: Display;
   rev = 0;
   private order: string[]; // adapter registration order: earlier sources win stitching ties
   private raw = new Map<string, { entities: Entity[]; edges: Edge[]; json: string; edgesJson: string }>();
@@ -82,9 +83,10 @@ export class Store {
    * `sourceOrder` is the adapter registration order (pass the adapter ids). A source missing from it is ordered
    * after all listed ones, by its first `applyResult` call.
    */
-  constructor(site: string, sourceOrder: string[] = [], tz = '') {
+  constructor(site: string, sourceOrder: string[] = [], tz = '', display: Display = {}) {
     this.site = site;
     this.tz = tz;
+    this.display = display;
     this.order = [...sourceOrder];
   }
 
@@ -188,6 +190,7 @@ export class Store {
       rev: this.rev,
       site: this.site,
       ...(this.tz ? { tz: this.tz } : {}),
+      ...(Object.keys(this.display).length ? { display: this.display } : {}),
       entities: [...this.entities.values()],
       edges: this.edges,
       events: this.events.filter((e) => e.id < cut).slice(-60),

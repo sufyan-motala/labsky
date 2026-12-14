@@ -94,6 +94,9 @@ All configuration is environment variables. Everything is optional.
 | `PORT` | `8080` | HTTP port. |
 | `LISTEN_HOST` | `0.0.0.0` | Address to bind. |
 | `LABSKY_SITE_NAME` | `homelab` | Name shown in the HUD. |
+| `LABSKY_FPS` | uncapped | Frame-rate cap for every screen this server feeds (10 or more). It snaps down to the screen's refresh rate divided by a whole number, so on a 60 Hz screen you get 60, 30, 20 or 15. The `?fps=` URL parameter overrides it. |
+| `LABSKY_QUALITY_TIER` | `auto` | Pin one render tier `0`-`4` for every screen (`auto` = capability guess plus runtime governor). `?q=` overrides it. |
+| `LABSKY_QUALITY_MAX` | `4` | Highest tier the auto governor may climb to. `?qmax=` overrides it. |
 | `DEMO` | off | `1` replaces real sources with a synthetic lab. |
 | `LABSKY_EVENT_TOKEN` | unset | Enables `POST /api/events` and is the bearer token it requires. |
 | `DOCKER_HOST` | unset | `tcp://host:2375` (for example a socket proxy) or `unix:///path/to/docker.sock`. |
@@ -194,7 +197,7 @@ Full contract and more examples (Python, Home Assistant, GitHub Actions): [docs/
   `chromium --kiosk --noerrdialogs --disable-infobars --check-for-update-interval=31536000 http://labsky.local:8080`
 - URL parameters:
   - `?quality=low` or `?quality=high` overrides the automatic quality level (`low` for weak integrated GPUs).
-  - `?fps=30` caps the frame rate, which halves GPU load and heat on small machines.
+  - `?fps=30` caps the frame rate, which halves GPU load and heat on small machines. To set it for every screen at once, use `LABSKY_FPS=30` in the compose file (the page picks it up on its next load).
   - `?scene=0` turns the 3D scene off and shows only the HUD and terminal.
 - Parameters combine: `http://labsky.local:8080/?quality=low&fps=30`.
 - Any screen shape works (portrait half-screens included), and the layout follows live resizes.

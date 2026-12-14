@@ -1,5 +1,5 @@
 // Client-side mirror of the server universe: a Snapshot, then Deltas applied in order.
-import type { Delta, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
+import type { Delta, Display, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
 
 /** What changed in one apply, so renderers only redo what they must. */
 export interface Change {
@@ -32,6 +32,8 @@ export class Store {
   rev = 0;
   site = '';
   tz = '';
+  /** Server-side render defaults (LABSKY_FPS etc.); URL parameters override them. */
+  display: Display = {};
   entities = new Map<string, Entity>();
   edges: Edge[] = [];
   sources: SourceStatus[] = [];
@@ -70,6 +72,7 @@ export class Store {
     this.rev = s.rev;
     this.site = s.site;
     this.tz = s.tz || '';
+    this.display = s.display || {};
     this.entities = new Map(s.entities.map((e) => [e.id, e]));
     this.edges = s.edges || [];
     this.sources = s.sources || [];

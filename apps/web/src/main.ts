@@ -92,9 +92,9 @@ if (params.get('scene') !== '0' && webgl2()) {
         store,
         hud,
         quality: params.get('quality'),
-        q: params.get('q'),
-        qmax: params.get('qmax'),
-        fps: Number(params.get('fps')) || 0,
+        q: params.get('q') ?? store.display.q ?? null,
+        qmax: params.get('qmax') ?? store.display.qmax ?? null,
+        fps: Number(params.get('fps')) || store.display.fps || 0,
       }),
     )
     .catch((err) => {

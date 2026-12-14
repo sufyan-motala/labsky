@@ -43,6 +43,9 @@ services:
     environment:
       DOCKER_HOST: tcp://socket-proxy:2375
       LABSKY_SITE_NAME: homelab
+      # Optional render defaults for every screen (URL parameters win): cap the frame rate, pin a quality tier 0-4.
+      # LABSKY_FPS: 30
+      # LABSKY_QUALITY_TIER: 1
       # Uncomment to accept POST /api/events (use a long random string, e.g. `openssl rand -hex 32`).
       # LABSKY_EVENT_TOKEN: change-me
     ports:
