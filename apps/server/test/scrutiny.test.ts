@@ -25,7 +25,7 @@ test('scrutiny: devices become disks on the configured host', () => {
   assert.equal(sdc.source, 'scrutiny');
   assert.equal(sdc.category, 'storage');
   assert.equal(sdc.parent, 'key:host:big-box');
-  assert.deepEqual(sdc.keys, ['disk:0x5000c500aaaa0001']);
+  assert.deepEqual(sdc.keys, ['disk:0x5000c500aaaa0001', 'disk:serial0001']);
   assert.deepEqual(sdc.metrics, { temp: 30, size: 4000787030016, uptime: 44615 * 3600 });
   assert.equal(sdc.detail, 'ST4000DM004-2CV104 · 4.0 TB · 5425 rpm', 'drive sizes in decimal units, as printed on the label');
   assert.equal(by.get('scrutiny:disk/0x0000000000000001')!.detail, 'WDS100T3X0C-00SJG0 · 1.0 TB · NVMe');

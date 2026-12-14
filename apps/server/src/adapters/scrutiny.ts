@@ -8,6 +8,7 @@ import { baseUrl, fmtBytes, getJson } from './util.ts';
 
 export interface ScrutinyDevice {
   wwn: string;
+  serial_number?: string;
   device_name?: string;
   model_name?: string;
   label?: string; // set by the user in the Scrutiny UI
@@ -62,7 +63,7 @@ export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Enti
       // never collected yet: we cannot call it healthy
       status: smart?.collector_date ? scrutinyStatus(d.device_status) : why ? 'crit' : 'unknown',
       source: 'scrutiny',
-      keys: [`disk:${d.wwn.toLowerCase()}`],
+      keys: [`disk:${d.wwn.toLowerCase()}`, ...(d.serial_number ? [`disk:${d.serial_number.toLowerCase()}`] : [])], // Unraid exposes serials, not WWNs
       category: 'storage',
       metrics,
       detail: [d.model_name, d.capacity && fmtBytes(d.capacity, 1000), kind, why].filter(Boolean).join(' · '),

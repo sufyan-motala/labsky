@@ -29,6 +29,8 @@ export const config = {
     url: env.PROMETHEUS_URL ?? '',
     intervalMs: Number(env.LABSKY_PROMETHEUS_INTERVAL ?? 15000),
     hostLabel: env.LABSKY_PROMETHEUS_HOST_LABEL,
+    clientNames: flag(env.LABSKY_PROMETHEUS_CLIENT_NAMES), // off: the wall never shows client hostnames
+    maxClients: Number(env.LABSKY_PROMETHEUS_MAX_CLIENTS ?? 40),
   },
   scrutiny: {
     url: env.SCRUTINY_URL ?? '',
