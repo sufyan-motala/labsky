@@ -36,7 +36,7 @@ async function instantQuery(base: URL, expr: string, signal: AbortSignal): Promi
   return body.data?.resultType === 'vector' ? (body.data.result ?? []) : [];
 }
 
-export function createPrometheusAdapter(opts: { url: string; intervalMs: number; hostLabel?: string }): Adapter {
+export function createPrometheusAdapter(opts: { url: string; intervalMs: number; hostLabel?: string; clientNames?: boolean; maxClients?: number }): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
   const state = newTransitionState();
@@ -53,9 +53,9 @@ export function createPrometheusAdapter(opts: { url: string; intervalMs: number;
       else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
     }
     if (rejected === queries.length) throw new Error('prometheus rejected every query');
-    const result = mapPrometheus(data, { hostLabel: opts.hostLabel });
-    for (const e of transitions(state, result.entities)) emit?.(e);
-    return result;
+    const { entities, edges, clientIds } = mapPrometheus(data, { hostLabel: opts.hostLabel, clientNames: opts.clientNames, maxClients: opts.maxClients });
+    for (const e of transitions(state, entities, 5, clientIds)) emit?.(e);
+    return { entities, edges };
   }
 
   return {
