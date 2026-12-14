@@ -48,6 +48,8 @@ export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 const M = 'lsky_m';
 // Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
 const RATE = '15s';
+const SNMP_CPU_TICKS = ['ssCpuRawUser', 'ssCpuRawNice', 'ssCpuRawSystem', 'ssCpuRawIdle', 'ssCpuRawWait', 'ssCpuRawSoftIRQ'];
+const snmpRate = (m: string) => `sum by (name) (rate(${m}[${RATE}]))`;
 // The gateway's WAN interface, discovered rather than configured: unpoller labels every WAN series with its `port`
 // (UDM Pro: eth8 = WAN1, eth9 = WAN2), and snmp_exporter's if_mib names the same interface in `ifDescr`. Joining the two
 // follows a failover or a moved cable by itself. No snmp_exporter (or no unpoller) = empty result = the unpoller rate is used.
@@ -130,6 +132,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
     unifi: batch([
       ['uptime', `max by (${D}) (unpoller_device_uptime_seconds)`],
       ['cpu', `max by (${D}) (unpoller_device_cpu_utilization_ratio)`],
+      // Optional straight-from-the-device values over SNMP (snmp_exporter, net-snmp UCD/host MIBs; target label `name` = the UniFi
+      // device name). CPU: live tick rates (gateway, switch), else hrProcessorLoad (APs, a 1 min average). Win over unpoller's.
+      ['snmpCpu', `1 - ${snmpRate('ssCpuRawIdle')} / (${SNMP_CPU_TICKS.map(snmpRate).join(' + ')}) or avg by (name) (hrProcessorLoad) / 100`],
+      ['snmpTemp', 'max by (name) (lmTempSensorsValue{lmTempSensorsDevice="temp-CPU"}) / 1000'],
       ['temp', `max by (${D}) (unpoller_device_temperature_celsius)`],
       // Switches and gateways report per-port rates; access points report per-SSID (vap) byte counters.
       ['rx', `sum by (${D}) (unpoller_device_port_receive_rate_bytes) or sum by (${D}) (rate(unpoller_device_vap_receive_bytes_total[${RATE}]))`],
@@ -435,8 +441,8 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
       if (v !== undefined && Number.isFinite(v)) metrics[k] = f(v);
     };
     if (!offline) {
-      put('cpu', devMetric('cpu', m.name), round3);
-      put('temp', devMetric('temp', m.name), (n) => Math.round(n * 10) / 10);
+      put('cpu', devMetric('snmpCpu', m.name) ?? devMetric('cpu', m.name), round3);
+      put('temp', devMetric('snmpTemp', m.name) ?? devMetric('temp', m.name), (n) => Math.round(n * 10) / 10);
       put('uptime', uptime);
     }
     let status: Status = offline ? 'down' : 'ok';

@@ -340,3 +340,15 @@ test('UniFi: live SNMP WAN counters (snmp-exporter) win over unpoller\'s 20 s co
   assert.equal(core.metrics!.rx, 123456);
   assert.equal(core.metrics!.tx, 790);
 });
+
+test('UniFi: SNMP cpu and temperature (matched by device name) win over unpoller; absent = unpoller as before', () => {
+  assert.match(buildQueries().unifi, /1 - sum by \(name\) \(rate\(ssCpuRawIdle\[15s\]\)\)/);
+  const base = mapPrometheus(load(), { clientNames: true }).entities;
+  const data = load();
+  const gw = data.unifiDevices!.find((s) => /^(udm|ugw|usg|uxg|ucg|udr|uck)/i.test(s.metric.type ?? ''))!.metric.name;
+  data.unifi!.push({ metric: { lsky_m: 'snmpCpu', name: gw }, value: [1797126508.9, '0.4321'] }, { metric: { lsky_m: 'snmpTemp', name: gw }, value: [1797126508.9, '61.25'] });
+  const core = index(mapPrometheus(data, { clientNames: true }).entities).get('prom:core')!;
+  assert.equal(core.metrics!.cpu, 0.432);
+  assert.equal(core.metrics!.temp, 61.3);
+  assert.notEqual(index(base).get('prom:core')!.metrics!.cpu, 0.432);
+});
