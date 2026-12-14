@@ -326,3 +326,8 @@ test('UniFi: devices are capped but the gateway always survives', () => {
   assert.equal(entities.filter((e) => e.kind === 'device').length, 40);
   assert.equal(entities.filter((e) => e.kind === 'core').length, 1);
 });
+
+test('host temperature prefers CPU chips and only then falls back to the hottest sensor', () => {
+  const t = (buildQueries().node as string).split('\n').join(' ');
+  assert.match(t, /node_hwmon_temp_celsius\{chip=~"platform_coretemp\.\*\|\.\*k10temp\.\*\|\.\*cpu_thermal\.\*\|thermal_thermal_zone\.\*"\} > 5 < 120\) or max by/);
+});

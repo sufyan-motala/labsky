@@ -90,7 +90,9 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       ['memTotal', `sum by (${N}) (node_memory_MemTotal_bytes)`],
       ['load', `max by (${N}) (node_load1)`],
       // Disconnected sensors read -128/127/255 and some chips report 0: keep plausible readings only.
-      ['temp', `max by (${N}) (node_hwmon_temp_celsius > 5 < 120)`],
+      // The host's temperature is its CPU: a hotter NVMe or a sensor on another chip must not read as the host. CPU chips
+      // first (coretemp/k10temp/cpu_thermal/acpi zone); only a host with none of them falls back to the hottest sensor.
+      ['temp', `max by (${N}) (node_hwmon_temp_celsius{chip=~"platform_coretemp.*|.*k10temp.*|.*cpu_thermal.*|thermal_thermal_zone.*"} > 5 < 120) or max by (${N}) (node_hwmon_temp_celsius > 5 < 120)`],
       ['rx', `sum by (${N}) (rate(node_network_receive_bytes_total{${ifs}}[${RATE}]))`],
       ['tx', `sum by (${N}) (rate(node_network_transmit_bytes_total{${ifs}}[${RATE}]))`],
       ['disk', `max by (${N}) (1 - node_filesystem_avail_bytes{${fs}} / (node_filesystem_size_bytes{${fs}} > 0))`],
