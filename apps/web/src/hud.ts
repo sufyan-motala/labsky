@@ -13,7 +13,7 @@ export function fmtRate(bytesPerSec: number): string {
 
 /** Network throughput (WAN, links) in bits per second with decimal prefixes, as routers and Grafana print it: 1_250_000 B/s -> "10 Mb/s". */
 export function fmtBitRate(bytesPerSec: number, short = false): string {
-  const u = ['b', 'Kb', 'Mb', 'Gb', 'Tb'];
+  const u = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
   let n = bytesPerSec * 8;
   let i = 0;
   while (n >= 1000 && i < u.length - 1) {

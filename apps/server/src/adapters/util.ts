@@ -29,7 +29,7 @@ export const baseUrl = (url: string) => url.replace(/\/+$/, '');
 
 /** Network throughput the way routers and Grafana print it: bits per second, decimal prefixes. 1_250_000 B/s -> "10 Mb/s". */
 export function fmtBitRate(bytesPerSec: number): string {
-  const units = ['b', 'Kb', 'Mb', 'Gb', 'Tb'];
+  const units = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
   let n = bytesPerSec * 8;
   let i = 0;
   while (n >= 1000 && i < units.length - 1) {

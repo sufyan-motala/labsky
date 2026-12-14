@@ -11,7 +11,7 @@ test('byte formatting: card keeps one decimal below 100, header (short) drops it
   assert.equal(fmtRate(2.5 * 1024 * 1024), '2.5 MB/s');
   assert.equal(fmtBitRate(1_250_000), '10.0 Mb/s');
   assert.equal(fmtBitRate(1_250_000, true), '10 Mb/s');
-  assert.equal(fmtBitRate(5_000), '40.0 Kb/s');
+  assert.equal(fmtBitRate(5_000), '40.0 kb/s');
   assert.equal(fmtBitRate(0), '0 b/s');
   assert.equal(fmtBitRate(125_000_000), '1.0 Gb/s');
 });
