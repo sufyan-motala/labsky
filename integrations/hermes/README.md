@@ -11,6 +11,18 @@ jarvis  spawned 2 subagents
 jarvis  cron job heartbeat finished
 ```
 
+## What the wall shows when the agent is busy
+
+- **Subagents get bodies.** Each `delegate_task` child appears as a short-lived agent body (`jarvis-sub1`, `sub2`, ...)
+  orbiting the main agent. A beam runs from the main agent to it ("delegated a task to sub1"), the child's own tool
+  calls beam from *its* body, and when it finishes a beam runs back ("sub1 reported back (12s)", or a warn line if it
+  failed). A finished body lingers a few seconds and fades. Nested subagents hang off their parent. Only a short plain
+  role word (`leaf`, `orchestrator`) is ever shown; goals and summaries never leave the process.
+- **Profiles talk.** A terminal call like `hermes -p homelab chat ...` draws `homelab` as an agent, beams "asked
+  homelab" to it, and beams "homelab answered" back. Only the profile name is used. `LABSKY_PROFILE_FEED=0` turns this off.
+- Needs a labsky with `POST /api/agents` (the event token enabled). An older labsky answers 404 once and the plugin
+  stops asking; the lines still go out.
+
 ## Install
 
 1. On the labsky server, set `LABSKY_EVENT_TOKEN` (enables `POST /api/events`) and declare the agent body, e.g.

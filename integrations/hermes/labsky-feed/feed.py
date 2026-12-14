@@ -129,9 +129,12 @@ FLUSH_S = 1.0            # worker wake interval
 HTTP_TIMEOUT_S = 2.0
 MAX_AGE_S = 30.0         # activity older than this is stale; drop it instead of replaying it
 COALESCE_S = 3.0         # identical consecutive lines inside this window collapse into one
-RATE_PER_S = 2.0         # cap on lines per second (warn lines bypass)
-RATE_BURST = 4.0
+RATE_PER_S = 4.0         # cap on lines per second (warn lines bypass); a swarm of subagents talks a lot
+RATE_BURST = 8.0
 SNAPSHOT_TTL_S = 300.0   # entity labels cache
+AGENT_TTL_S = 120.0      # a subagent body fades this long after its last sign of life
+AGENT_REFRESH_S = 15.0   # keep-alive posts for a busy subagent are at most this often
+AGENT_LINGER_S = 8.0     # a finished subagent stays visible this long, so its report-back beam can be seen
 CONFIG_TTL_S = 30.0      # re-read env / .env this often (lets you enable without a restart)
 BACKOFF_MAX_S = 60.0
 SCAN_MAX_CHARS = 8000    # how much argument text the target matcher looks at
@@ -524,6 +527,11 @@ class Feed:
         self._backoff_until = 0.0
         self._backoff_s = 0.0
         self.child_sessions: deque = deque(maxlen=256)
+        self._agent_ops: deque = deque(maxlen=64)
+        self._agent_seen: dict = {}
+        self._agents_supported = True    # flips off if the server answers 404 (older labsky, or events API off)
+        self.session_agent: dict = {}    # child session id -> {name, actor, parent, label}
+        self._sub_n = 0
         self._jobs_cache: tuple[float, dict] = (-1.0, {})
         self.stats = {"sent": 0, "failed_posts": 0, "dropped": 0}
 
@@ -539,7 +547,35 @@ class Feed:
         return self._cfg
 
     # ----- producing -----
-    def emit(self, text: Optional[str], level: str = "info", target: Optional[str] = None) -> bool:
+    def next_sub(self) -> int:
+        self._sub_n = self._sub_n % 999 + 1
+        return self._sub_n
+
+    def register_agent(self, name: str, parent: Optional[str], label: Optional[str], ttl: float = AGENT_TTL_S) -> bool:
+        """Ask labsky to draw (or refresh) a short-lived agent body. Keep-alives are rate limited; short TTLs (fade-outs) are not."""
+        try:
+            cfg = self.config()
+            if not cfg.enabled or not self._agents_supported:
+                return False
+            now = self._clock()
+            if ttl >= AGENT_REFRESH_S and now - self._agent_seen.get(name, -1e9) < AGENT_REFRESH_S:
+                return False
+            if len(self._agent_seen) > 512:
+                self._agent_seen.clear()
+            self._agent_seen[name] = now
+            op = {"name": name, "ttl": ttl}
+            if parent:
+                op["parent"] = parent
+            if label:
+                op["label"] = label
+            with self._lock:
+                self._agent_ops.append(op)
+            self._ensure_thread()
+            return True
+        except Exception:
+            return False
+
+    def emit(self, text: Optional[str], level: str = "info", target: Optional[str] = None, actor: Optional[str] = None) -> bool:
         """Queue one line. Never raises, never blocks beyond a short lock."""
         try:
             if not text:
@@ -549,7 +585,7 @@ class Feed:
                 return False
             now = self._clock()
             with self._lock:
-                key = (text, level, target)
+                key = (text, level, target, actor)
                 if self._last == key and now - self._last_at < COALESCE_S:
                     return False
                 self._tokens = min(RATE_BURST, self._tokens + (now - self._tokens_at) * RATE_PER_S)
@@ -560,7 +596,7 @@ class Feed:
                         return False
                     self._tokens -= 1
                 self._last, self._last_at = key, now
-                ev = {"text": text, "source": cfg.source, "level": level, "actor": cfg.actor}
+                ev = {"text": text, "source": cfg.source, "level": level, "actor": actor or cfg.actor}
                 if target:
                     ev["target"] = target
                 if len(self._queue) == self._queue.maxlen:
@@ -607,6 +643,16 @@ class Feed:
         if now - self._index_at > SNAPSHOT_TTL_S and not idle:
             self._index_at = now
             self.refresh_index(cfg)
+        # Agent bodies first, so a beam to or from one finds it already in the sky.
+        ops = []
+        with self._lock:
+            while self._agent_ops and len(ops) < 10:
+                ops.append(self._agent_ops.popleft())
+        for op in ops:
+            code = self._post_json(cfg, "/api/agents", op)
+            if code == 404:
+                self._agents_supported = False  # this labsky has no agents API: stop asking, keep sending lines
+                break
         batch = []
         with self._lock:
             while self._queue and len(batch) < BATCH_MAX:
@@ -633,8 +679,11 @@ class Feed:
     _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # labsky is on the LAN: no proxies
 
     def _post(self, cfg: Config, batch: list) -> Optional[int]:
+        return self._post_json(cfg, "/api/events", batch)
+
+    def _post_json(self, cfg: Config, path: str, body: Any) -> Optional[int]:
         req = urllib.request.Request(
-            cfg.url + "/api/events", data=json.dumps(batch).encode("utf-8"), method="POST",
+            cfg.url + path, data=json.dumps(body).encode("utf-8"), method="POST",
             headers={"Authorization": "Bearer " + cfg.token, "Content-Type": "application/json"})
         try:
             with self._opener.open(req, timeout=HTTP_TIMEOUT_S) as res:
@@ -737,21 +786,52 @@ class Handlers:
     def __init__(self, feed: Feed):
         self.feed = feed
 
-    def on_tool_start(self, tool_name: str = "", args: Any = None, **_: Any) -> None:
+    def on_tool_start(self, tool_name: str = "", args: Any = None, session_id: Any = None, **_: Any) -> None:
         try:
             text, target = phrase_for_tool(self.feed, tool_name, args)
-            self.feed.emit(text, "info", target)
+            sub = self.feed.session_agent.get(session_id) if session_id else None
+            actor = None
+            if sub:
+                actor = sub["actor"]  # a subagent's own tool calls beam from its own body
+                self.feed.register_agent(sub["name"], sub["parent"], sub["label"])
+            self.feed.emit(text, "info", target, actor)
+            self._profile_call(tool_name, args, actor, done=False)
         except Exception:
             pass
 
-    def post_tool_call(self, tool_name: str = "", args: Any = None, status: Any = None, **_: Any) -> None:
+    def post_tool_call(self, tool_name: str = "", args: Any = None, status: Any = None, session_id: Any = None, **_: Any) -> None:
         try:
+            sub = self.feed.session_agent.get(session_id) if session_id else None
+            self._profile_call(tool_name, args, sub["actor"] if sub else None, done=True, failed=(status == "error"))
             if status != "error":
                 return
             tool, _a, app = _unwrap(str(tool_name or ""), args)
-            self.feed.emit(render(PHRASES["@tool_failed"], {"tool": app or tool}) or "a tool failed", "warn")
+            self.feed.emit(render(PHRASES["@tool_failed"], {"tool": app or tool}) or "a tool failed", "warn", None,
+                           sub["actor"] if sub else None)
         except Exception:
             pass
+
+    def _profile_call(self, tool_name: Any, args: Any, actor: Optional[str], done: bool, failed: bool = False) -> None:
+        """`hermes -p <profile> ...` in a terminal command is the main agent talking to another profile: draw that
+        profile as a short-lived agent, beam the question to it, and its answer back. Only the profile name is used."""
+        cfg = self.feed.config()
+        if not cfg.enabled or str(tool_name or "").split("__")[-1] != "terminal" or not isinstance(args, dict):
+            return
+        m = PROFILE_CALL.search(str(args.get("command") or "")[:2000])
+        if not m or _feature_off(self.feed, "LABSKY_PROFILE_FEED"):
+            return
+        profile = m.group(1)
+        agent_id = "agent:" + profile.lower()
+        me = actor or cfg.actor
+        if not done:
+            self.feed.register_agent(profile, me, profile, 180.0)
+            self.feed.emit(f"asked {profile}", "info", agent_id, me)
+        elif failed:
+            self.feed.emit(f"{profile} failed", "warn", me, agent_id)
+            self.feed.register_agent(profile, me, profile, AGENT_LINGER_S)
+        else:
+            self.feed.emit(f"{profile} answered", "info", me, agent_id)
+            self.feed.register_agent(profile, me, profile, AGENT_LINGER_S)
 
     def _is_child(self, session_id: Any) -> bool:
         return bool(session_id) and session_id in self.feed.child_sessions
@@ -787,20 +867,66 @@ class Handlers:
         except Exception:
             pass
 
-    def subagent_start(self, child_session_id: Any = None, **_: Any) -> None:
+    def subagent_start(self, child_session_id: Any = None, parent_session_id: Any = None, child_role: Any = None, **_: Any) -> None:
         # delegate_task already said "spawned N subagents"; remember the child so its own session start/end
-        # lines do not flood the wall.
+        # lines do not flood the wall, and give it a body of its own so the wall shows who is doing what.
         try:
-            if child_session_id:
-                self.feed.child_sessions.append(child_session_id)
+            if not child_session_id:
+                return
+            self.feed.child_sessions.append(child_session_id)
+            cfg = self.feed.config()
+            if not cfg.enabled:
+                return
+            n = self.feed.next_sub()
+            name = f"{cfg.source}-sub{n}"
+            parent = (self.feed.session_agent.get(parent_session_id) or {}).get("actor") or cfg.actor
+            label = f"sub{n}"
+            self.feed.session_agent[child_session_id] = {"name": name, "actor": "agent:" + name.lower(), "parent": parent, "label": label}
+            if len(self.feed.session_agent) > 256:
+                self.feed.session_agent.pop(next(iter(self.feed.session_agent)))
+            self.feed.register_agent(name, parent, label, AGENT_TTL_S)
+            role = safe_role(child_role)
+            self.feed.emit(f"delegated a task to {label}" + (f" ({role})" if role else ""), "info", "agent:" + name.lower(), parent)
         except Exception:
             pass
 
-    def subagent_stop(self, child_status: Any = None, **_: Any) -> None:
+    def subagent_stop(self, child_session_id: Any = None, child_status: Any = None, duration_ms: Any = None, **_: Any) -> None:
         try:
+            sub = self.feed.session_agent.pop(child_session_id, None) if child_session_id else None
+            if sub is None:  # a child we never saw start (plugin loaded mid-run): the plain line
+                if child_status == "failed":
+                    self.feed.emit(PHRASES["@subagent_failed"], "warn")
+                elif child_status == "completed":
+                    self.feed.emit(PHRASES["@subagent_done"])
+                return
+            secs = int(duration_ms) // 1000 if isinstance(duration_ms, (int, float)) and duration_ms >= 0 else None
+            took = f" ({secs}s)" if secs is not None else ""
             if child_status == "failed":
-                self.feed.emit(PHRASES["@subagent_failed"], "warn")
+                self.feed.emit(f"{sub['label']} failed", "warn", sub["parent"], sub["actor"])
             elif child_status == "completed":
-                self.feed.emit(PHRASES["@subagent_done"])
+                self.feed.emit(f"{sub['label']} reported back{took}", "info", sub["parent"], sub["actor"])
+            else:
+                self.feed.emit(f"{sub['label']} stopped", "info", sub["parent"], sub["actor"])
+            self.feed.register_agent(sub["name"], sub["parent"], sub["label"], AGENT_LINGER_S)  # fade out after the report
         except Exception:
             pass
+
+
+PROFILE_CALL = re.compile(r"\bhermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})\b")
+ROLE_OK = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
+
+
+def safe_role(role: Any) -> Optional[str]:
+    """A subagent's role is shown only when it is a short plain word (leaf, orchestrator); anything else is dropped."""
+    try:
+        r = str(role or "").strip().lower()
+        return r if ROLE_OK.match(r) and not looks_secret(r) else None
+    except Exception:
+        return None
+
+
+def _feature_off(feed: "Feed", name: str) -> bool:
+    try:
+        return (default_getter()(name) or "").strip().lower() in ("0", "false", "no", "off")
+    except Exception:
+        return False

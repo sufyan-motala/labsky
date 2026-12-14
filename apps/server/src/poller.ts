@@ -44,6 +44,14 @@ export class Poller {
     }
   }
 
+  /** Poll one adapter now (e.g. the agents list just changed). */
+  wakeOne(id: string): Promise<void> {
+    const a = this.adapters.find((x) => x.id === id);
+    if (!a || this.running.has(id)) return Promise.resolve();
+    clearTimeout(this.timers.get(id));
+    return this.run(a);
+  }
+
   private async run(a: Adapter): Promise<void> {
     if (this.stopped) return;
     this.running.add(a.id);

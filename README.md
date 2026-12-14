@@ -220,6 +220,16 @@ Ready-made feeders:
 - Cron outcomes: post one `warn` line when a job fails and one `info` line when it recovers, from the job's wrapper
   script or a small watcher that reads your scheduler's run log. Names only, never error text.
 
+### Short-lived agents and showtime
+
+`POST /api/agents` gives an agent (a subagent, a CI job) a body that fades out by itself, so a swarm of workers can
+appear, hand work to each other with beams, and disappear. See
+[docs/events-api.md](docs/events-api.md#short-lived-agents).
+
+`POST /api/showtime` lays a scripted, **clearly synthetic** busy-ness over your real lab for a few minutes, for
+screenshots and screen recordings. It is off unless the event token is set, it lists itself in the sources, it never
+fakes temperatures, and it ends by itself. See [docs/showtime.md](docs/showtime.md).
+
 ## Kiosk tips
 
 - Run Chromium full screen with no browser UI:

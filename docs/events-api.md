@@ -47,6 +47,29 @@ curl -s http://labsky.local:8080/api/snapshot | jq -r '.entities[] | "\(.id)\t\(
 A reference that does not match any body is not an error: the line still appears, without that end of the beam.
 References are resolved when the event arrives, and the stored event carries the resolved id.
 
+## Short-lived agents
+
+`POST /api/agents` (same bearer token, same rate limit) gives an agent a body that fades out by itself. It is for
+things that exist for seconds or minutes: a subagent, a CI job, a one-off script.
+
+```sh
+curl -fsS -X POST http://labsky.local:8080/api/agents \
+  -H "Authorization: Bearer $LABSKY_EVENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "ci-build", "parent": "host:build", "label": "build", "ttl": 90}'
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | required, `A-Za-z0-9._-`, up to 40 characters. The body is `agent:<name>` (lower-cased) and carries that key. |
+| `parent` | optional: an entity id or reference (`key:host:build`, `~atlas`); a bare `host:build` works too. |
+| `label` | optional text shown on the body, up to 40 characters. |
+| `ttl` | seconds until it fades unless refreshed by posting again: 3 to 3600, default 300. |
+
+The response is returned after the body exists, so an event posted right afterwards can already point at it.
+`DELETE /api/agents/<name>` removes one now. At most 32 short-lived agents exist at once. Agents declared with
+`LABSKY_AGENTS` are permanent and cannot be replaced or removed this way. Events with an `actor` and a `target` that
+are both agents draw a beam between them, which is how a swarm "talks".
+
 ## Agents
 
 To give an AI agent or automation its own body (a bright ringed planet that fires beams), declare it with

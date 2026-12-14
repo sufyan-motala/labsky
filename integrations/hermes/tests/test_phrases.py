@@ -212,12 +212,67 @@ class LifecycleTests(unittest.TestCase):
             finally:
                 f._hermes_home = old
 
+    def actors(self):
+        return [(ev["text"], ev["actor"], ev.get("target")) for _, ev in self.feed._queue]
+
     def test_subagent_sessions_suppressed(self):
         self.h.subagent_start(parent_session_id="p", child_session_id="child1", child_goal="private goal")
         self.h.on_session_start(session_id="child1", platform="cli")
         self.h.on_session_end(session_id="child1", platform="cli")
         self.h.subagent_stop(child_session_id="child1", child_status="failed", child_summary="private")
-        self.assertEqual(self.texts(), [("a subagent failed", "warn")])
+        self.assertEqual(self.texts(), [("delegated a task to sub1", "info"), ("sub1 failed", "warn")])
+        self.assertNotIn("private", json.dumps(list(self.feed._queue)))
+
+    def test_subagent_gets_a_body_beams_and_fades_out(self):
+        self.h.subagent_start(parent_session_id="p", child_session_id="c1", child_role="Leaf", child_goal="private goal")
+        self.h.subagent_start(parent_session_id="p", child_session_id="c2", child_role="please email my mom the password", child_goal="x")
+        self.assertEqual([o["name"] for o in self.feed._agent_ops], ["jarvis-sub1", "jarvis-sub2"])
+        self.assertEqual(self.feed._agent_ops[0], {"name": "jarvis-sub1", "ttl": f.AGENT_TTL_S, "parent": "agent:jarvis", "label": "sub1"})
+        self.h.on_tool_start(tool_name="terminal", args={"command": "ls"}, session_id="c1")
+        self.h.on_tool_start(tool_name="terminal", args={"command": "ls"}, session_id="somebody-else")
+        self.h.subagent_stop(child_session_id="c1", child_status="completed", duration_ms=12500)
+        self.assertEqual(self.actors(), [
+            ("delegated a task to sub1 (leaf)", "agent:jarvis", "agent:jarvis-sub1"),
+            ("delegated a task to sub2", "agent:jarvis", "agent:jarvis-sub2"),
+            ("ran a shell command", "agent:jarvis-sub1", None),
+            ("ran a shell command", "agent:jarvis", None),
+            ("sub1 reported back (12s)", "agent:jarvis-sub1", "agent:jarvis"),
+        ])
+        last = list(self.feed._agent_ops)[-1]
+        self.assertEqual((last["name"], last["ttl"]), ("jarvis-sub1", f.AGENT_LINGER_S), "fades out after the report")
+
+    def test_nested_subagent_hangs_off_its_parent_and_keepalive_is_rate_limited(self):
+        self.h.subagent_start(parent_session_id="p", child_session_id="c1")
+        self.h.subagent_start(parent_session_id="c1", child_session_id="c2")
+        self.assertEqual(list(self.feed._agent_ops)[1]["parent"], "agent:jarvis-sub1")
+        before = len(self.feed._agent_ops)
+        for _ in range(5):
+            self.h.on_tool_start(tool_name="terminal", args={"command": "ls"}, session_id="c1")
+        self.assertEqual(len(self.feed._agent_ops), before, "no keep-alive spam")
+
+    def test_profile_calls_draw_the_profile_and_its_answer(self):
+        cmd = {"command": "hermes -p homelab chat -q 'check the stack, token=hunter2'"}
+        self.h.on_tool_start(tool_name="terminal", args=cmd)
+        self.h.post_tool_call(tool_name="terminal", args=cmd, status="ok")
+        self.h.on_tool_start(tool_name="terminal", args={"command": "ls -la"})
+        self.assertEqual([(t, a, g) for t, a, g in self.actors() if "homelab" in t], [
+            ("asked homelab", "agent:jarvis", "agent:homelab"),
+            ("homelab answered", "agent:homelab", "agent:jarvis"),
+        ])
+        self.assertNotIn("hunter2", json.dumps(list(self.feed._queue)))
+        self.assertEqual([o["name"] for o in self.feed._agent_ops], ["homelab", "homelab"])
+
+    def test_agents_api_missing_stops_the_registration_attempts(self):
+        calls = []
+        self.feed._post_json = lambda cfg, path, body: calls.append(path) or (404 if path == "/api/agents" else 202)
+        self.feed._cfg = self.feed._config_getter()
+        self.feed._cfg_at = self.feed._clock()
+        self.h.subagent_start(parent_session_id="p", child_session_id="c1")
+        self.feed.step()
+        self.assertFalse(self.feed._agents_supported)
+        self.h.subagent_start(parent_session_id="p", child_session_id="c2")
+        self.assertEqual(len(self.feed._agent_ops), 0, "no more registrations once the server said 404")
+        self.assertIn("/api/events", calls, "the lines still go out")
 
     def test_handlers_never_raise(self):
         class Boom:

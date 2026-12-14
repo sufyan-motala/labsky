@@ -1,6 +1,6 @@
 import type { Config } from '../config.ts';
 import type { Adapter } from './types.ts';
-import { agentsAdapter } from './agents.ts';
+import { type AgentRegistry, agentsAdapter } from './agents.ts';
 import { demoAdapter } from './demo.ts';
 import { dockerAdapter } from './docker.ts';
 import { createPrometheusAdapter } from './prometheus.ts';
@@ -22,7 +22,7 @@ import { tautulliAdapter } from './tautulli.ts';
  * Every enabled data source. To add one: write adapters/<name>.ts returning an Adapter, then add a line here.
  * The order matters: it is the stitcher's registration order (earlier non-weak sources own merged bodies).
  */
-export function buildAdapters(config: Config): Adapter[] {
+export function buildAdapters(config: Config, agents?: AgentRegistry): Adapter[] {
   const list: Adapter[] = [];
   if (config.demo) list.push(demoAdapter());
   if (config.docker.enabled) list.push(dockerAdapter(config.docker));
@@ -43,6 +43,8 @@ export function buildAdapters(config: Config): Adapter[] {
   if (config.scrypted.url) list.push(scryptedAdapter(config.scrypted));
   if (config.subgen.url) list.push(subgenAdapter(config.subgen));
   if (config.homeassistant.url && config.homeassistant.token) list.push(homeassistantAdapter(config.homeassistant));
-  if (config.agents.trim()) list.push(agentsAdapter(config.agents));
+  // Permanent agents from LABSKY_AGENTS, plus short-lived ones when the event token turns on POST /api/agents.
+  if (agents && (config.agents.trim() || config.eventToken)) list.push(agentsAdapter(agents));
+  else if (config.agents.trim()) list.push(agentsAdapter(config.agents));
   return list;
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zc, gzip } from 'node:zlib';
 import { Hono } from 'hono';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { compress } from 'hono/compress';
 import { streamSSE } from 'hono/streaming';
@@ -13,6 +13,8 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import type { Snapshot } from '@labsky/model';
 import type { Config } from './config.ts';
 import { TokenBucket, tokenMatches, validateEvents } from './events.ts';
+import type { AgentRegistry } from './adapters/agents.ts';
+import type { Showtime } from './showtime.ts';
 import type { Store } from './store.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
@@ -44,7 +46,11 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export interface AppDeps {
   store: Store;
-  poller: { wake(): void };
+  poller: { wake(): void; wakeOne?(id: string): Promise<void> | void };
+  /** Short-lived agents (POST /api/agents). Absent: the endpoint answers 404. */
+  agents?: AgentRegistry;
+  /** Scripted synthetic busy-ness over the real lab (POST /api/showtime). Absent: 404. */
+  showtime?: Showtime;
   config: Pick<Config, 'eventToken' | 'webDist'>;
 }
 
@@ -104,7 +110,7 @@ const afterHeaders =
     fn(c.res.headers, c.res.status);
   };
 
-export function createApp({ store, poller, config }: AppDeps): Hono {
+export function createApp({ store, poller, config, agents, showtime }: AppDeps): Hono {
   const app = new Hono();
   const template = readIndex(config.webDist); // read once; a rebuilt web app needs a server restart
   const bucket = new TokenBucket(20, 50);
@@ -174,6 +180,65 @@ export function createApp({ store, poller, config }: AppDeps): Hono {
       return c.json({ accepted: ids.length, ids }, 202);
     },
   );
+
+  // The write-ish endpoints below share the events token and rate limit. They only add short-lived, clearly marked
+  // things (an agent body, a synthetic show); none of them can change the lab itself.
+  const guard = (c: Context): Response | null => {
+    if (!config.eventToken) return c.json({ error: 'not found' }, 404);
+    if (!bucket.take()) return c.json({ error: 'rate limited' }, 429);
+    if (!tokenMatches(c.req.header('Authorization'), config.eventToken)) {
+      c.header('WWW-Authenticate', 'Bearer');
+      return c.json({ error: 'unauthorized' }, 401);
+    }
+    return null;
+  };
+  const bodyJson = async (c: Context): Promise<Record<string, unknown> | null> => {
+    try {
+      const b = (await c.req.json()) as unknown;
+      return b && typeof b === 'object' && !Array.isArray(b) ? (b as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  };
+  const small = bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: 'body too large (max 4 KB)' }, 413) });
+
+  if (agents) {
+    app.post('/api/agents', small, async (c) => {
+      const denied = guard(c);
+      if (denied) return denied;
+      const body = await bodyJson(c);
+      if (!body) return c.json({ error: 'body must be a JSON object' }, 400);
+      const r = agents.upsert(body);
+      if (!r.ok) return c.json({ error: r.error }, 400);
+      await poller.wakeOne?.('agents'); // draw the body now: the caller's next event may point at it
+      return c.json({ name: r.name }, 200);
+    });
+    app.delete('/api/agents/:name', async (c) => {
+      const denied = guard(c);
+      if (denied) return denied;
+      const removed = agents.remove(c.req.param('name'));
+      if (removed) await poller.wakeOne?.('agents');
+      return removed ? c.body(null, 204) : c.json({ error: 'no such agent' }, 404);
+    });
+  }
+
+  if (showtime) {
+    app.get('/api/showtime', (c) => guard(c) ?? c.json(showtime.status()));
+    app.post('/api/showtime', small, async (c) => {
+      const denied = guard(c);
+      if (denied) return denied;
+      const body = (await bodyJson(c)) ?? {};
+      const seconds = body.seconds === undefined ? undefined : Number(body.seconds);
+      const intensity = body.intensity === undefined ? undefined : Number(body.intensity);
+      return c.json(showtime.start(seconds, intensity), 202);
+    });
+    app.delete('/api/showtime', (c) => {
+      const denied = guard(c);
+      if (denied) return denied;
+      showtime.stop();
+      return c.json(showtime.status());
+    });
+  }
 
   app.all('/api/*', (c) => c.json({ error: 'not found' }, 404));
 

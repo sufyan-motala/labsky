@@ -173,6 +173,11 @@ export class Store {
     return ev;
   }
 
+  /** Remove a source from the list (a temporary one, like showtime, that has ended). */
+  dropSource(id: string): void {
+    if (this.sources.delete(id)) this.sourcesDirty = true;
+  }
+
   getSource(id: string): SourceStatus | undefined {
     return this.sources.get(id);
   }
