@@ -117,7 +117,7 @@ test('cAdvisor: weak services keyed by container name, cpu as a fraction of the 
 
 test('UniFi: gateway is the core with WAN rates; devices and clients hang off it', () => {
   const data = load();
-  const { entities, edges } = mapPrometheus(data);
+  const { entities, edges } = mapPrometheus(data, { clientNames: true });
   const by = index(entities);
   const core = by.get('prom:core')!;
   assert.equal(core.kind, 'core');
@@ -196,7 +196,7 @@ test('DNS: Technitium becomes a weak service on the host with its address', () =
 });
 
 test('presets with no data contribute nothing; empty Prometheus = empty sky', () => {
-  assert.deepEqual(mapPrometheus({}), { entities: [], edges: [] });
+  assert.deepEqual(mapPrometheus({}), { entities: [], edges: [], clientIds: [] });
   const only = mapPrometheus({ probes: load().probes });
   assert.ok(only.entities.every((e) => e.kind === 'probe'));
 });
@@ -224,7 +224,7 @@ test('transitions: silent baseline, then state changes and new clients, capped p
     evs.map((e) => [e.level, e.text, e.target]),
     [
       ['crit', 'nimbus is down', 'prom:host:nimbus'],
-      ['info', 'New-Laptop joined the network', 'prom:client:02:00:00:00:99:99'],
+      ['info', 'client 99:99 joined the network', 'prom:client:02:00:00:00:99:99'],
       ['crit', 'Cloudflare probe failing', 'prom:probe:ping/1.1.1.1'],
     ],
   );
@@ -242,4 +242,87 @@ test('transitions: silent baseline, then state changes and new clients, capped p
   assert.equal(storm.length, 5);
   assert.ok(storm.slice(0, 4).every((e) => e.level === 'crit'));
   assert.match(storm[4].text, /^…and \d+ more changes$/);
+});
+
+const ser = (m: Record<string, string>, v: string | number = 1): PromSeries => ({ metric: m, value: [0, String(v)] });
+
+test('nvidia: a GPU near its slowdown threshold (or throttling) warns on the host; a cool one does not', () => {
+  const g = (k: string, v: number): PromSeries => ser({ lsky_m: k, host: 'atlas', uuid: 'u1' }, v);
+  const run = (extra: PromSeries[]) => {
+    const data = load();
+    data.gpu = [g('gpuTemp', 91), ...extra];
+    return index(mapPrometheus(data).entities).get('prom:host:atlas')!;
+  };
+  assert.equal(run([g('gpuTempMax', 95)]).status, 'warn', '91 is within 5 of a 95 slowdown');
+  assert.match(run([g('gpuTempMax', 95)]).detail!, /GPU hot 91/);
+  assert.equal(run([g('gpuTempMax', 105)]).status, 'ok', 'a card with a higher limit is not hot yet');
+  assert.equal(run([]).status, 'warn', 'no threshold reported: absolute fallback');
+  const cool = load();
+  cool.gpu = [g('gpuTemp', 60), g('gpuTempMax', 95)];
+  assert.equal(index(mapPrometheus(cool).entities).get('prom:host:atlas')!.status, 'ok');
+  const throttling = load();
+  throttling.gpu = [g('gpuTemp', 60), g('gpuThrottle', 1)];
+  assert.equal(index(mapPrometheus(throttling).entities).get('prom:host:atlas')!.status, 'warn');
+  // A GPU host node_exporter does not know: the weak decorating host carries the warning too.
+  const weak = load();
+  weak.nodeInfo = [];
+  weak.gpu = [g('gpuTemp', 91), g('gpuTempMax', 95)];
+  assert.equal(index(mapPrometheus(weak).entities).get('prom:host:atlas')!.status, 'warn');
+});
+
+test('cAdvisor: queries exclude nameless and path-like cgroups; containers are capped, biggest memory kept', () => {
+  const q = buildQueries().cadvisor;
+  assert.match(q, /name!=\"\"/);
+  assert.match(q, /name!~\"\.\*\/\.\*\|\[0-9a-f\]\{64\}\"/);
+  const data = load();
+  data.cadvisor = data.cadvisor!.filter((s) => s.metric.lsky_m === 'cores');
+  for (let i = 0; i < 120; i++) data.cadvisor.push(ser({ lsky_m: 'memBytes', name: `c${String(i).padStart(3, '0')}`, instance: 'x:1', job: 'cadvisor', host: 'atlas' }, 1000 + i));
+  const svcs = mapPrometheus(data).entities.filter((e) => e.id.startsWith('prom:svc:'));
+  assert.equal(svcs.length, 80);
+  assert.ok(svcs.some((e) => e.label === 'c119') && !svcs.some((e) => e.label === 'c000'));
+});
+
+test('UniFi: clients are anonymous by default, capped busiest-first, still all counted', () => {
+  const data = load();
+  const named = data.unifiClients!.find((s) => s.metric.name && !/^([0-9a-f]{2}:){5}/i.test(s.metric.name))!.metric.name;
+  const plain = mapPrometheus(data);
+  const labels = plain.entities.filter((e) => e.kind === 'client').map((e) => e.label);
+  assert.ok(!labels.includes(named), 'hostname hidden by default');
+  assert.ok(mapPrometheus(data, { clientNames: true }).entities.some((e) => e.kind === 'client' && e.label === named));
+
+  const capped = mapPrometheus(data, { maxClients: 2 });
+  const shown = capped.entities.filter((e) => e.kind === 'client');
+  assert.equal(shown.length, 2);
+  assert.equal(capped.clientIds.length, plain.clientIds.length, 'all clients tracked');
+  assert.equal(capped.entities.find((e) => e.kind === 'core')!.metrics!.clients, plain.entities.find((e) => e.kind === 'core')!.metrics!.clients);
+  const rate = (e: Entity) => (e.metrics!.rx ?? 0) + (e.metrics!.tx ?? 0);
+  const all = plain.entities.filter((e) => e.kind === 'client').map(rate).sort((a, b) => b - a);
+  assert.deepEqual(shown.map(rate).sort((a, b) => b - a), all.slice(0, 2));
+});
+
+test('transitions: the client display cap cannot fake a join', () => {
+  const st = newTransitionState();
+  const data = load();
+  const first = mapPrometheus(data, { maxClients: 1 });
+  transitions(st, first.entities, 5, first.clientIds);
+  const second = mapPrometheus(data, { maxClients: 2 }); // one more client now fits on screen
+  assert.deepEqual(transitions(st, second.entities, 5, second.clientIds).filter((e) => /joined/.test(e.text)), []);
+});
+
+test('blackbox: probes are capped, failing ones always kept', () => {
+  const data = load();
+  data.probes = [];
+  for (let i = 0; i < 100; i++) data.probes.push(ser({ lsky_m: 'up', job: 'ping', instance: `10.9.0.${i}` }, i === 99 ? 0 : 1));
+  const probes = mapPrometheus(data).entities.filter((e) => e.kind === 'probe');
+  assert.equal(probes.length, 60);
+  assert.ok(probes.some((e) => e.id === 'prom:probe:ping/10.9.0.99' && e.status === 'crit'));
+});
+
+test('UniFi: devices are capped but the gateway always survives', () => {
+  const data = load();
+  const base = data.unifiDevices![0].metric;
+  for (let i = 0; i < 60; i++) data.unifiDevices!.push(ser({ ...base, name: `zz-sw-${i}`, mac: `02:aa:00:00:00:${String(i).padStart(2, '0')}`, type: 'usw' }));
+  const { entities } = mapPrometheus(data);
+  assert.equal(entities.filter((e) => e.kind === 'device').length, 40);
+  assert.equal(entities.filter((e) => e.kind === 'core').length, 1);
 });

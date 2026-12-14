@@ -5,7 +5,9 @@ devices, clients, uptime probes and container metrics. There is nothing to map b
 for the metric names of one well-known exporter and contributes only when those metrics exist.
 
 - Code: `apps/server/src/adapters/prometheus.ts` (HTTP) and `prometheus-map.ts` (pure mapping, unit-tested).
-- Options: `url` (the Prometheus base URL, any path prefix kept), `intervalMs`, and optionally `hostLabel`.
+- Options: `url` (the Prometheus base URL, any path prefix kept), `intervalMs`, and optionally `hostLabel`, `clientNames`
+  (default off) and `maxClients` (default 40). The last two are adapter options; wiring them to env vars is up to
+  `config.ts`.
 - Read-only: it only calls `POST /api/v1/query` (instant queries, form-encoded).
 
 ## Cost per poll
@@ -73,11 +75,21 @@ adapters becomes one body on screen:
 
 ### NVIDIA GPU exporter (`nvidia_smi_*`, utkuozdemir/nvidia_gpu_exporter) -> host metrics
 
-`gpu` (utilization), `gpuMem` (used / total), `power` (W, summed over GPUs), `gpuTemp` (°C, hottest GPU). Several
+`gpu` (utilization), `gpuMem` (used / total), `power` (W, summed over GPUs), `gpuTemp` (°C, hottest GPU).
+
+**Hot GPU -> `warn`.** The host (or the weak GPU-only host) turns `warn`, with `GPU hot NN°C` in its detail, when a GPU
+is within 5 °C of its own `nvidia_smi_temperature_threshold_slowdown_celsius`, or 85 °C when the exporter reports no
+threshold, or whenever the driver reports thermal throttling (`nvidia_smi_clocks_event_reasons_{hw,sw}_thermal_slowdown`).
+
+Several
 GPUs on one host: utilization and memory are averaged. If a GPU series names no host and its address matches none, it
 is attached to the only host when there is exactly one, and skipped otherwise.
 
 ### cAdvisor (`container_*` with a `name` label) -> container services
+
+Only named containers count: series with an empty `name` (systemd slices, the root cgroup), names containing `/`, and
+bare 64-hex ids are filtered out in the query, so plain cgroups never become bodies. At most 80 containers are drawn
+(largest working set first).
 
 Id `prom:svc:<host>/<name>`, `weak`, keys `svc:<name>`. Metrics: `cpu` (rate of cpu seconds divided by the host's
 core count, from node_exporter or `machine_cpu_cores`; raw cores, clamped to 1, when neither is known), `memBytes`
@@ -90,19 +102,20 @@ they are recognised (they see `docker0`/`br-*`/`veth*`) and get no network numbe
   and `mac:<mac>`. `rx`/`tx` are the WAN rates (`unpoller_device_wan_{receive,transmit}_rate_bytes`, falling back to
   the site's `wan` subsystem), `latency` is the average WAN monitor ICMP latency, `clients` all clients. If the
   gateway is up but its WAN status is 0 it shows `warn`.
-- **Switches and access points**: kind `device`, id `prom:dev:<mac>`, parent the core, keys `mac:` and `ip:`.
+- **Switches and access points** (at most 40; the gateway is always kept): kind `device`, id `prom:dev:<mac>`, parent the core, keys `mac:` and `ip:`.
   `down` when the controller reports uptime 0 (offline). Metrics `cpu`, `temp`, `uptime`, `clients` (clients attached
   to it), `rx`/`tx` (port rates for switches, SSID byte counters for APs).
 - **Clients**: kind `client`, id `prom:client:<mac>`, parent the AP (`ap_name`) or switch (`sw_name`) they are on,
-  keys `mac:` and `ip:`. The label is the client's name, or its vendor (OUI) plus the last MAC bytes when UniFi only
-  knows the MAC. `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
+  keys `mac:` and `ip:`. **Hostnames are never shown by default**: the label is the vendor (OUI) plus the last MAC
+  bytes (`Apple f2:c1`, or `client f2:c1`). Set `clientNames: true` to use UniFi's client names. Only the `maxClients`
+  (40) busiest clients are drawn; all are still counted in `clients` and in join events (the cap never fakes a join). `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
 - **A client that is one of your node_exporter hosts** (same IP) is not drawn as a client: that would duplicate the
   galaxy, and sharing the `ip:` key would merge the host into a client. Instead the adapter emits a `net` edge from
   the AP/switch/gateway it is plugged into to `key:ip:<address>`, with the client's traffic as the rate.
 
 ### blackbox_exporter (`probe_success`) -> probes
 
-One probe per `job` + `instance`: id `prom:probe:<job>/<target>`, label the target's `name` label if your scrape
+One probe per `job` + `instance` (at most 60; failing probes are always kept): id `prom:probe:<job>/<target>`, label the target's `name` label if your scrape
 config sets one, else the target. `crit` when `probe_success` is 0. Metrics `up` (0/1) and `latency`
 (`probe_duration_seconds`). Parent:
 
