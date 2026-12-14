@@ -119,7 +119,7 @@ test('komodo: HTTP failure throws without leaking the secret', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response('no', { status: 401 })) as typeof fetch;
   try {
-    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 'topsecret', intervalMs: 1 });
+    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 'topsecret', hosts: '', intervalMs: 1 });
     await assert.rejects(a.poll(new AbortController().signal), (e: Error) => /401/.test(e.message) && !/topsecret/.test(e.message));
   } finally {
     globalThis.fetch = real;
