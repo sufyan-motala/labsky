@@ -1,6 +1,6 @@
 // Tautulli (Plex monitoring): stream counts and bandwidth on the Plex body, a terminal line per stream start/stop.
 // The wall screen is public in the house: lines never name titles or viewers unless TAUTULLI_SHOW_TITLES=1.
-import type { Entity } from '@labsky/model';
+import type { Edge, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
@@ -16,12 +16,19 @@ export interface TautulliSession {
   friendly_name?: string; // the viewer; only shown with showTitles
   video_full_resolution?: string; // source, e.g. 4k, 1080p
   stream_video_full_resolution?: string; // what is sent
+  state?: string; // playing | paused | buffering
+  location?: string; // lan | wan
+  bandwidth?: string | number; // kbit/s for this stream
+  transcode_hw_decoding?: string | number | boolean | null;
+  transcode_hw_encoding?: string | number | boolean | null;
+  transcode_hw_full_pipeline?: string | number | boolean | null;
 }
 
 export interface TautulliActivity {
   stream_count?: string | number;
   stream_count_transcode?: number;
   total_bandwidth?: number; // kbit/s
+  wan_bandwidth?: number; // kbit/s
   sessions?: TautulliSession[];
 }
 
@@ -52,14 +59,35 @@ export interface SessionInfo {
   how: string; // "direct play, 1080p"
   title: string;
   user: string;
+  decision: string; // direct play | direct stream | transcode (as worded in `how`)
+  state: string; // playing | paused | buffering
+  wan: boolean; // the viewer is outside the LAN: the stream arrives through the internet
+  hw: boolean; // the transcode runs on the GPU
+  bytesPerSec: number;
+  mediaType: string;
 }
+
+/** Options that tie the Plex body to the rest of the lab (all optional; defaults keep the old behaviour). */
+export interface MapOpts {
+  /** Name of the Plex container in Docker, when it is not `plex` (e.g. `binhex-plex`): adds the merge keys that join the two. */
+  container?: string;
+  /** Host name Plex runs on (as the other sources report it): orbit parent, and the target of hardware-transcode beams. */
+  host?: string;
+  showTitles?: boolean;
+  /** From get_history: plays started today and the watch time Tautulli words for it. */
+  playsToday?: number;
+}
+
+const MAX_STREAM_BODIES = 12;
+const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function mapTautulli(a: TautulliActivity): { entity: Entity; sessions: Map<string, SessionInfo> } {
+export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: Entity; sessions: Map<string, SessionInfo>; streams: Entity[]; edges: Edge[] } {
   const streams = Number(a.stream_count ?? a.sessions?.length ?? 0) || 0;
   const transcodes = Number(a.stream_count_transcode ?? 0) || 0;
   const sessions = new Map<string, SessionInfo>();
+  const bodies: Entity[] = [];
   for (const s of a.sessions ?? []) {
     const key = s.session_key ?? s.session_id;
     if (!key) continue;
@@ -71,31 +99,87 @@ export function mapTautulli(a: TautulliActivity): { entity: Entity; sessions: Ma
       const out = s.stream_video_full_resolution || src;
       quality = src && out && src !== out ? `${src} → ${out}` : out;
     }
-    sessions.set(String(key), { how: [decision, quality].filter(Boolean).join(', '), title: s.full_title ?? '', user: s.friendly_name ?? '' });
+    const info: SessionInfo = {
+      how: [decision, quality].filter(Boolean).join(', '),
+      title: s.full_title ?? '',
+      user: s.friendly_name ?? '',
+      decision,
+      state: s.state ?? 'playing',
+      wan: s.location === 'wan',
+      hw: decision === 'transcode' && (truthy(s.transcode_hw_decoding) || truthy(s.transcode_hw_encoding) || truthy(s.transcode_hw_full_pipeline)),
+      bytesPerSec: Math.round(((Number(s.bandwidth) || 0) * 1000) / 8),
+      mediaType: s.media_type ?? '',
+    };
+    sessions.set(String(key), info);
+    if (bodies.length < MAX_STREAM_BODIES) {
+      // One beacon per stream orbiting Plex. Named only when the wall may show titles; otherwise it is just "<how> stream".
+      bodies.push({
+        id: `tautulli:stream/${key}`,
+        kind: 'probe',
+        label: opts.showTitles && info.title ? info.title : `${info.decision} stream`,
+        status: info.state === 'buffering' ? 'warn' : 'ok',
+        source: 'tautulli',
+        parent: PLEX_ID,
+        category: 'media',
+        metrics: { tx: info.bytesPerSec },
+        detail: [info.how, info.wan ? 'remote' : 'local', info.state !== 'playing' ? info.state : '', info.hw ? 'GPU' : ''].filter(Boolean).join(' · '),
+      });
+    }
   }
+  const keys = ['app:plex', 'svc:plex'];
+  if (opts.container) keys.push(`svc:${opts.container.toLowerCase()}`);
+  const plays = opts.playsToday;
   const entity: Entity = {
     id: PLEX_ID,
     kind: 'service',
     label: 'plex',
     status: 'ok',
     source: 'tautulli',
-    keys: ['app:plex', 'svc:plex'],
+    keys,
     weak: true, // a Plex container (if Docker sees one) stays the primary body; this adds streams to it
     category: 'media',
-    metrics: { streams, transcodes, tx: Math.round(((a.total_bandwidth ?? 0) * 1000) / 8) },
-    detail: streams ? [plural(streams, 'stream'), transcodes && plural(transcodes, 'transcode')].filter(Boolean).join(' · ') : 'idle',
+    metrics: { streams, transcodes, tx: Math.round(((a.total_bandwidth ?? 0) * 1000) / 8), ...(plays !== undefined ? { playsToday: plays } : {}) },
+    detail: streams
+      ? [plural(streams, 'stream'), transcodes && plural(transcodes, 'transcode')].filter(Boolean).join(' · ')
+      : plays ? `idle · ${plural(plays, 'play')} today` : 'idle',
   };
-  return { entity, sessions };
+  if (opts.host) entity.parent = `key:host:${opts.host.toLowerCase()}`;
+
+  // Edges: remote viewers arrive through the gateway; a hardware transcode loads the host's GPU.
+  const edges: Edge[] = [];
+  const all = [...sessions.values()];
+  const wan = all.filter((i) => i.wan).reduce((n, i) => n + i.bytesPerSec, 0);
+  if (all.some((i) => i.wan)) edges.push({ id: 'tautulli:wan', from: 'key:core', to: PLEX_ID, kind: 'net', rate: wan || Math.round(((a.wan_bandwidth ?? 0) * 1000) / 8) });
+  if (opts.host && all.some((i) => i.hw)) {
+    edges.push({ id: 'tautulli:gpu', from: PLEX_ID, to: `key:host:${opts.host.toLowerCase()}`, kind: 'flow', rate: all.filter((i) => i.hw).reduce((n, i) => n + i.bytesPerSec, 0) });
+  }
+  return { entity, sessions, streams: bodies, edges };
 }
 
-/** Lines for sessions that appeared or ended since the last poll. `prev` undefined = first poll (no lines). */
-export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: Map<string, SessionInfo>, showTitles: boolean): NewEvent[] {
+/**
+ * Lines for what changed between two polls. `prev` undefined = first poll (no lines).
+ * Starts and ends as before; new: pause/resume/buffering, a direct stream turning into a transcode, and the moment a
+ * transcode moves onto the GPU (beamed from Plex to the host when `host` is known). A remote viewer's start line is
+ * beamed from the gateway, so you see them arrive through the internet.
+ */
+export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: Map<string, SessionInfo>, showTitles: boolean, host?: string): NewEvent[] {
   if (!prev) return [];
   const out: NewEvent[] = [];
-  const line = (text: string): NewEvent => ({ source: 'tautulli', level: 'info', text, target: PLEX_ID });
+  const line = (text: string, extra: Partial<NewEvent> = {}): NewEvent => ({ source: 'tautulli', level: 'info', text, target: PLEX_ID, ...extra });
+  const who = (s: SessionInfo) => (showTitles && s.title ? ` (${s.title})` : '');
   for (const [k, s] of next) {
-    if (prev.has(k)) continue;
-    out.push(line(showTitles && s.title ? `stream started: ${s.title} (${s.how})${s.user ? ` · ${s.user}` : ''}` : `stream started (${s.how})`));
+    const was = prev.get(k);
+    if (!was) {
+      out.push(line(showTitles && s.title ? `stream started: ${s.title} (${s.how})${s.user ? ` · ${s.user}` : ''}` : `stream started (${s.how})`, s.wan ? { actor: 'key:core' } : {}));
+      continue;
+    }
+    if (was.state !== s.state) {
+      if (s.state === 'buffering') out.push(line(`stream buffering${who(s)}`, { level: 'warn' }));
+      else if (s.state === 'paused') out.push(line(`stream paused${who(s)}`));
+      else if (s.state === 'playing') out.push(line(`stream resumed${who(s)}`));
+    }
+    if (was.decision !== 'transcode' && s.decision === 'transcode') out.push(line(`stream switched to transcode (${s.how})${who(s)}`, { level: 'warn' }));
+    if (!was.hw && s.hw && host) out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:host:${host.toLowerCase()}` }));
   }
   for (const [k, s] of prev) {
     if (next.has(k)) continue;
@@ -104,31 +188,84 @@ export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: 
   return out;
 }
 
+export interface RecentItem {
+  rating_key?: string | number;
+  media_type?: string;
+  title?: string;
+  grandparent_title?: string;
+  full_title?: string;
+}
+
+const MEDIA_WORD: Record<string, string> = { movie: 'movie', show: 'show', season: 'season', episode: 'episode', artist: 'artist', album: 'album', track: 'track' };
+
+/** "new on Plex" lines for items not seen before. First call (prev undefined) is a silent baseline. Returns the new seen-set too. */
+export function recentEvents(prev: Set<string> | undefined, rows: RecentItem[], showTitles: boolean): { seen: Set<string>; events: NewEvent[] } {
+  const seen = new Set(rows.map((r) => String(r.rating_key ?? '')).filter(Boolean));
+  if (!prev) return { seen, events: [] };
+  const events = rows
+    .filter((r) => r.rating_key !== undefined && !prev.has(String(r.rating_key)))
+    .reverse() // the API lists newest first; print oldest first
+    .map((r): NewEvent => {
+      const name = r.grandparent_title ? `${r.grandparent_title} · ${r.title ?? ''}` : (r.full_title ?? r.title ?? '');
+      const word = MEDIA_WORD[r.media_type ?? ''] ?? 'item';
+      return { source: 'tautulli', level: 'info', text: showTitles && name ? `new on Plex: ${name}` : `new ${word} added to Plex`, target: PLEX_ID };
+    });
+  return { seen: new Set([...prev, ...seen]), events };
+}
+
+const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
+const PLAYS_EVERY_MS = 300_000;
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
-  const url = `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=get_activity`;
+  const api = (cmd: string, extra = '') => `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=${cmd}${extra}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: Map<string, SessionInfo> | undefined;
-  const historyUrl = `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=get_history&length=5`;
+  let seen: Set<string> | undefined;
+  let recentAt = 0;
+  let playsAt = 0;
+  let plays: number | undefined;
   return {
     id: 'tautulli',
     label: 'Tautulli',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
-      const r = (await getJson<Envelope>(url, signal, 'tautulli')).response;
+      const r = (await getJson<Envelope>(api('get_activity'), signal, 'tautulli')).response;
       if (r?.result !== 'success' || !r.data) throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
-      const { entity, sessions } = mapTautulli(r.data);
-      if (!prev) {
-        // First successful poll: replay the latest finished streams. History is optional; failing here never fails the poll.
+      const now = Date.now();
+      // Optional extras never fail the poll: a Tautulli that lacks them still shows streams.
+      const optional = async <T>(url: string): Promise<T | undefined> => {
         try {
-          const h = (await getJson<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(historyUrl, signal, 'tautulli')).response?.data?.data;
-          for (const e of historySeed(h, cfg.showTitles)) emit?.(e);
+          return await getJson<T>(url, signal, 'tautulli');
         } catch {
           if (signal.aborted) throw new Error('tautulli: timed out');
+          return undefined;
+        }
+      };
+      if (!prev) {
+        // First successful poll: replay the latest finished streams.
+        const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(api('get_history', '&length=5'));
+        for (const e of historySeed(h?.response?.data?.data, cfg.showTitles)) emit?.(e);
+      }
+      if (now - playsAt >= PLAYS_EVERY_MS) {
+        playsAt = now;
+        const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(api('get_history', `&length=1&after=${localDay()}`));
+        if (typeof h?.response?.data?.recordsFiltered === 'number') plays = h.response.data.recordsFiltered;
+      }
+      if (now - recentAt >= RECENT_EVERY_MS) {
+        recentAt = now;
+        const ra = await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(api('get_recently_added', '&count=10'));
+        const rows = ra?.response?.data?.recently_added;
+        if (rows) {
+          const res = recentEvents(seen, rows, cfg.showTitles);
+          seen = res.seen;
+          for (const e of res.events) emit?.(e);
         }
       }
-      for (const e of sessionEvents(prev, sessions, cfg.showTitles)) emit?.(e);
+      const { entity, sessions, streams, edges } = mapTautulli(r.data, { container: cfg.container, host: cfg.host, showTitles: cfg.showTitles, playsToday: plays });
+      for (const e of sessionEvents(prev, sessions, cfg.showTitles, cfg.host)) emit?.(e);
       prev = sessions;
-      return { entities: [entity] };
+      return { entities: [entity, ...streams], edges };
     },
     start(e) {
       emit = e;

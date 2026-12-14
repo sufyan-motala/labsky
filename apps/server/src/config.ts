@@ -85,6 +85,8 @@ export const config = {
     url: env.TAUTULLI_URL ?? '',
     apiKey: env.TAUTULLI_API_KEY ?? '',
     showTitles: flag(env.TAUTULLI_SHOW_TITLES), // off: the wall never shows what people watch
+    container: env.TAUTULLI_CONTAINER ?? '', // the Plex container's name in Docker when it is not `plex` (e.g. binhex-plex)
+    host: env.TAUTULLI_HOST ?? '', // the host Plex runs on: orbit parent, and where hardware-transcode beams land
     intervalMs: Number(env.LABSKY_TAUTULLI_INTERVAL ?? 15000),
   },
   sabnzbd: {

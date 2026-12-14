@@ -120,6 +120,8 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_SCRUTINY_INTERVAL` | `60000` | Scrutiny poll interval in ms. |
 | `TAUTULLI_URL`, `TAUTULLI_API_KEY` | unset | Tautulli base URL and API key (Settings > Web Interface). Both enable Plex stream counts and stream start/stop lines. |
 | `TAUTULLI_SHOW_TITLES` | off | `1` adds titles and the viewer's name to stream lines. Off by default because the wall may be public. |
+| `TAUTULLI_CONTAINER` | unset | Name of the Plex container in Docker when it is not `plex` (e.g. `binhex-plex`). Without it the stream rings sit on a separate floating "plex" body instead of your Plex container. |
+| `TAUTULLI_HOST` | unset | Host name Plex runs on, as your other sources report it. Makes Plex orbit that host and lets hardware transcodes beam to it. |
 | `LABSKY_TAUTULLI_INTERVAL` | `15000` | Tautulli poll interval in ms. |
 | `SABNZBD_URL`, `SABNZBD_API_KEY` | unset | SABnzbd base URL and API key. Both enable download speed, queue and "download finished" lines. |
 | `SABNZBD_SHOW_NAMES` | off | `1` adds download names to the lines. |
@@ -171,7 +173,9 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
   add a UPS, a smart meter or an app's own `/metrics`. See [Custom queries](docs/prometheus.md#custom-queries)
 - **Scrutiny**: drive SMART health, temperature and age in each host's asteroid belt
 - **Unraid**: array, parity and cache drives, VMs, parity checks
-- **Tautulli**: Plex stream count and bandwidth on the Plex body, stream start/stop lines
+- **Tautulli**: Plex stream count and bandwidth on the Plex body, plus one beacon per stream (direct play, direct
+  stream or transcode), remote viewers arriving through the gateway, hardware transcodes beaming to the GPU host, start,
+  stop, pause, buffering and transcode-switch lines, "new on Plex" lines and plays today
 - **SABnzbd**: download speed and queue, "download finished" lines
 - **Radarr, Sonarr, Prowlarr, Bazarr, Seerr**: queues, missing items, indexer health, requests
 - **Komodo**: stack and server state, deploys, "update available"

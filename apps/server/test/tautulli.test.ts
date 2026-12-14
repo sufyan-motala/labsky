@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { type TautulliActivity, mapTautulli, sessionEvents } from '../src/adapters/tautulli.ts';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { type TautulliActivity, mapTautulli, recentEvents, sessionEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/tautulli/${n}`, import.meta.url), 'utf8')).response.data as TautulliActivity;
 const idle = fx('activity-idle.json');
@@ -59,4 +61,113 @@ test('tautulli: music has no resolution', () => {
   const track = { session_key: '9', media_type: 'track', transcode_decision: 'direct play', full_title: 'Artist - Song' };
   const { sessions } = mapTautulli({ ...idle, stream_count: '1', sessions: [track] });
   assert.deepEqual(sessionEvents(new Map(), sessions, false).map((e) => e.text), ['stream started (direct play, music)']);
+});
+
+const hwSession = { session_key: '21', media_type: 'movie', transcode_decision: 'transcode', state: 'playing', location: 'wan', bandwidth: '8000', transcode_hw_decoding: '1', transcode_hw_encoding: 1, video_full_resolution: '4k', stream_video_full_resolution: '1080p', full_title: 'Secret Film', friendly_name: 'Eve' };
+
+test('tautulli: container and host options join the Plex container and its host', () => {
+  const { entity } = mapTautulli(idle, { container: 'binhex-plex', host: 'The-Ark' });
+  assert.deepEqual(entity.keys, ['app:plex', 'svc:plex', 'svc:binhex-plex']);
+  assert.equal(entity.parent, 'key:host:the-ark');
+  assert.equal(mapTautulli(idle).entity.parent, undefined);
+});
+
+test('tautulli: one anonymous beacon per stream, named only with show-titles', () => {
+  const act = { ...busy, sessions: [...(busy.sessions ?? []), hwSession], stream_count: '3' };
+  const { streams, sessions } = mapTautulli(act);
+  assert.equal(streams.length, 3);
+  assert.equal(sessions.size, 3);
+  const hw = streams.find((e) => e.id === 'tautulli:stream/21');
+  assert.ok(hw);
+  assert.equal(hw.kind, 'probe');
+  assert.equal(hw.parent, 'tautulli:plex');
+  assert.equal(hw.label, 'transcode stream');
+  assert.equal(hw.metrics?.tx, 1_000_000);
+  assert.match(hw.detail ?? '', /remote/);
+  assert.match(hw.detail ?? '', /GPU/);
+  for (const e of streams) assert.doesNotMatch(JSON.stringify(e), /Secret Film|Eve|Alice|Bob/);
+  assert.equal(mapTautulli(act, { showTitles: true }).streams.find((e) => e.id === 'tautulli:stream/21')?.label, 'Secret Film');
+});
+
+test('tautulli: remote viewers draw a gateway edge; hardware transcodes draw a GPU edge only with a host', () => {
+  const act = { ...idle, stream_count: '1', sessions: [hwSession] };
+  const plain = mapTautulli(act);
+  assert.deepEqual(plain.edges.map((e) => e.id), ['tautulli:wan']);
+  assert.deepEqual(plain.edges[0], { id: 'tautulli:wan', from: 'key:core', to: 'tautulli:plex', kind: 'net', rate: 1_000_000 });
+  const withHost = mapTautulli(act, { host: 'the-ark' });
+  assert.deepEqual(withHost.edges.map((e) => [e.id, e.kind, e.to]), [['tautulli:wan', 'net', 'tautulli:plex'], ['tautulli:gpu', 'flow', 'key:host:the-ark']]);
+  assert.deepEqual(mapTautulli(idle, { host: 'the-ark' }).edges, []);
+});
+
+test('tautulli: plays today go in the metrics and the idle detail only when known', () => {
+  assert.equal(mapTautulli(idle, { playsToday: 3 }).entity.detail, 'idle · 3 plays today');
+  assert.equal(mapTautulli(idle, { playsToday: 1 }).entity.metrics?.playsToday, 1);
+  assert.equal(mapTautulli(idle, { playsToday: 0 }).entity.detail, 'idle');
+});
+
+test('tautulli: pause, resume, buffering, switch to transcode, GPU beam, remote start beam', () => {
+  const base = { session_key: '5', media_type: 'movie', transcode_decision: 'direct play', state: 'playing', location: 'lan', video_full_resolution: '1080p' };
+  const at = (o: object) => mapTautulli({ ...idle, stream_count: '1', sessions: [{ ...base, ...o }] }).sessions;
+  const text = (p: Map<string, any>, n: Map<string, any>, host?: string) => sessionEvents(p, n, false, host);
+  assert.deepEqual(text(at({}), at({ state: 'paused' })).map((e) => e.text), ['stream paused']);
+  assert.deepEqual(text(at({ state: 'paused' }), at({})).map((e) => e.text), ['stream resumed']);
+  const buf = text(at({}), at({ state: 'buffering' }));
+  assert.equal(buf[0].level, 'warn');
+  const sw = text(at({}), at({ transcode_decision: 'transcode' }));
+  assert.equal(sw[0].level, 'warn');
+  assert.match(sw[0].text, /switched to transcode/);
+  const gpu = text(at({ transcode_decision: 'transcode' }), at({ transcode_decision: 'transcode', transcode_hw_encoding: 1 }), 'the-ark');
+  assert.deepEqual(gpu.map((e) => [e.text, e.actor, e.target]), [['hardware transcode on the GPU', 'tautulli:plex', 'key:host:the-ark']]);
+  assert.deepEqual(text(at({ transcode_decision: 'transcode' }), at({ transcode_decision: 'transcode', transcode_hw_encoding: 1 })), [], 'no host: no GPU beam');
+  const remote = text(new Map(), at({ location: 'wan' }));
+  assert.equal(remote[0].actor, 'key:core');
+  assert.equal(text(new Map(), at({}))[0].actor, undefined);
+});
+
+test('tautulli: new library items print once; baseline silent; titles only when allowed', () => {
+  const rows = [
+    { rating_key: '3', media_type: 'movie', title: 'Film C', full_title: 'Film C' },
+    { rating_key: '2', media_type: 'episode', title: 'Pilot', grandparent_title: 'Show B' },
+    { rating_key: '1', media_type: 'season', title: 'Season 1' },
+  ];
+  const base = recentEvents(undefined, rows.slice(1), false);
+  assert.deepEqual(base.events, []);
+  const next = recentEvents(base.seen, rows, false);
+  assert.deepEqual(next.events.map((e) => e.text), ['new movie added to Plex']);
+  assert.deepEqual(recentEvents(base.seen, rows, true).events.map((e) => e.text), ['new on Plex: Film C']);
+  assert.deepEqual(recentEvents(next.seen, rows, false).events, []);
+  assert.equal(recentEvents(new Set(), [rows[1]], true).events[0].text, 'new on Plex: Show B · Pilot');
+});
+
+test('tautulli: adapter fetches activity, today\'s plays and recent items; extras failing never fail the poll', async () => {
+  const seen: string[] = [];
+  let recent: object[] = [{ rating_key: '1', media_type: 'movie', title: 'Old' }];
+  let extrasFail = false;
+  const srv = http.createServer((req, res) => {
+    const cmd = new URL(req.url ?? '', 'http://x').searchParams.get('cmd') ?? '';
+    seen.push(cmd);
+    const ok = (data: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ response: { result: 'success', data } }));
+    if (cmd === 'get_activity') return ok(idle);
+    if (extrasFail) return res.writeHead(500).end('{}');
+    if (cmd === 'get_history') return ok({ recordsFiltered: 4, data: [] });
+    if (cmd === 'get_recently_added') return ok({ recently_added: recent });
+    return ok({});
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+    const a = tautulliAdapter({ url, apiKey: 'k', showTitles: false, container: 'binhex-plex', host: 'the-ark', intervalMs: 1 });
+    const lines: string[] = [];
+    a.start?.((e) => lines.push(e.text));
+    const first = await a.poll(AbortSignal.timeout(2000));
+    assert.equal(first.entities[0].metrics?.playsToday, 4);
+    assert.ok(first.entities[0].keys?.includes('svc:binhex-plex'));
+    assert.ok(seen.includes('get_recently_added'));
+    assert.deepEqual(lines, []);
+    extrasFail = true;
+    const second = await a.poll(AbortSignal.timeout(2000));
+    assert.equal(second.entities[0].id, 'tautulli:plex');
+  } finally {
+    srv.close();
+  }
 });

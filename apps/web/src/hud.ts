@@ -687,6 +687,7 @@ function metricRows(e: Entity): string {
     h += `<i>net</i><s></s><b>↓${fmtBitRate(m.rx || 0)} ↑${fmtBitRate(m.tx || 0)}</b>`;
   if (m.dl != null) h += `<i>down</i><s></s><b>${fmtRate(m.dl)}</b>`;
   if (m.streams != null) h += `<i>streams</i><s></s><b>${Math.round(m.streams)}</b>`;
+  if (m.playsToday != null) h += `<i>plays today</i><s></s><b>${Math.round(m.playsToday)}</b>`;
   if (m.clients != null) h += `<i>clients</i><s></s><b>${Math.round(m.clients)}</b>`;
   if (m.qps != null) h += `<i>queries</i><s></s><b>${m.qps >= 100 ? Math.round(m.qps) : m.qps.toFixed(1)}/s</b>`;
   if (m.blocked != null) h += bar('blocked', m.blocked, Math.round(m.blocked * 100) + '%');
