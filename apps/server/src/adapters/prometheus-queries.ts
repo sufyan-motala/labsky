@@ -22,6 +22,9 @@ export interface QueryRule {
   detail?: string; // template
   category?: Category;
   weak: boolean;
+  bodies: boolean; // false = event-only: no bodies drawn, lines flare the `parent` body instead (keeps the sky uncluttered)
+  step?: number; // print an info line each time the (scaled) value has moved this far since the last line
+  eventText?: string; // template for those lines; `{prev}` and `{value}` plus series labels
   max: number; // series cap per rule
   warnAbove?: number;
   critAbove?: number;
@@ -35,6 +38,7 @@ const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const MAX_RULES = 20;
 const MAX_SERIES = 100;
 const MAX_QUERY_CHARS = 2000;
+const MAX_LINES = 6; // terminal lines per poll
 
 /** Validate user JSON into rules. Bad rules are skipped with a warning, never fatal (one typo must not blank the sky). */
 export function parseRules(json: string, warn: (m: string) => void = console.warn): QueryRule[] {
@@ -78,6 +82,9 @@ export function parseRules(json: string, warn: (m: string) => void = console.war
         detail: str(r.detail),
         category: r.category as Category | undefined,
         weak: r.weak === true,
+        bodies: r.bodies !== false,
+        step: num(r.step) !== undefined && (num(r.step) as number) > 0 ? num(r.step) : undefined,
+        eventText: str(r.eventText),
         max: Math.min(MAX_SERIES, Math.max(1, Math.floor(num(r.max) ?? 25))),
         warnAbove: num(r.warnAbove),
         critAbove: num(r.critAbove),
@@ -97,10 +104,10 @@ export function fmtValue(n: number): string {
 }
 
 /** Fill `{label}` placeholders. Returns undefined if any referenced label is missing/empty (so callers can drop the field). */
-function fill(tpl: string, labels: Record<string, string>, value: string): string | undefined {
+function fill(tpl: string, labels: Record<string, string>, value: string, prev?: string): string | undefined {
   let missing = false;
   const s = tpl.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, k: string) => {
-    const v = k === 'value' ? value : labels[k];
+    const v = k === 'value' ? value : k === 'prev' && prev !== undefined ? prev : labels[k];
     if (!v) missing = true;
     return v ?? '';
   });
@@ -116,8 +123,14 @@ export function statusFor(rule: QueryRule, v: number): Status {
 }
 
 /** One rule's series -> entities. Non-numeric values are skipped; ids come from the series' own labels so they are stable. */
-export function mapRule(rule: QueryRule, series: PromSeries[]): Entity[] {
-  const out: Entity[] = [];
+/** An entity plus the labels of the series it came from (templates for event lines need them). */
+export interface Mapped {
+  entity: Entity;
+  labels: Record<string, string>;
+}
+
+export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
+  const out: Mapped[] = [];
   const used = new Set<string>();
   const rows = series
     .map((s) => ({ s, v: Number(s.value?.[1]) * rule.scale }))
@@ -151,47 +164,90 @@ export function mapRule(rule: QueryRule, series: PromSeries[]): Entity[] {
     if (keys.length) e.keys = keys;
     if (rule.category) e.category = rule.category;
     if (rule.weak) e.weak = true;
-    out.push(e);
+    out.push({ entity: e, labels });
   }
   return out;
 }
 
-/** Terminal lines when a custom entity crosses into or out of warn/crit. Quiet on the first poll. Mutates `prev`. */
-export function ruleEvents(prev: Map<string, Status> | null, cur: Entity[], max = 5): NewEvent[] {
+export const mapRule = (rule: QueryRule, series: PromSeries[]): Entity[] => mapRuleSeries(rule, series).map((m) => m.entity);
+
+/** What the adapter remembers per entity between polls, to word transitions and judge "moved far enough". */
+export interface SeriesState {
+  status: Status;
+  emitted: number; // the value at the last line (or the baseline)
+  at: number; // ms of that line
+}
+
+export const STEP_GAP_MS = 60_000; // a noisy series never prints more than one step line a minute
+
+/**
+ * Terminal lines for one rule's entities. `state` holds last poll's per-entity memory and is updated in place. The first
+ * poll for a series is only a baseline, so a restart never replays the wall. Lines:
+ *  - entering warn/crit prints the detail at that level; back to ok prints "<label> back to normal";
+ *  - with `step`, an info line when the value has moved that far (at most one a minute per series).
+ * With `bodies: false` the beam targets the rule's `parent`, because the entity itself is not drawn.
+ */
+export function ruleEvents(rule: QueryRule, state: Map<string, SeriesState>, items: Mapped[], now: number, primed: boolean): NewEvent[] {
   const out: NewEvent[] = [];
-  const next = new Map(cur.map((e) => [e.id, e.status] as const));
-  if (prev) {
-    for (const e of cur) {
-      const was = prev.get(e.id) ?? 'ok';
-      if (was === e.status || out.length >= max) continue;
-      if (e.status === 'crit' || e.status === 'warn') out.push({ source: 'prometheus-queries', level: e.status, text: e.detail ?? e.label, target: e.id });
-      else if (e.status === 'ok' && (was === 'crit' || was === 'warn')) out.push({ source: 'prometheus-queries', level: 'info', text: `${e.label} back to normal`, target: e.id });
+  for (const { entity: e, labels } of items) {
+    const v = e.metrics?.[rule.metric] ?? 0;
+    const prev = state.get(e.id);
+    const target = rule.bodies ? e.id : e.parent;
+    const ev = (level: NewEvent['level'], text: string) => out.push({ source: 'prometheus-queries', level, text, ...(target ? { target } : {}) });
+    if (!prev) {
+      state.set(e.id, { status: e.status, emitted: v, at: now });
+      if (primed && (e.status === 'warn' || e.status === 'crit')) ev(e.status, e.detail ?? e.label);
+      continue;
+    }
+    if (prev.status !== e.status) {
+      if (e.status === 'warn' || e.status === 'crit') ev(e.status, e.detail ?? e.label);
+      else if (e.status === 'ok') ev('info', `${e.label} back to normal`);
+      prev.status = e.status;
+      prev.emitted = v;
+      prev.at = now;
+    } else if (rule.step !== undefined && Math.abs(v - prev.emitted) >= rule.step && now - prev.at >= STEP_GAP_MS) {
+      const text = fill(rule.eventText ?? '{label}: {prev}{unit} → {value}{unit}', { ...labels, label: e.label, unit: rule.unit }, fmtValue(v), fmtValue(prev.emitted));
+      ev('info', text ?? `${e.label}: ${fmtValue(prev.emitted)}${rule.unit} → ${fmtValue(v)}${rule.unit}`);
+      prev.emitted = v;
+      prev.at = now;
     }
   }
   return out;
 }
 
-export function createQueriesAdapter(opts: { url: string; intervalMs: number; rules: QueryRule[] }): Adapter {
+export function createQueriesAdapter(opts: { url: string; intervalMs: number; rules: QueryRule[]; now?: () => number }): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`);
-  const lastGood = new Map<string, Entity[]>(); // per rule: a rejected query keeps its previous bodies
-  let prevStatus: Map<string, Status> | null = null;
+  const now = opts.now ?? Date.now;
+  const lastGood = new Map<string, Mapped[]>(); // per rule: a rejected query keeps its previous bodies
+  const state = new Map<string, Map<string, SeriesState>>(); // per rule, per entity
+  let primed = false; // the first poll is a baseline: no lines
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
     const settled = await Promise.allSettled(opts.rules.map((r) => instantQuery(base, r.query, signal)));
     let rejected = 0;
     const entities: Entity[] = [];
+    const lines: NewEvent[] = [];
     for (let i = 0; i < settled.length; i++) {
       const rule = opts.rules[i];
       const r = settled[i];
-      if (r.status === 'fulfilled') lastGood.set(rule.name, mapRule(rule, r.value));
-      else if (r.reason instanceof QueryError) rejected++; // this rule sits the poll out; its last bodies stay
+      if (r.status === 'fulfilled') {
+        const items = mapRuleSeries(rule, r.value);
+        lastGood.set(rule.name, items);
+        const st = state.get(rule.name) ?? new Map<string, SeriesState>();
+        state.set(rule.name, st);
+        lines.push(...ruleEvents(rule, st, items, now(), primed));
+        for (const id of st.keys()) if (!items.some((m) => m.entity.id === id)) st.delete(id); // series that vanished
+      } else if (r.reason instanceof QueryError) rejected++; // this rule sits the poll out; its last bodies stay
       else throw r.reason; // unreachable / timed out: the poller keeps the last good picture
-      entities.push(...(lastGood.get(rule.name) ?? []));
+      if (rule.bodies) entities.push(...(lastGood.get(rule.name) ?? []).map((m) => m.entity));
     }
     if (rejected === opts.rules.length) throw new Error('prometheus-queries: every query was rejected');
-    for (const e of ruleEvents(prevStatus, entities)) emit?.(e);
-    prevStatus = new Map(entities.map((e) => [e.id, e.status] as const));
+    primed = true;
+    // Most severe first; at most MAX_LINES per poll so one bad moment cannot flood the terminal.
+    const rank = { crit: 0, warn: 1, info: 2 } as const;
+    lines.sort((a, b) => rank[a.level ?? 'info'] - rank[b.level ?? 'info']);
+    for (const e of lines.slice(0, MAX_LINES)) emit?.(e);
     return { entities };
   }
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createQueriesAdapter, fmtValue, mapRule, parseRules, ruleEvents, statusFor } from '../src/adapters/prometheus-queries.ts';
+import { type SeriesState, createQueriesAdapter, fmtValue, mapRule, mapRuleSeries, parseRules, ruleEvents, statusFor } from '../src/adapters/prometheus-queries.ts';
 
 const quiet = () => {};
 const ser = (metric: Record<string, string>, v: string) => ({ metric, value: [0, v] as [number, string] });
@@ -88,19 +88,56 @@ test('mapRule: series that slug alike still get distinct ids; max caps the list'
   assert.notEqual(es[0].id, es[1].id);
 });
 
-test('ruleEvents: silent on first poll, lines on entering/leaving warn or crit', () => {
-  const [r] = parseRules(JSON.stringify([{ name: 'b', query: 'q', label: 'battery', critBelow: 10 }]), quiet);
-  const low = mapRule(r, [ser({}, '5')]);
-  const ok = mapRule(r, [ser({}, '80')]);
-  assert.deepEqual(ruleEvents(null, low), []);
-  const prevOk = new Map(ok.map((e) => [e.id, e.status] as const));
-  const lines = ruleEvents(prevOk, low);
-  assert.equal(lines.length, 1);
-  assert.equal(lines[0].level, 'crit');
-  assert.equal(lines[0].target, low[0].id);
-  const prevLow = new Map(low.map((e) => [e.id, e.status] as const));
-  assert.equal(ruleEvents(prevLow, ok)[0].text, 'battery back to normal');
-  assert.deepEqual(ruleEvents(prevOk, ok), []);
+const rule1 = (o: object) => parseRules(JSON.stringify([{ name: 'r', query: 'q', ...o }]), quiet)[0];
+const items = (r: ReturnType<typeof rule1>, v: string, metric: Record<string, string> = {}) => mapRuleSeries(r, [ser(metric, v)]);
+
+test('ruleEvents: baseline is silent; entering and leaving crit print lines', () => {
+  const r = rule1({ label: 'battery', critBelow: 10 });
+  const st = new Map<string, SeriesState>();
+  assert.deepEqual(ruleEvents(r, st, items(r, '80'), 0, false), []);
+  const low = ruleEvents(r, st, items(r, '5'), 1000, true);
+  assert.equal(low.length, 1);
+  assert.equal(low[0].level, 'crit');
+  assert.equal(low[0].target, 'promq:r');
+  assert.equal(ruleEvents(r, st, items(r, '5'), 2000, true).length, 0); // still crit: no repeat
+  assert.equal(ruleEvents(r, st, items(r, '80'), 3000, true)[0].text, 'battery back to normal');
+});
+
+test('ruleEvents: a series that first appears already in crit is reported once primed, not at baseline', () => {
+  const r = rule1({ critAbove: 90 });
+  assert.deepEqual(ruleEvents(r, new Map(), items(r, '95'), 0, false), []);
+  assert.equal(ruleEvents(r, new Map(), items(r, '95'), 0, true).length, 1);
+});
+
+test('ruleEvents: step lines fire on a real move, are throttled to one a minute, and use eventText', () => {
+  const r = rule1({ label: '{host}', unit: '%', step: 20, eventText: '{host} CPU {prev}% -> {value}%' });
+  const st = new Map<string, SeriesState>();
+  const at = (v: string, t: number) => ruleEvents(r, st, items(r, v, { host: 'ark' }), t, true);
+  at('10', 0); // baseline
+  assert.deepEqual(at('25', 61_000), []); // moved 15 < step
+  const up = at('40', 62_000);
+  assert.equal(up.length, 1);
+  assert.equal(up[0].level, 'info');
+  assert.equal(up[0].text, 'ark CPU 10% -> 40%');
+  assert.deepEqual(at('90', 63_000), []); // big move, but under a minute since the last line
+  assert.equal(at('90', 123_000)[0].text, 'ark CPU 40% -> 90%');
+});
+
+test('ruleEvents: default step text; bodies:false targets the parent instead of the (undrawn) entity', () => {
+  const r = rule1({ label: 'GPU', unit: 'W', step: 10, bodies: false, parent: 'key:host:ark' });
+  const st = new Map<string, SeriesState>();
+  ruleEvents(r, st, items(r, '20'), 0, true);
+  const lines = ruleEvents(r, st, items(r, '80'), 70_000, true);
+  assert.equal(lines[0].text, 'GPU: 20W → 80W');
+  assert.equal(lines[0].target, 'key:host:ark');
+});
+
+test('parseRules: step must be positive; bodies defaults to true', () => {
+  const [a, b] = parseRules(JSON.stringify([{ name: 'a', query: 'q', step: -3 }, { name: 'b', query: 'q', step: 5, bodies: false }]), quiet);
+  assert.equal(a.step, undefined);
+  assert.equal(a.bodies, true);
+  assert.equal(b.step, 5);
+  assert.equal(b.bodies, false);
 });
 
 test('adapter: queries each rule, a rejected rule keeps its last bodies, unreachable throws', async () => {
@@ -127,6 +164,34 @@ test('adapter: queries each rule, a rejected rule keeps its last bodies, unreach
     assert.equal(second.entities.length, 2); // bad rule's last bodies kept
     mode = 'down';
     await assert.rejects(a.poll(AbortSignal.timeout(2000)), /prometheus/);
+  } finally {
+    srv.close();
+  }
+});
+
+test('adapter: event-only rules draw nothing but print lines; first poll is silent; lines are capped', async () => {
+  let val = '10';
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const result = Array.from({ length: 10 }, (_, i) => ({ metric: { n: String(i) }, value: [0, val] }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const rules = parseRules(JSON.stringify([{ name: 'ev', query: 'q', step: 5, bodies: false, max: 10 }]), quiet);
+    let clock = 0;
+    const a = createQueriesAdapter({ url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`, intervalMs: 1, rules, now: () => clock });
+    const lines: string[] = [];
+    a.start?.((e) => lines.push(e.text));
+    const first = await a.poll(AbortSignal.timeout(2000));
+    assert.deepEqual(first.entities, []); // event-only: no bodies
+    assert.equal(lines.length, 0); // baseline
+    val = '50';
+    clock = 120_000;
+    await a.poll(AbortSignal.timeout(2000));
+    assert.equal(lines.length, 6); // 10 series moved, capped at 6 lines
   } finally {
     srv.close();
   }

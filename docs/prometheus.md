@@ -187,6 +187,9 @@ interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
 | `keys` | none | Templates for merge keys (`["app:ups-{ups}"]`), lower-cased, up to 4. A key that needs a missing label is dropped. |
 | `category` | guessed | One of the colour families in `packages/model` (`media`, `ai`, `network`, `monitor`, `storage`, `home`, `web`, `data`, `infra`). |
 | `weak` | `false` | `true` = only fills gaps when merged with another source's body. |
+| `bodies` | `true` | `false` = event-only: nothing is drawn, the rule only prints lines, and its beams and flares land on the `parent` body instead. Use it to make the activity log livelier without adding bodies to the sky. |
+| `step` | none | Print an info line each time the scaled value has moved this far since the last line, at most one a minute per series. Counts and rates (`step: 1`, `step: 25` for a CPU percentage) turn into a running commentary. |
+| `eventText` | `<label>: <prev><unit> → <value><unit>` | Template for step lines. `{prev}`, `{value}`, `{label}`, `{unit}` and the series labels. |
 | `max` | `25` | Series kept per rule, highest value first. Hard cap 100. |
 | `warnAbove`, `critAbove`, `warnBelow`, `critBelow` | none | Thresholds on the scaled value (inclusive). `crit` beats `warn`. Otherwise the body is `ok`. |
 
@@ -197,8 +200,9 @@ Behaviour:
 - **A bad rule never blanks the sky.** Invalid rules are skipped at startup with a warning (at most 20 rules). If
   Prometheus rejects one expression at run time, that rule keeps its last bodies and the others carry on. If Prometheus
   is unreachable, the poll fails and the last good picture stays, like every other source.
-- **Events.** Entering `warn` or `crit` prints the detail line at that level, with a flare on the body; returning to
-  `ok` prints "<label> back to normal". The first poll is only a baseline, at most 5 lines per poll.
+- **Events.** Entering `warn` or `crit` prints the detail line at that level, with a flare on the target; returning to
+  `ok` prints "<label> back to normal"; `step` adds info lines for real movement. The first poll is only a baseline,
+  so a restart never replays the wall. At most 6 lines per poll, most severe first.
 - **Privacy.** Nothing is hidden for you: label templates print whatever the series labels contain. Keep sensitive
   labels out of `label` and `detail` if the wall is public.
 
