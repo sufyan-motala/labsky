@@ -1,7 +1,9 @@
 // Komodo (deploy tool): stack and server state plus deploy lines. Read API only: POST {url}/read with
 // {type, params}; never /execute. Stacks are weak bodies keyed `stack:<name>` so they merge with Docker's compose
 // projects; servers are weak `host:<name>`.
+import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
+import { hostKey } from './keys.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl } from './util.ts';
@@ -19,7 +21,30 @@ import {
   updateEvents,
 } from './komodo-map.ts';
 
+/** `Local=the-ark,x=y` -> Komodo server name (lower-cased) -> host name. */
+export function parseHostAliases(spec: string): Map<string, string> {
+  const m = new Map<string, string>();
+  for (const part of spec.split(',')) {
+    const [from, to] = part.split('=').map((x) => x.trim());
+    if (from && to) m.set(from.toLowerCase(), to);
+  }
+  return m;
+}
+
+/** Make Komodo's server/stack bodies point at the real host key, so they merge into that host instead of floating. */
+export function applyHostAliases(entities: Entity[], aliases: Map<string, string>): Entity[] {
+  if (!aliases.size) return entities;
+  const key = (name: string) => hostKey(aliases.get(name.toLowerCase()) ?? name);
+  return entities.map((e) => {
+    if (e.kind === 'host') return { ...e, label: aliases.get(e.label.toLowerCase()) ?? e.label, keys: [key(e.label)] };
+    const m = /^key:host:(.+)$/.exec(e.parent ?? '');
+    const real = m && [...aliases].find(([from]) => hostKey(from) === `host:${m[1]}`);
+    return real ? { ...e, parent: `key:${hostKey(real[1])}` } : e;
+  });
+}
+
 export function komodoAdapter(cfg: Config['komodo']): Adapter {
+  const aliases = parseHostAliases(cfg.hosts ?? '');
   const base = baseUrl(cfg.url);
   let emit: ((e: NewEvent) => void) | null = null;
   let seenUpdates: SeenUpdates | undefined;
@@ -83,7 +108,7 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
       }
       for (const ev of out) emit?.(ev);
 
-      return { entities: [...mapServers(servers, openAlertLevels(alerts ?? [])), ...mapStacks(stacks)] };
+      return { entities: applyHostAliases([...mapServers(servers, openAlertLevels(alerts ?? [])), ...mapStacks(stacks)], aliases) };
     },
     start(e) {
       emit = e;

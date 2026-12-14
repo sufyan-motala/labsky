@@ -116,7 +116,7 @@ All configuration is environment variables. Everything is optional.
 | `SABNZBD_URL`, `SABNZBD_API_KEY` | unset | SABnzbd base URL and API key. Both enable download speed, queue and "download finished" lines. |
 | `SABNZBD_SHOW_NAMES` | off | `1` adds download names to the lines. |
 | `LABSKY_SABNZBD_INTERVAL` | `10000` | SABnzbd poll interval in ms. |
-| `KOMODO_URL`, `KOMODO_API_KEY`, `KOMODO_API_SECRET` | unset | Komodo core URL and an API key pair. Read-only: stack/server state, deploys, "update available". |
+| `KOMODO_URL`, `KOMODO_API_KEY`, `KOMODO_API_SECRET`, `LABSKY_KOMODO_HOSTS` | unset | Komodo core URL and an API key pair; `LABSKY_KOMODO_HOSTS=Local=my-host` maps a Komodo server name to the host other sources report. Read-only: stack/server state, deploys, "update available". |
 | `LABSKY_GITHUB_REPOS`, `LABSKY_GITHUB_TOKEN` | unset | `owner/repo,owner/repo` to watch (CI runs, PRs, releases). The token is optional: public repos work without one (60 requests/hour, ETag-cached), a token is needed for private repos. |
 | `WIREGUARD_URL` + (`WIREGUARD_USER`, `WIREGUARD_PASSWORD`) or `WIREGUARD_API_KEY` | unset | wg-easy v15: peers connected and transfer. Basic auth user/password, or the Bearer password of its metrics endpoint (Admin > General > Metrics). `WIREGUARD_SHOW_NAMES=1` shows peer names. |
 | `SCRYPTED_URL`, `SCRYPTED_USER`/`SCRYPTED_PASSWORD` or `SCRYPTED_TOKEN` | unset | Scrypted liveness and login health only (its device API is an RPC socket). Post motion lines yourself via the events API. |

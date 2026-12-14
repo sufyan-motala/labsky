@@ -100,7 +100,7 @@ test('komodo: adapter reads only /read, sends the key pair, emits seeded lines o
     return new Response(JSON.stringify(body), { status: 200 });
   }) as typeof fetch;
   try {
-    const a = komodoAdapter({ url: 'http://komodo.test/', apiKey: 'k', apiSecret: 's', intervalMs: 1 });
+    const a = komodoAdapter({ url: 'http://komodo.test/', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
     const got: NewEvent[] = [];
     a.start?.((e) => got.push(e));
     const r = await a.poll(new AbortController().signal);
@@ -124,4 +124,20 @@ test('komodo: HTTP failure throws without leaking the secret', async () => {
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('komodo: host aliases point servers and stacks at the real host', async () => {
+  const { applyHostAliases, parseHostAliases } = await import('../src/adapters/komodo.ts');
+  const a = parseHostAliases('Local=the-ark');
+  const out = applyHostAliases(
+    [
+      { id: 'komodo:server/Local', kind: 'host', label: 'Local', status: 'ok', source: 'komodo', keys: ['host:local'], weak: true },
+      { id: 'komodo:stack/ops', kind: 'stack', label: 'ops', status: 'ok', source: 'komodo', parent: 'key:host:local', keys: ['stack:ops'], weak: true },
+    ],
+    a,
+  );
+  assert.deepEqual(out[0].keys, ['host:the-ark']);
+  assert.equal(out[0].label, 'the-ark');
+  assert.equal(out[1].parent, 'key:host:the-ark');
+  assert.equal(applyHostAliases(out, new Map()), out);
 });

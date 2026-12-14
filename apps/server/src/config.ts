@@ -85,7 +85,7 @@ export const config = {
     intervalMs: Number(env.LABSKY_SERVICES_INTERVAL ?? 20000),
   },
   /** Komodo (the deploy tool): stack/server state and update/deploy events. Key + secret = an API key pair. */
-  komodo: { url: env.KOMODO_URL ?? '', apiKey: env.KOMODO_API_KEY ?? '', apiSecret: env.KOMODO_API_SECRET ?? '', intervalMs: Number(env.LABSKY_KOMODO_INTERVAL ?? 15000) },
+  komodo: { url: env.KOMODO_URL ?? '', apiKey: env.KOMODO_API_KEY ?? '', apiSecret: env.KOMODO_API_SECRET ?? '', /** `KomodoName=host,...`: which real host a Komodo server name is (e.g. Komodo's default "Local"). */ hosts: env.LABSKY_KOMODO_HOSTS ?? '', intervalMs: Number(env.LABSKY_KOMODO_INTERVAL ?? 15000) },
   /** GitHub repos to watch: CI runs, PRs, releases. `owner/repo,owner/repo`. Token optional (needed for private repos, raises rate limit). */
   github: { repos: env.LABSKY_GITHUB_REPOS ?? '', token: env.LABSKY_GITHUB_TOKEN ?? '', intervalMs: Number(env.LABSKY_GITHUB_INTERVAL ?? 120000) },
   /** wg-easy (WireGuard): peers and transfer. Auth is whatever wg-easy needs (basic user+password, or an API key). */
