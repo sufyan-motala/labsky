@@ -4,6 +4,12 @@ import { agentsAdapter } from './agents.ts';
 import { demoAdapter } from './demo.ts';
 import { dockerAdapter } from './docker.ts';
 import { createPrometheusAdapter } from './prometheus.ts';
+import { komodoAdapter } from './komodo.ts';
+import { githubAdapter } from './github.ts';
+import { wireguardAdapter } from './wireguard.ts';
+import { scryptedAdapter } from './scrypted.ts';
+import { subgenAdapter } from './subgen.ts';
+import { homeassistantAdapter } from './homeassistant.ts';
 import { createArrAdapter, arrEnabled } from './arr.ts';
 import { createServicesAdapter, servicesEnabled } from './services.ts';
 import { unraidAdapter } from './unraid.ts';
@@ -26,6 +32,12 @@ export function buildAdapters(config: Config): Adapter[] {
   if (config.unraid.url && config.unraid.apiKey) list.push(unraidAdapter(config.unraid));
   if (arrEnabled(config.arr)) list.push(createArrAdapter(config.arr));
   if (servicesEnabled(config.services)) list.push(createServicesAdapter(config.services));
+  if (config.komodo.url && config.komodo.apiKey && config.komodo.apiSecret) list.push(komodoAdapter(config.komodo));
+  if (config.github.repos.trim()) list.push(githubAdapter(config.github));
+  if (config.wireguard.url) list.push(wireguardAdapter(config.wireguard));
+  if (config.scrypted.url) list.push(scryptedAdapter(config.scrypted));
+  if (config.subgen.url) list.push(subgenAdapter(config.subgen));
+  if (config.homeassistant.url && config.homeassistant.token) list.push(homeassistantAdapter(config.homeassistant));
   if (config.agents.trim()) list.push(agentsAdapter(config.agents));
   return list;
 }

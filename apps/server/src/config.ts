@@ -84,6 +84,18 @@ export const config = {
     cloudflaredMetricsUrl: env.CLOUDFLARED_METRICS_URL ?? '',
     intervalMs: Number(env.LABSKY_SERVICES_INTERVAL ?? 20000),
   },
+  /** Komodo (the deploy tool): stack/server state and update/deploy events. Key + secret = an API key pair. */
+  komodo: { url: env.KOMODO_URL ?? '', apiKey: env.KOMODO_API_KEY ?? '', apiSecret: env.KOMODO_API_SECRET ?? '', intervalMs: Number(env.LABSKY_KOMODO_INTERVAL ?? 15000) },
+  /** GitHub repos to watch: CI runs, PRs, releases. `owner/repo,owner/repo`. Token optional (needed for private repos, raises rate limit). */
+  github: { repos: env.LABSKY_GITHUB_REPOS ?? '', token: env.LABSKY_GITHUB_TOKEN ?? '', intervalMs: Number(env.LABSKY_GITHUB_INTERVAL ?? 120000) },
+  /** wg-easy (WireGuard): peers and transfer. Auth is whatever wg-easy needs (basic user+password, or an API key). */
+  wireguard: { url: env.WIREGUARD_URL ?? '', user: env.WIREGUARD_USER ?? '', password: env.WIREGUARD_PASSWORD ?? '', apiKey: env.WIREGUARD_API_KEY ?? '', showNames: flag(env.WIREGUARD_SHOW_NAMES), intervalMs: Number(env.LABSKY_WIREGUARD_INTERVAL ?? 10000) },
+  /** Scrypted (cameras/NVR): device state and motion/doorbell events. */
+  scrypted: { url: env.SCRYPTED_URL ?? '', user: env.SCRYPTED_USER ?? '', password: env.SCRYPTED_PASSWORD ?? '', token: env.SCRYPTED_TOKEN ?? '', showNames: flag(env.SCRYPTED_SHOW_NAMES), intervalMs: Number(env.LABSKY_SCRYPTED_INTERVAL ?? 10000) },
+  /** subgen (subtitle generation): job queue and completions. */
+  subgen: { url: env.SUBGEN_URL ?? '', showNames: flag(env.SUBGEN_SHOW_NAMES), intervalMs: Number(env.LABSKY_SUBGEN_INTERVAL ?? 10000) },
+  /** Home Assistant: summary + an optional entity allowlist (comma list of entity ids or domain.* globs). */
+  homeassistant: { url: env.HASS_URL ?? '', token: env.HASS_TOKEN ?? '', entities: env.LABSKY_HA_ENTITIES ?? '', showNames: flag(env.LABSKY_HA_SHOW_NAMES), intervalMs: Number(env.LABSKY_HA_INTERVAL ?? 10000) },
   /** `<name>@<parent ref>,...` -> agent bodies (see docs/events-api.md). */
   agents: env.LABSKY_AGENTS ?? '',
 };
