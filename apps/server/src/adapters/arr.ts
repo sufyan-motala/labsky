@@ -5,6 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl } from './util.ts';
+import { HourlyGate, digestEvent, digestText } from './digest.ts';
 import {
   type ArrApp,
   type BazarrHistoryRow,
@@ -15,7 +16,9 @@ import {
   type Paged,
   type SeerrCount,
   type SeerrRequest,
+  appId,
   bazarrEvents,
+  historyCounts,
   historyEvents,
   mapBazarr,
   mapProwlarr,
@@ -64,6 +67,7 @@ export function createArrAdapter(c: Cfg): Adapter {
   const since: Partial<Record<ArrApp, number>> = {};
   let bazarrSeen: Set<string> | undefined;
   const last = new Map<ArrApp, Entity>();
+  const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
 
   async function pollApp(app: ArrApp, signal: AbortSignal): Promise<Polled> {
     const a = c[app];
@@ -84,6 +88,12 @@ export function createArrAdapter(c: Cfg): Adapter {
         const rows = hist.records ?? [];
         const events = historyEvents(app, since[app], rows, c.showTitles);
         since[app] = Math.max(since[app] ?? 0, maxId(rows));
+        const gate = gates.get(app) ?? gates.set(app, new HourlyGate()).get(app)!;
+        if (gate.due()) {
+          const n = historyCounts(rows, Date.now());
+          const text = digestText(app, [[n.imported, 'imported'], [n.grabbed, 'grabbed']]);
+          if (text) events.push(digestEvent('arr', text, appId(app)));
+        }
         return { entity: mapRadarrSonarr(app, { queue, health, missing, library: lib.length }), events };
       }
       case 'prowlarr': {

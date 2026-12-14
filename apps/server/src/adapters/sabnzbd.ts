@@ -5,6 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, fmtBytes, getJson } from './util.ts';
+import { HourlyGate, digestEvent, digestText, newestOf, toMs } from './digest.ts';
 
 export interface SabQueue {
   status?: string; // Downloading | Idle | Paused | ...
@@ -19,6 +20,7 @@ export interface SabHistorySlot {
   name?: string;
   status?: string; // Completed | Failed | Queued | Verifying | Repairing | Extracting | Running | ...
   bytes?: number;
+  completed?: number; // unix seconds
 }
 
 export interface SabHistory {
@@ -49,9 +51,13 @@ export function mapSab(q: SabQueue): Entity {
 
 const FINAL: Record<string, true> = { Completed: true, Failed: true };
 
+/** Completed downloads in the hour before `now` (for the hourly digest). */
+export const completedLastHour = (slots: SabHistorySlot[] = [], now = Date.now()): number =>
+  slots.filter((s) => s.status === 'Completed' && (toMs(s.completed, 's') ?? 0) > now - 3600 * 1000).length;
+
 /**
- * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: remember
- * what is already there, say nothing. Items still post-processing are not "seen" until they finish.
+ * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: seed the
+ * log with the newest few (real completion times). Items still post-processing are not "seen" until they finish.
  */
 export function historyEvents(seen: Set<string> | undefined, slots: SabHistorySlot[] = [], showNames: boolean): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set<string>();
@@ -59,7 +65,7 @@ export function historyEvents(seen: Set<string> | undefined, slots: SabHistorySl
   for (const s of slots) {
     if (!FINAL[s.status ?? '']) continue;
     next.add(s.nzo_id);
-    if (!seen || seen.has(s.nzo_id)) continue;
+    if (seen?.has(s.nzo_id)) continue;
     const ok = s.status === 'Completed';
     const size = s.bytes ? fmtBytes(s.bytes) : '';
     const name = showNames && s.name ? `: ${s.name}` : '';
@@ -68,11 +74,12 @@ export function historyEvents(seen: Set<string> | undefined, slots: SabHistorySl
       level: ok ? 'info' : 'warn',
       text: `download ${ok ? 'finished' : 'failed'}${name}${size ? ` (${size})` : ''}`,
       target: SAB_ID,
+      ...(toMs(s.completed, 's') ? { ts: toMs(s.completed, 's') } : {}),
     });
   }
   // keep ids that scrolled out of the last-5 window too, so they never fire twice; bounded by the window anyway
   if (seen) for (const id of seen) if (next.size < 50) next.add(id);
-  return { events, seen: next };
+  return { events: seen ? events : newestOf(events), seen: next }; // first poll: seed with the newest few, real times
 }
 
 interface SabError {
@@ -84,6 +91,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   const api = (mode: string) => `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
+  const gate = new HourlyGate();
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
     if (r.status === false || r.error) throw new Error(`sabnzbd: ${(r.error ?? 'error').slice(0, 80)}`);
@@ -96,12 +104,17 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     async poll(signal) {
       const [q, h] = await Promise.all([
         getJson<{ queue?: SabQueue } & SabError>(api('queue'), signal, 'sabnzbd'),
-        getJson<{ history?: SabHistory } & SabError>(api('history&limit=5'), signal, 'sabnzbd'),
+        getJson<{ history?: SabHistory } & SabError>(api('history&limit=20'), signal, 'sabnzbd'),
       ]);
       const queue = check(q).queue;
       if (!queue) throw new Error('sabnzbd: no queue in response');
-      const r = historyEvents(seen, check(h).history?.slots, cfg.showNames);
+      const slots = check(h).history?.slots;
+      const r = historyEvents(seen, slots, cfg.showNames);
       for (const e of r.events) emit?.(e);
+      if (gate.due()) {
+        const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
+        if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
+      }
       seen = r.seen;
       return { entities: [mapSab(queue)] };
     },

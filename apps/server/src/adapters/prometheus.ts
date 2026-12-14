@@ -2,6 +2,7 @@
 // clients, probes and container metrics by built-in presets (see prometheus-map.ts and docs/prometheus.md).
 // Read-only: POST /api/v1/query only (POST so long batched expressions never hit URL length limits).
 import type { NewEvent } from '../store.ts';
+import { newSignalState, signals } from './prometheus-signals.ts';
 import type { Adapter, PollResult } from './types.ts';
 import {
   type PromData,
@@ -40,6 +41,7 @@ export function createPrometheusAdapter(opts: { url: string; intervalMs: number;
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
   const state = newTransitionState();
+  const sig = newSignalState();
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
@@ -55,6 +57,7 @@ export function createPrometheusAdapter(opts: { url: string; intervalMs: number;
     if (rejected === queries.length) throw new Error('prometheus rejected every query');
     const { entities, edges, clientIds } = mapPrometheus(data, { hostLabel: opts.hostLabel, clientNames: opts.clientNames, maxClients: opts.maxClients });
     for (const e of transitions(state, entities, 5, clientIds)) emit?.(e);
+    for (const e of signals(sig, entities)) emit?.(e);
     return { entities, edges };
   }
 

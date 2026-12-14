@@ -5,6 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, getJson } from './util.ts';
+import { newestOf, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -25,6 +26,20 @@ export interface TautulliActivity {
 
 interface Envelope {
   response?: { result?: string; message?: string | null; data?: TautulliActivity };
+}
+
+export interface TautulliHistoryRow {
+  stopped?: number; // unix seconds
+  full_title?: string;
+}
+
+/** First-poll seed from get_history: the newest few finished streams, with their real stop times. Never names users. */
+export function historySeed(rows: TautulliHistoryRow[] = [], showTitles: boolean): NewEvent[] {
+  const lines = rows.map((r): NewEvent & { ts?: number } => {
+    const ts = toMs(r.stopped, 's');
+    return { source: 'tautulli', level: 'info', text: showTitles && r.full_title ? `stream ended: ${r.full_title}` : 'stream ended', target: PLEX_ID, ...(ts ? { ts } : {}) };
+  });
+  return newestOf(lines);
 }
 
 export const PLEX_ID = 'tautulli:plex';
@@ -90,6 +105,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   const url = `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=get_activity`;
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: Map<string, SessionInfo> | undefined;
+  const historyUrl = `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=get_history&length=5`;
   return {
     id: 'tautulli',
     label: 'Tautulli',
@@ -98,6 +114,15 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       const r = (await getJson<Envelope>(url, signal, 'tautulli')).response;
       if (r?.result !== 'success' || !r.data) throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
       const { entity, sessions } = mapTautulli(r.data);
+      if (!prev) {
+        // First successful poll: replay the latest finished streams. History is optional; failing here never fails the poll.
+        try {
+          const h = (await getJson<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(historyUrl, signal, 'tautulli')).response?.data?.data;
+          for (const e of historySeed(h, cfg.showTitles)) emit?.(e);
+        } catch {
+          if (signal.aborted) throw new Error('tautulli: timed out');
+        }
+      }
       for (const e of sessionEvents(prev, sessions, cfg.showTitles)) emit?.(e);
       prev = sessions;
       return { entities: [entity] };

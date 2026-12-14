@@ -3,6 +3,7 @@ import type { Category, Entity, Level, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { guessCategory } from './category.ts';
 import { hostKey } from './keys.ts';
+import { newestOf } from './digest.ts';
 
 export { hostKey };
 
@@ -259,6 +260,21 @@ export function mapDocker(info: DockerInfo, containers: DockerContainer[], metri
 }
 
 /** A Docker event -> a terminal line, or null for noise (normal stop signals, health "starting"). */
+/** First-start seed: the newest few notable events from a finished (since..until) /events dump, with their real times. */
+export function seedFromEventLines(text: string, host: string, max = 3): NewEvent[] {
+  const evs: NewEvent[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const e = dockerEventToLab(JSON.parse(line) as DockerEvent, host);
+      if (e) evs.push(e);
+    } catch {
+      // skip a malformed line
+    }
+  }
+  return newestOf(evs, max);
+}
+
 export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null {
   if (ev.Type && ev.Type !== 'container') return null;
   const a = ev.Actor?.Attributes ?? {};

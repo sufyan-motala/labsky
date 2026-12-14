@@ -7,12 +7,15 @@ export interface NewEvent {
   level?: Level;
   actor?: string;
   target?: string;
+  /** ms epoch when it really happened (seeded history). Default: now. Older than MAX_EVENT_AGE_MS is dropped. */
   ts?: number;
 }
 
 type Listener = (d: Delta) => void;
 
 const MAX_EVENTS = 200;
+/** History older than this is not news on a wall screen. */
+export const MAX_EVENT_AGE_MS = 24 * 3600 * 1000;
 
 /**
  * In-memory universe. Each adapter owns the raw entities it reports (one writer per source). Before anything is
@@ -111,16 +114,22 @@ export class Store {
     this.sync();
     const actor = e.actor ? this.view.resolve(e.actor) : undefined;
     const target = e.target ? this.view.resolve(e.target) : undefined;
+    const now = Date.now();
+    const ts = Math.min(e.ts ?? now, now); // a clock-skewed source cannot write into the future
     const ev: LabEvent = {
       id: this.nextEventId++,
-      ts: e.ts ?? Date.now(),
+      ts,
       source: e.source,
       level: e.level ?? 'info',
       text: e.text,
       ...(actor ? { actor } : {}),
       ...(target ? { target } : {}),
     };
-    this.events.push(ev);
+    if (now - ts > MAX_EVENT_AGE_MS) return ev; // too old to show: never stored, never sent
+    // Keep the log in time order: seeded history arrives after newer live lines. Scan back from the end (usually 0 steps).
+    let at = this.events.length;
+    while (at > 0 && this.events[at - 1].ts > ts) at--;
+    this.events.splice(at, 0, ev);
     if (this.events.length > MAX_EVENTS) this.events.splice(0, this.events.length - MAX_EVENTS);
     this.pendingEvents.push(ev);
     return ev;
@@ -138,7 +147,7 @@ export class Store {
   snapshot(): Snapshot {
     this.sync();
     // Events not flushed yet go out in the next delta; leaving them out here stops a new client seeing them twice.
-    const cut = this.pendingEvents.length ? this.pendingEvents[0].id : Infinity;
+    const cut = this.pendingEvents.length ? Math.min(...this.pendingEvents.map((e) => e.id)) : Infinity;
     return {
       rev: this.rev,
       site: this.site,
@@ -159,7 +168,7 @@ export class Store {
     const d: Delta = { rev: ++this.rev };
     if (this.pendingUpsert.size) d.upsert = [...this.pendingUpsert].map((id) => this.entities.get(id)!).filter(Boolean);
     if (this.pendingRemove.size) d.remove = [...this.pendingRemove];
-    if (this.pendingEvents.length) d.events = this.pendingEvents;
+    if (this.pendingEvents.length) d.events = [...this.pendingEvents].sort((a, b) => a.ts - b.ts || a.id - b.id);
     if (this.edgesDirty) d.edges = this.edges;
     if (this.sourcesDirty) d.sources = [...this.sources.values()];
     this.pendingUpsert.clear();

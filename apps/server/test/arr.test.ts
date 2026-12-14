@@ -59,9 +59,9 @@ test('arr: bazarr and seerr metrics', () => {
   assert.equal(s.detail, '1 pending · 9 total');
 });
 
-test('arr: first poll is silent; later only newer ids; generic text by default', () => {
+test('arr: first poll seeds the newest few; later only newer ids; generic text by default', () => {
   const rows = fx('radarr-history.json').records;
-  assert.deepEqual(historyEvents('radarr', undefined, rows, false), []);
+  assert.ok(historyEvents('radarr', undefined, rows, false).length <= 3, 'a seed is at most 3 lines');
   assert.equal(maxId(rows), 103);
   const ev = historyEvents('radarr', 101, rows, false);
   assert.deepEqual(ev.map((e) => e.text), ['movie grabbed', 'movie imported']);
@@ -81,7 +81,7 @@ test('arr: titles appear only with showTitles', () => {
 test('arr: bazarr history events dedupe and respect privacy', () => {
   const rows = fx('bazarr-history.json').data;
   const first = bazarrEvents(undefined, rows, false);
-  assert.deepEqual(first.events, []);
+  assert.ok(first.events.length <= 3, 'first poll seeds');
   assert.equal(first.seen.size, 2); // action 2 (manual upload) ignored
   const again = bazarrEvents(first.seen, rows, false);
   assert.deepEqual(again.events, []);
@@ -96,7 +96,7 @@ test('arr: bazarr rows unseen after the first poll produce lines', () => {
 
 test('arr: seerr request lines hide people by default', () => {
   const rows = fx('seerr-requests.json').results;
-  assert.deepEqual(seerrEvents(undefined, rows, true), []);
+  assert.ok(seerrEvents(undefined, rows, true).length <= 3);
   assert.deepEqual(seerrEvents(10, rows, false).map((e) => e.text), ['new media request', 'new media request']);
   assert.deepEqual(seerrEvents(11, rows, true).map((e) => e.text), ['new show request from Alex Example']);
 });

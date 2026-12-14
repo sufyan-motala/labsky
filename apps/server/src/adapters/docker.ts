@@ -11,6 +11,7 @@ import {
   type StatSample,
   dockerEventToLab,
   mapDocker,
+  seedFromEventLines,
   statsToMetrics,
 } from './docker-map.ts';
 
@@ -111,10 +112,24 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
 
   async function follow(emit: (e: NewEvent) => void, ctl: AbortController): Promise<void> {
     let backoff = 1000;
+    let seeded = false; // reconnects never replay: only the first connection seeds
     while (!ctl.signal.aborted) {
       const started = Date.now();
       try {
         if (!hostName) hostName = (await dockerGet<DockerInfo>(target, '/info', ctl.signal)).Name || 'docker';
+        if (!seeded) {
+          seeded = true;
+          // Replay the last day's notable container events once (a finished dump: `until` ends the stream), real times.
+          const until = Math.floor(Date.now() / 1000);
+          const range = `since=${until - 24 * 3600}&until=${until}`;
+          let dump = '';
+          try {
+            await dockerRaw(target, `/events?${range}&filters=${encodeURIComponent(EVENT_FILTERS)}`, AbortSignal.any([ctl.signal, AbortSignal.timeout(8000)]), (c) => (dump += c));
+          } catch {
+            // history is a nicety: live events still follow
+          }
+          for (const e of seedFromEventLines(dump, hostName)) emit(e);
+        }
         let buf = '';
         await dockerRaw(target, `/events?filters=${encodeURIComponent(EVENT_FILTERS)}`, ctl.signal, (chunk) => {
           buf += chunk;
