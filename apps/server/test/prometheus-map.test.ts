@@ -331,3 +331,12 @@ test('host temperature prefers CPU chips and only then falls back to the hottest
   const t = (buildQueries().node as string).split('\n').join(' ');
   assert.match(t, /node_hwmon_temp_celsius\{chip=~"platform_coretemp\.\*\|\.\*k10temp\.\*\|\.\*cpu_thermal\.\*\|thermal_thermal_zone\.\*"\} > 5 < 120\) or max by/);
 });
+
+test('UniFi: live SNMP WAN counters (snmp-exporter) win over unpoller\'s 20 s controller rate', () => {
+  assert.match(buildQueries().unifi, /rate\(ifHCInOctets\{ifDescr="eth8"\}/);
+  const data = load();
+  data.unifi!.push({ metric: { lsky_m: 'snmpWanRx' }, value: [1797126508.9, '123456.4'] }, { metric: { lsky_m: 'snmpWanTx' }, value: [1797126508.9, '789.6'] });
+  const core = index(mapPrometheus(data, { clientNames: true }).entities).get('prom:core')!;
+  assert.equal(core.metrics!.rx, 123456);
+  assert.equal(core.metrics!.tx, 790);
+});

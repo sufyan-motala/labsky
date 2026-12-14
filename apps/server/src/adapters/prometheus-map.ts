@@ -48,6 +48,8 @@ export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 const M = 'lsky_m';
 // Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
 const RATE = '15s';
+// The gateway's WAN interface as named in SNMP ifDescr (UDM Pro: eth8 = WAN1 RJ45, eth9 = WAN2 SFP+).
+const WAN_IF = 'eth8';
 
 // Interfaces that carry no traffic of their own (loopback, container/VM plumbing, tunnels) or carry it twice
 // (bridges and bonds sit on top of a physical NIC, VLAN sub-interfaces `eth0.10` on top of their parent).
@@ -134,6 +136,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       ['wanUp', `max by (${D}) (unpoller_device_wan_status)`],
       ['latency', `avg by (${D}) (unpoller_device_wan_monitor_latency_average_seconds{monitor_type="icmp"})`],
       // Site-level WAN numbers: a fallback for older unpoller versions without per-device WAN series.
+      // Live WAN counters from the UDM over SNMP (snmp-exporter job, 2 s; homelab repo). The UniFi controller behind unpoller only
+      // refreshes its WAN rate about every 20 s, so these win when present; eth8 is the UDM Pro's WAN port.
+      ['snmpWanRx', `sum(rate(ifHCInOctets{ifDescr="${WAN_IF}"}[${RATE}]))`],
+      ['snmpWanTx', `sum(rate(ifHCOutOctets{ifDescr="${WAN_IF}"}[${RATE}]))`],
       ['siteRx', 'sum by (site_name, source) (unpoller_site_receive_rate_bytes{subsystem="wan"})'],
       ['siteTx', 'sum by (site_name, source) (unpoller_site_transmit_rate_bytes{subsystem="wan"})'],
       ['siteLatency', 'max by (site_name, source) (unpoller_site_latency_seconds{subsystem="www"} > 0)'],
@@ -436,8 +442,8 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
     if (isCore) {
       id = 'prom:core';
       keys = ['core', `mac:${mac}`];
-      put('rx', devMetric('wanRx', m.name) ?? siteMetric('siteRx'));
-      put('tx', devMetric('wanTx', m.name) ?? siteMetric('siteTx'));
+      put('rx', siteMetric('snmpWanRx') ?? devMetric('wanRx', m.name) ?? siteMetric('siteRx'));
+      put('tx', siteMetric('snmpWanTx') ?? devMetric('wanTx', m.name) ?? siteMetric('siteTx'));
       put('latency', devMetric('latency', m.name) ?? siteMetric('siteLatency'), (n) => Math.round(n * 10000) / 10000);
       metrics.clients = clients.size;
       if (!offline && devMetric('wanUp', m.name) === 0) status = 'warn'; // the box is up, the internet is not
