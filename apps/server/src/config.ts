@@ -26,6 +26,8 @@ export const config = {
   eventToken: env.LABSKY_EVENT_TOKEN ?? '',
   /** Polls slow down by this factor while nobody is watching. */
   idleFactor: Number(env.LABSKY_IDLE_FACTOR ?? 10),
+  /** Seeded history older than this never reaches the log. */
+  eventMaxAgeHours: Number(env.LABSKY_EVENT_MAX_AGE_HOURS) || 24,
   flushMs: Number(env.LABSKY_FLUSH_MS ?? 1000),
   webDist: env.LABSKY_WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   docker: {

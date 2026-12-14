@@ -1,3 +1,4 @@
+import { config } from './config.ts';
 import type { Delta, Edge, Entity, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
 
@@ -15,7 +16,8 @@ type Listener = (d: Delta) => void;
 
 const MAX_EVENTS = 200;
 /** History older than this is not news on a wall screen. */
-export const MAX_EVENT_AGE_MS = 24 * 3600 * 1000;
+/** How far back seeded history may reach. LABSKY_EVENT_MAX_AGE_HOURS overrides (default 24). */
+export const MAX_EVENT_AGE_MS = config.eventMaxAgeHours * 3600 * 1000;
 
 /**
  * In-memory universe. Each adapter owns the raw entities it reports (one writer per source). Before anything is
