@@ -27,6 +27,7 @@ import {
 import type { ShaderMaterial } from 'three';
 import type { Entity, Kind, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
+import { BELT_CAP, GAIN_REF, gainFor } from '../quality.ts';
 import {
   bodyMaterial,
   edgeMaterial,
@@ -655,7 +656,8 @@ export class Universe {
       const disks = this.bodies
         .map((b, i) => (b.parent === g.body && b.kind === 'disk' ? i : -1))
         .filter((i) => i >= 0);
-      const perDisk = Math.round(160 * q.dust);
+      const nDisksAll = this.bodies.reduce((n, x) => n + (x.kind === 'disk' ? 1 : 0), 0);
+      const perDisk = Math.min(Math.round(160 * q.dust), Math.floor(BELT_CAP / Math.max(1, nDisksAll)));
       const nDust = Math.max(600, Math.round(want[gi] * scale));
       const total = nDust + disks.length * perDisk;
       const pos = new Float32Array(total * 3);
@@ -723,7 +725,7 @@ export class Universe {
       }
       // Denser galaxies keep the same total light: more, fainter points (smoother, not brighter).
       if (q.dust > 1) {
-        const k = Math.pow(q.dust, -0.8);
+        const k = gainFor(q.dust);
         for (let i = 0; i < nDust * 3; i++) col[i] *= k;
       }
       // Asteroid belt: one arc segment per disk, recoloured in place when disk status changes.
@@ -875,6 +877,7 @@ export class Universe {
     const col = new Float32Array(total * 3);
     const disc = new Color('#5b6fd6');
     const disc2 = new Color('#9a5bd6');
+    const gain = gainFor(q.dust, GAIN_REF); // the corona sits right on the sun: extra points must not stack into a brighter core
     for (let i = 0; i < total; i++) {
       let rr: number;
       let y: number;
@@ -902,9 +905,9 @@ export class Universe {
       misc[i * 3] = om;
       misc[i * 3 + 1] = sz;
       misc[i * 3 + 2] = i < nC ? 1 : 0;
-      col[i * 3] = tmpCol.r;
-      col[i * 3 + 1] = tmpCol.g;
-      col[i * 3 + 2] = tmpCol.b;
+      col[i * 3] = tmpCol.r * gain;
+      col[i * 3 + 1] = tmpCol.g * gain;
+      col[i * 3 + 2] = tmpCol.b * gain;
     }
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(pos, 3));

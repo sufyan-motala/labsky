@@ -24,7 +24,7 @@ import {
   parseChoice,
   percentile,
   pickTier,
-  pixelRatio,
+  effective,
   stats,
   type Tier,
 } from '../quality.ts';
@@ -37,7 +37,7 @@ export interface SceneOptions {
   store: Store;
   hud: Hud;
   quality: string | null; // 'low' | 'high' | null (adaptive)
-  q: string | null; // '0'..'3' fixed tier, 'auto' / null = capability guess + runtime governor
+  q: string | null; // '0'..'4' fixed tier, 'auto' / null = capability guess + runtime governor
   qmax: string | null; // highest tier the governor may use
   fps: number; // 0 = uncapped
 }
@@ -86,7 +86,7 @@ export function start(o: SceneOptions): void {
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 0.1, 4000);
 
-  // Quality tiers (src/quality.ts): 0 = the original look/cost, 3 = most fidelity. Chosen from the GPU string
+  // Quality tiers (src/quality.ts): 0 = the original look/cost, 4 = most fidelity. Chosen from the GPU string
   // unless ?q= pins one; a runtime governor then moves between tiers without reloads.
   const gl = renderer.getContext();
   const dbg = gl.getExtension('WEBGL_debug_renderer_info');
@@ -104,9 +104,11 @@ export function start(o: SceneOptions): void {
   let tier: Tier = choice.tier;
   // Inside tier 0 the original degrade ladder still exists as the last resort:
   // 0 full, 1 no bloom, 2 half dust, 3 lower pixel ratio.
-  const tierPR = () => pixelRatio(tier, devicePixelRatio || 1);
+  // Pixel ratio / MSAA / bloom size of the tier, degraded to fit the GPU-memory budget on very large buffers.
+  const fitTier = (t: Tier, w: number, h: number) => effective(t, w, h, devicePixelRatio || 1);
+  let eff = fitTier(tier, innerWidth, innerHeight);
   let level = tier === 0 && o.quality === 'low' ? 2 : 0;
-  let pr = level ? Math.min(tierPR(), 1) : tierPR();
+  let pr = level ? Math.min(eff.pr, 1) : eff.pr;
   const adaptive = o.quality !== 'high';
   const dustFor = (l: number) => (l >= 2 ? 0.5 : 1);
   const qualityOf = (t: Tier): Quality => {
@@ -121,10 +123,10 @@ export function start(o: SceneOptions): void {
   applyDust();
 
   const composer = new EffectComposer(renderer);
-  let bloomK = TIERS[tier].bloom;
+  let bloomK = eff.bloom;
   applySamples();
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new Vector2(256, 256), 0.7, 0.5, 0.2);
+  const bloom = new UnrealBloomPass(new Vector2(256, 256), TIERS[tier].glow, 0.5, 0.2);
   // Half-resolution bloom: the pass already blurs at /2 internally; feeding it /2 sizes keeps the
   // whole chain at a quarter of the pixels, which is what makes bloom affordable on an iGPU.
   const bloomSetSize = bloom.setSize.bind(bloom);
@@ -141,6 +143,12 @@ export function start(o: SceneOptions): void {
   function resize(): void {
     W = Math.max(1, container.clientWidth);
     H = Math.max(1, container.clientHeight);
+    if (level === 0) {
+      eff = fitTier(tier, W, H);
+      pr = eff.pr;
+      bloomK = eff.bloom;
+      applySamples();
+    }
     renderer.setPixelRatio(pr);
     renderer.setSize(W, H, false);
     composer.setPixelRatio(pr);
@@ -161,8 +169,10 @@ export function start(o: SceneOptions): void {
   /** MSAA on the composer targets (WebGL2 multisampled render targets: no context re-creation needed). */
   function applySamples(): void {
     for (const rt of [composer.renderTarget1, composer.renderTarget2]) {
-      if (rt.samples === TIERS[tier].msaa) continue;
-      rt.samples = TIERS[tier].msaa;
+      // Only the first target is ever drawn into (no pass swaps), so only it pays for multisampling.
+      const n = rt === composer.renderTarget1 ? eff.msaa : 0;
+      if (rt.samples === n) continue;
+      rt.samples = n;
       rt.dispose(); // reallocated with the new sample count on next use
     }
   }
@@ -174,8 +184,10 @@ export function start(o: SceneOptions): void {
     tierAt = performance.now();
     const s = TIERS[t];
     level = 0;
-    pr = tierPR();
-    bloomK = s.bloom;
+    eff = fitTier(t, W, H);
+    pr = eff.pr;
+    bloomK = eff.bloom;
+    bloom.strength = s.glow;
     applySamples();
     if (s.stars !== old.stars) backdrop.setDensity(Math.round(2600 * s.stars));
     backdrop.setWanCount(s.wan);
@@ -184,7 +196,7 @@ export function start(o: SceneOptions): void {
     rebuild();
     ns = 0;
     sampleT = 0;
-    console.info('labsky: tier ->', t, 'pr', pr.toFixed(2));
+    console.info('labsky: tier ->', t, 'pr', pr.toFixed(2), 'msaa', eff.msaa, 'bloom', eff.bloom);
   }
 
   function applyDust(): void {

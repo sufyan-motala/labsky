@@ -15,9 +15,10 @@ import {
 import type { ShaderMaterial } from 'three';
 import { skyMaterial, starMaterial, wanMaterial } from './materials.ts';
 import { clamp, gauss, rng } from './util.ts';
+import { GAIN_REF, gainFor } from '../quality.ts';
 
 const TAU = Math.PI * 2;
-const WAN_MAX = 2000; // the highest tier's stream; lower tiers draw a prefix
+const WAN_MAX = 2600; // the highest tier's stream; lower tiers draw a prefix
 
 function nebulaCanvas(): HTMLCanvasElement {
   const W = 1024;
@@ -101,6 +102,7 @@ export class Backdrop {
   /** Tier change: draw a prefix of the stream points (they are built at the maximum and randomly ordered). */
   setWanCount(n: number): void {
     this.wanGeo.setDrawRange(0, Math.min(n, WAN_MAX));
+    this.wan.uniforms.uGain.value = gainFor(n / 700, GAIN_REF); // denser stream, dimmer packets: the sun at its end must not blow out
   }
 
   constructor(starCount: number, wanCount = 700) {
@@ -137,6 +139,7 @@ export class Backdrop {
     const misc = new Float32Array(starCount * 3);
     const col = new Float32Array(starCount * 3);
     const c = new Color();
+    const gain = gainFor(count / 2600, GAIN_REF);
     const temps = ['#9db8ff', '#c8d8ff', '#ffffff', '#fff1d8', '#ffd6a0'];
     for (let i = 0; i < starCount; i++) {
       const u = r() * 2 - 1;
@@ -153,9 +156,9 @@ export class Backdrop {
       misc[i * 3 + 1] = 0.3 + r() * 2;
       misc[i * 3 + 2] = r() * TAU;
       c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(hero ? 0.9 + r() * 0.3 : layer ? 0.16 + r() * 0.22 : 0.3 + r() * r() * 0.75);
-      col[i * 3] = c.r;
-      col[i * 3 + 1] = c.g;
-      col[i * 3 + 2] = c.b;
+      col[i * 3] = c.r * gain;
+      col[i * 3 + 1] = c.g * gain;
+      col[i * 3 + 2] = c.b * gain;
     }
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(pos, 3));

@@ -145,13 +145,14 @@ export function wanMaterial(): ShaderMaterial {
       ...U,
       uA: { value: new Vector3() },
       uB: { value: new Vector3() },
+      uGain: { value: 1 },
       uRx: { value: 0.2 },
       uTx: { value: 0.1 },
       uRxC: { value: new Color('#5fd8ff') },
       uTxC: { value: new Color('#ffb36b') },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime, uScale, uRx, uTx;
+      uniform float uTime, uScale, uRx, uTx, uGain;
       uniform vec3 uA, uB, uRxC, uTxC;
       attribute vec3 aMisc;
       attribute vec3 aLane;
@@ -168,7 +169,7 @@ export function wanMaterial(): ShaderMaterial {
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         float on = step(aMisc.z, 0.12 + 0.88 * rate);
         float fade = smoothstep(0.0, 0.08, u) * (1.0 - smoothstep(0.86, 1.0, u)) * (0.6 + 0.6 * smoothstep(0.6, 0.95, u));
-        vC = (outb ? uTxC : uRxC) * on * fade * (0.5 + 0.7 * rate);
+        vC = (outb ? uTxC : uRxC) * on * fade * (0.5 + 0.7 * rate) * uGain;
         gl_PointSize = clamp(0.35 * uScale / max(-mv.z, 0.1), 1.0, 16.0) * on;
         gl_Position = projectionMatrix * mv;
       }`,

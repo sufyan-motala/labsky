@@ -1,11 +1,15 @@
-// Render-quality tiers 0..3, the capability guess and the runtime governor. Everything here is pure (no DOM, no
+// Render-quality tiers 0..4, the capability guess and the runtime governor. Everything here is pure (no DOM, no
 // three.js) so node:test can drive it; scene/index.ts applies the numbers.
 //
 // Tier 0 is exactly the original look and cost (the Pentium N3700 / HD 405 kiosk baseline). Higher tiers spend
 // GPU headroom on real fidelity: sharper pixels, smoother edges, denser dust and stars, finer curves.
+//
+// Tier 1 is what the argus kiosk (N3700 / HD 405) held before; tier 2 is the richest step measured to still hold
+// ~60 fps there (no MSAA, no pixel-ratio change: only cheap detail); tiers 3 and 4 are for real GPUs.
+// Added points are dimmer (see `gainFor`; stars, WAN stream and the sun's corona dust use GAIN_REF): more points make the picture smoother, never brighter.
 
-export type Tier = 0 | 1 | 2 | 3;
-export const MAX_TIER: Tier = 3;
+export type Tier = 0 | 1 | 2 | 3 | 4;
+export const MAX_TIER: Tier = 4;
 
 export interface TierSpec {
   /** devicePixelRatio ceiling (CSS px -> drawing-buffer px). */
@@ -16,6 +20,8 @@ export interface TierSpec {
   msaa: number;
   /** Bloom buffer size as a fraction of the drawing buffer (0.5 = the original half-res bloom). */
   bloom: number;
+  /** UnrealBloom strength. A finer bloom buffer concentrates the same energy into a tighter, hotter halo, so it is turned down. */
+  glow: number;
   dust: number; // galaxy / core dust budget multiplier
   stars: number; // backdrop starfield multiplier
   wan: number; // WAN stream point count
@@ -30,11 +36,72 @@ export interface TierSpec {
 }
 
 export const TIERS: readonly TierSpec[] = [
-  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, dust: 1, stars: 1, wan: 700, edgeSegs: 18, trailSegs: 64, sun: [32, 16], ring: 128, downloads: 220, packets: 900, dtSmooth: 0 },
-  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, dust: 1.5, stars: 1.5, wan: 1000, edgeSegs: 24, trailSegs: 96, sun: [48, 24], ring: 160, downloads: 300, packets: 1200, dtSmooth: 0 },
-  { prCap: 2, prMin: 1, msaa: 2, bloom: 0.75, dust: 2, stars: 2, wan: 1400, edgeSegs: 32, trailSegs: 128, sun: [64, 32], ring: 192, downloads: 400, packets: 1600, dtSmooth: 0.7 },
-  { prCap: 2, prMin: 1.25, msaa: 4, bloom: 1, dust: 3, stars: 3, wan: 2000, edgeSegs: 40, trailSegs: 160, sun: [96, 48], ring: 256, downloads: 520, packets: 2200, dtSmooth: 0.8 },
+  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, glow: 0.7, dust: 1, stars: 1, wan: 700, edgeSegs: 18, trailSegs: 64, sun: [32, 16], ring: 128, downloads: 220, packets: 900, dtSmooth: 0 },
+  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, glow: 0.7, dust: 1.5, stars: 1.5, wan: 1000, edgeSegs: 24, trailSegs: 96, sun: [48, 24], ring: 160, downloads: 300, packets: 1200, dtSmooth: 0 },
+  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.6, glow: 0.7, dust: 1.75, stars: 1.75, wan: 1200, edgeSegs: 32, trailSegs: 128, sun: [64, 32], ring: 192, downloads: 300, packets: 1200, dtSmooth: 0.7 },
+  { prCap: 2, prMin: 1, msaa: 2, bloom: 0.75, glow: 0.7, dust: 2.5, stars: 2.5, wan: 1700, edgeSegs: 40, trailSegs: 144, sun: [80, 40], ring: 224, downloads: 460, packets: 1900, dtSmooth: 0.75 },
+  { prCap: 2, prMin: 1.5, msaa: 4, bloom: 1, glow: 0.78, dust: 3.75, stars: 3.5, wan: 2600, edgeSegs: 56, trailSegs: 192, sun: [128, 64], ring: 320, downloads: 600, packets: 2600, dtSmooth: 0.85 },
 ];
+
+/**
+ * Per-point intensity for a tier's point multiplier `ratio` (vs tier 0): n times more points, each 1/n^0.8 as bright.
+ * The total stays slightly *above* constant (n^0.2) because overlapping soft sprites saturate rather than add, and
+ * it keeps the extra detail visible. The cores (sun, agent halos) are meshes/sprites, not points, so they never
+ * scale with this: only what is stacked on top of them does.
+ */
+export function gainFor(ratio: number, ref = 1): number {
+  return ratio > ref ? Math.pow(ratio / ref, -0.8) : 1;
+}
+
+/** Densities up to tier 1's (1.5x) keep their original brightness, so tiers 0 and 1 look exactly as they always did. */
+export const GAIN_REF = 1.5;
+
+/** Worst-case point sprites a tier can draw (many disks, all packets live): the 4 GB-iGPU guard, see the test. */
+export const POINT_CAP = 150000;
+export const BELT_CAP = 20000; // total asteroid-belt points across all disks
+export function pointBudget(t: TierSpec, disks = 60): number {
+  const belt = Math.min(Math.round(160 * t.dust) * disks, BELT_CAP);
+  return Math.round(13000 * t.dust + belt + 2720 * t.dust + 2600 * 1.6 * t.stars + t.wan + t.packets + t.downloads + 2500);
+}
+
+export interface Effective {
+  pr: number;
+  msaa: number;
+  bloom: number;
+  bytes: number;
+}
+
+/** Budget for render targets + drawing buffer. Tier 0 on a 4K 1x screen is ~260 MB already; nothing else may exceed this. */
+export const RT_BUDGET = 256e6;
+
+/**
+ * Estimated GPU bytes: RGBA16F colour (samples + resolve) + depth (x samples) + the unused-but-allocated second composer
+ * target + bloom mip chains (2 x 1/3 + the bright target) at the bloom scale + the 4+4 byte canvas.
+ */
+export function targetBytes(w: number, h: number, pr: number, msaa: number, bloom: number): number {
+  const px = w * h * pr * pr;
+  return px * ((msaa + 1) * 8 + Math.max(1, msaa) * 4 + 8 + 13.3 * bloom * bloom + 8);
+}
+
+/** The tier's pixel ratio / MSAA / bloom size, degraded (supersampling and MSAA first) until it fits the memory budget. Tier 0 is never touched. */
+export function effective(tier: Tier, cssW: number, cssH: number, dpr: number): Effective {
+  const t = TIERS[tier];
+  let pr = pixelRatio(tier, dpr);
+  let msaa = t.msaa;
+  let bloom = t.bloom;
+  const bytes = () => targetBytes(cssW, cssH, pr, msaa, bloom);
+  if (tier > 0) {
+    const floor = Math.min(t.prCap, Math.max(dpr || 1, 1));
+    for (let guard = 0; guard < 32 && bytes() > RT_BUDGET; guard++) {
+      if (msaa > 2) msaa = 2;
+      else if (pr > floor + 0.01) pr = Math.max(floor, pr * 0.9);
+      else if (msaa > 0) msaa = 0;
+      else if (bloom > 0.5) bloom = Math.max(0.5, bloom - 0.125);
+      else break;
+    }
+  }
+  return { pr, msaa, bloom, bytes: bytes() };
+}
 
 export function clampTier(n: number): Tier {
   return Math.max(0, Math.min(MAX_TIER, Math.round(n))) as Tier;
@@ -61,7 +128,12 @@ export interface Caps {
 export function guessFromRenderer(renderer: string): Tier {
   const r = renderer.toLowerCase();
   if (!r || /swiftshader|llvmpipe|softpipe|software|basic render|microsoft/.test(r)) return 0;
-  if (/apple/.test(r)) return /apple m\d|apple gpu.*(pro|max|ultra)/.test(r) ? 3 : 2;
+  if (/apple/.test(r)) {
+    if (/apple m\d.*(pro|max|ultra)|apple gpu.*(pro|max|ultra)/.test(r)) return 4;
+    return /apple m\d/.test(r) ? 3 : 2;
+  }
+  // High-end discrete: RTX x070 and up, RTX A-series, Titan, RX 6800+/7700+/9070 (the 4 needs >= 8 cores, see pickTier).
+  if (/rtx [2-5]0[7-9]0|rtx a\d000|titan|rx (6[89]|7[7-9]|9[07])\d\d/.test(r)) return 4;
   if (/nvidia|geforce|quadro|rtx|gtx|radeon rx|radeon pro|rx \d{3,4}/.test(r)) return 3;
   if (/intel/.test(r)) {
     if (/\barc\b/.test(r)) return 3;
@@ -78,6 +150,7 @@ export function guessFromRenderer(renderer: string): Tier {
 /** Initial tier: renderer guess, pulled down by weak hardware hints and by a very large drawing buffer. */
 export function pickTier(c: Caps): Tier {
   let t: number = guessFromRenderer(c.renderer);
+  if (t >= 4 && !(c.cores !== undefined && c.cores >= 8)) t = 3; // tier 4 wants a strong GPU *and* a strong host
   if (c.cores !== undefined && c.cores <= 2) t = Math.min(t, 1);
   if (c.deviceMemory !== undefined && c.deviceMemory <= 2) t = Math.min(t, 1);
   if (c.width && c.height) {
@@ -93,10 +166,10 @@ export interface Choice {
   max: Tier;
 }
 
-/** Parses ?q= (0..3 | auto) and ?qmax= (0..3). A fixed ?q disables the governor. */
+/** Parses ?q= (0..4 | auto) and ?qmax= (0..4). A fixed ?q disables the governor. */
 export function parseChoice(q: string | null, qmax: string | null, picked: Tier, stored: Tier | null): Choice {
-  const max = qmax !== null && /^[0-3]$/.test(qmax) ? (Number(qmax) as Tier) : MAX_TIER;
-  if (q !== null && /^[0-3]$/.test(q)) return { tier: Math.min(Number(q), MAX_TIER) as Tier, auto: false, max: MAX_TIER };
+  const max = qmax !== null && /^[0-4]$/.test(qmax) ? (Number(qmax) as Tier) : MAX_TIER;
+  if (q !== null && /^[0-4]$/.test(q)) return { tier: Math.min(Number(q), MAX_TIER) as Tier, auto: false, max: MAX_TIER };
   const start = stored ?? picked;
   return { tier: clampTier(Math.min(start, max)), auto: true, max };
 }
@@ -137,9 +210,9 @@ export function newGov(tier: Tier, max: Tier, now: number, banned?: boolean[]): 
     since: now,
     intervals: [],
     costs: [],
-    downs: [0, 0, 0, 0],
-    retryAt: [0, 0, 0, 0],
-    banned: banned ? banned.slice(0, 4) : [false, false, false, false],
+    downs: Array<number>(TIERS.length).fill(0),
+    retryAt: Array<number>(TIERS.length).fill(0),
+    banned: Array.from({ length: TIERS.length }, (_, i) => banned?.[i] === true),
     evalAt: 0,
   };
 }
