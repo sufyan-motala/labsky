@@ -79,3 +79,16 @@ test('recent keeps the newest events for late subscribers (scene replay), capped
   st.applySnapshot(snap({ rev: 3, events: [{ id: 41, ts: 41, source: 'd', level: 'warn', text: 'x', target: 'h' }] }));
   assert.equal(st.recent.length, 30);
 });
+
+test('applyDelta applies patches: metrics merge, drops, unset, topology on parent change', () => {
+  const st = new Store();
+  st.applySnapshot({ rev: 1, site: 'x', entities: [{ id: 'a', kind: 'service', label: 'a', status: 'ok', source: 'd', parent: 'h', detail: 'd', metrics: { cpu: 0.1, qps: 2 } }], edges: [], events: [], sources: [] });
+  const seen: boolean[] = [];
+  st.on((c) => seen.push(c.topo));
+  st.applyDelta({ rev: 2, patch: [{ id: 'a', status: 'warn', metrics: { cpu: 0.5 }, dropMetrics: ['qps'], unset: ['detail'] }] });
+  assert.deepEqual(st.entities.get('a'), { id: 'a', kind: 'service', label: 'a', status: 'warn', source: 'd', parent: 'h', metrics: { cpu: 0.5 } });
+  st.applyDelta({ rev: 3, patch: [{ id: 'a', parent: 'g' }, { id: 'ghost', status: 'down' }] });
+  assert.equal(st.entities.get('a')!.parent, 'g');
+  assert.equal(st.entities.has('ghost'), false);
+  assert.deepEqual(seen, [false, true]);
+});

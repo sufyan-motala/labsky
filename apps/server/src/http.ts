@@ -2,6 +2,8 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliCompress, constants as zc, gzip } from 'node:zlib';
 import { Hono } from 'hono';
 import type { MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -15,6 +17,29 @@ import type { Store } from './store.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
 const PING_MS = 25000;
+const brotli = promisify(brotliCompress);
+const gz = promisify(gzip);
+
+/** Pick br, then gzip, from Accept-Encoding (q=0 means refused). */
+export function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
+  if (!header) return null;
+  const ok = new Set<string>();
+  for (const part of header.split(',')) {
+    const [name, ...params] = part.trim().toLowerCase().split(';');
+    const q = params.map((x) => /^\s*q=([\d.]+)/.exec(x)?.[1]).find(Boolean);
+    if (name && !(q !== undefined && Number(q) === 0)) ok.add(name.trim());
+  }
+  return ok.has('br') ? 'br' : ok.has('gzip') ? 'gzip' : null;
+}
+
+/** Quality 4 brotli / level 4 gzip: ~3x smaller than plain for a few ms, which is what a per-load response can afford. */
+export async function compressShell(html: string, enc: 'br' | 'gzip'): Promise<Buffer> {
+  const buf = Buffer.from(html);
+  return enc === 'br'
+    ? brotli(buf, { params: { [zc.BROTLI_PARAM_QUALITY]: 4, [zc.BROTLI_PARAM_SIZE_HINT]: buf.length } })
+    : gz(buf, { level: 4 });
+}
+
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 export interface AppDeps {
@@ -174,13 +199,20 @@ export function createApp({ store, poller, config }: AppDeps): Hono {
     });
   }
 
-  // SPA fallback: the app shell with the current snapshot inlined.
-  app.get('*', compress(), (c) => {
+  // SPA fallback: the app shell with the current snapshot inlined, compressed (the per-response nonce rules out
+  // sharing one compressed body between loads; compressing ~50 KB at a low quality costs a few ms).
+  app.get('*', async (c) => {
     c.header('Cache-Control', 'no-cache');
+    c.header('Vary', 'Accept-Encoding');
     if (template === null) return c.html(NOT_BUILT);
     const nonce = randomBytes(16).toString('base64');
     c.header('Content-Security-Policy', csp(nonce));
-    return c.html(renderIndex(template, store.snapshot(), nonce));
+    const html = renderIndex(template, store.snapshot(), nonce);
+    const enc = pickEncoding(c.req.header('Accept-Encoding'));
+    if (!enc) return c.html(html);
+    c.header('Content-Encoding', enc);
+    c.header('Content-Type', 'text/html; charset=UTF-8');
+    return c.body(new Uint8Array(await compressShell(html, enc)));
   });
 
   return app;

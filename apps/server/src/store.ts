@@ -1,6 +1,7 @@
 import { config } from './config.ts';
-import type { Delta, Edge, Entity, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
+import type { Delta, Edge, Entity, EntityPatch, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
+import { quantiseEdge, quantiseEntity } from './quantise.ts';
 
 export interface NewEvent {
   source: string;
@@ -13,6 +14,36 @@ export interface NewEvent {
 }
 
 type Listener = (d: Delta) => void;
+
+const FIELDS = ['kind', 'label', 'status', 'source', 'parent', 'weak', 'category', 'detail'] as const;
+
+/** What a client holding `a` must change to hold `b`. Null when they are the same. */
+export function diffEntity(a: Entity, b: Entity): EntityPatch | null {
+  const p: EntityPatch = { id: b.id };
+  let any = false;
+  const set = p as unknown as Record<string, unknown>;
+  for (const f of FIELDS) {
+    if (a[f] === b[f]) continue;
+    any = true;
+    if (b[f] === undefined) (p.unset ??= []).push(f);
+    else set[f] = b[f];
+  }
+  if (JSON.stringify(a.keys) !== JSON.stringify(b.keys)) {
+    any = true;
+    if (b.keys === undefined) (p.unset ??= []).push('keys');
+    else p.keys = b.keys;
+  }
+  const am = a.metrics ?? {};
+  const bm = b.metrics ?? {};
+  for (const k of Object.keys(bm)) {
+    if (am[k] !== bm[k]) ((p.metrics ??= {})[k] = bm[k]), (any = true);
+  }
+  for (const k of Object.keys(am)) {
+    if (!(k in bm)) (p.dropMetrics ??= []).push(k), (any = true);
+  }
+  if (a.metrics && !b.metrics) p.dropMetrics = Object.keys(am); // whole object gone
+  return any ? p : null;
+}
 
 const MAX_EVENTS = 200;
 /** History older than this is not news on a wall screen. */
@@ -34,6 +65,7 @@ export class Store {
   private dirty = false; // raw data changed since the view was last built
   private entities = new Map<string, Entity>(); // merged view, by id
   private serialized = new Map<string, string>(); // id -> JSON of the merged entity, to detect real changes
+  private sent = new Map<string, Entity>(); // what clients were last sent per entity: deltas are diffed against it
   private edges: Edge[] = [];
   private edgesJson = '[]';
   private events: LabEvent[] = [];
@@ -80,7 +112,8 @@ export class Store {
     }
     this.view = stitch(input);
     const next = new Map<string, Entity>();
-    for (const e of this.view.entities) {
+    for (const raw of this.view.entities) {
+      const e = quantiseEntity(raw);
       next.set(e.id, e);
       const json = JSON.stringify(e);
       if (this.serialized.get(e.id) !== json) {
@@ -97,10 +130,11 @@ export class Store {
       }
     }
     this.entities = next;
-    const ej = JSON.stringify(this.view.edges);
+    const edges = this.view.edges.map(quantiseEdge);
+    const ej = JSON.stringify(edges);
     if (ej !== this.edgesJson) {
       this.edgesJson = ej;
-      this.edges = this.view.edges;
+      this.edges = edges;
       this.edgesDirty = true;
     }
   }
@@ -168,8 +202,22 @@ export class Store {
       !this.pendingUpsert.size && !this.pendingRemove.size && !this.pendingEvents.length && !this.edgesDirty && !this.sourcesDirty;
     if (nothing) return null;
     const d: Delta = { rev: ++this.rev };
-    if (this.pendingUpsert.size) d.upsert = [...this.pendingUpsert].map((id) => this.entities.get(id)!).filter(Boolean);
-    if (this.pendingRemove.size) d.remove = [...this.pendingRemove];
+    // Entities clients already have go out as field-level patches; new ones in full.
+    for (const id of this.pendingUpsert) {
+      const e = this.entities.get(id);
+      if (!e) continue;
+      const before = this.sent.get(id);
+      this.sent.set(id, e);
+      if (!before) (d.upsert ??= []).push(e);
+      else {
+        const p = diffEntity(before, e);
+        if (p) (d.patch ??= []).push(p);
+      }
+    }
+    if (this.pendingRemove.size) {
+      d.remove = [...this.pendingRemove];
+      for (const id of d.remove) this.sent.delete(id);
+    }
     if (this.pendingEvents.length) d.events = [...this.pendingEvents].sort((a, b) => a.ts - b.ts || a.id - b.id);
     if (this.edgesDirty) d.edges = this.edges;
     if (this.sourcesDirty) d.sources = [...this.sources.values()];

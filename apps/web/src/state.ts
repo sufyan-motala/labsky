@@ -1,5 +1,5 @@
 // Client-side mirror of the server universe: a Snapshot, then Deltas applied in order.
-import type { Delta, Edge, Entity, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
+import type { Delta, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
 
 /** What changed in one apply, so renderers only redo what they must. */
 export interface Change {
@@ -14,6 +14,19 @@ export interface Change {
 export type Listener = (c: Change) => void;
 
 const RECENT = 30;
+
+/** The entity after applying a server patch (a new object: renderers may compare by identity). */
+export function applyPatch(prev: Entity, p: EntityPatch): Entity {
+  const { id: _id, metrics, dropMetrics, unset, ...fields } = p;
+  const next: Entity = { ...prev, ...fields };
+  for (const f of unset || []) delete (next as unknown as Record<string, unknown>)[f];
+  if (metrics || dropMetrics) {
+    const m = { ...prev.metrics, ...metrics };
+    for (const k of dropMetrics || []) delete m[k];
+    next.metrics = m;
+  }
+  return next;
+}
 
 export class Store {
   rev = 0;
@@ -85,6 +98,14 @@ export class Store {
       const prev = this.entities.get(e.id);
       if (!prev || prev.kind !== e.kind || prev.parent !== e.parent) topo = true;
       this.entities.set(e.id, e);
+      metrics = true;
+    }
+    for (const p of d.patch || []) {
+      const prev = this.entities.get(p.id);
+      if (!prev) continue; // cannot happen on an in-order stream; a reconnect brings a full snapshot anyway
+      const e = applyPatch(prev, p);
+      if (e.kind !== prev.kind || e.parent !== prev.parent) topo = true;
+      this.entities.set(p.id, e);
       metrics = true;
     }
     for (const id of d.remove || []) {
