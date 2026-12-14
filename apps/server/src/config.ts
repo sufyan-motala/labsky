@@ -1,5 +1,5 @@
 import type { Display } from '@labsky/model';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const env = process.env;
@@ -28,6 +28,16 @@ export function parseDisplay(e: Record<string, string | undefined>): Display {
   const debug = (e.LABSKY_DEBUG ?? '').trim().toLowerCase();
   if (debug === 'fps' || debug === 'verbose') out.debug = debug;
   return out;
+}
+
+function readOptional(path: string | undefined): string {
+  if (!path) return '';
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (err) {
+    console.warn(`labsky: LABSKY_PROMETHEUS_QUERIES_FILE: cannot read ${path}: ${(err as Error).message}`);
+    return '';
+  }
 }
 
 export const config = {
@@ -59,6 +69,11 @@ export const config = {
     hostLabel: env.LABSKY_PROMETHEUS_HOST_LABEL,
     clientNames: flag(env.LABSKY_PROMETHEUS_CLIENT_NAMES), // off: the wall never shows client hostnames
     maxClients: Number(env.LABSKY_PROMETHEUS_MAX_CLIENTS ?? 40),
+  },
+  /** Custom PromQL rules (JSON array) for PROMETHEUS_URL: inline, or from a file (a file is easier to edit in a compose bind mount). */
+  prometheusQueries: {
+    json: env.LABSKY_PROMETHEUS_QUERIES ?? readOptional(env.LABSKY_PROMETHEUS_QUERIES_FILE),
+    intervalMs: Number(env.LABSKY_PROMETHEUS_QUERIES_INTERVAL ?? env.LABSKY_PROMETHEUS_INTERVAL ?? 15000),
   },
   scrutiny: {
     url: env.SCRUTINY_URL ?? '',

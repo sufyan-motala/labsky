@@ -15,9 +15,9 @@ import {
 } from './prometheus-map.ts';
 
 /** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
-class QueryError extends Error {}
+export class QueryError extends Error {}
 
-async function instantQuery(base: URL, expr: string, signal: AbortSignal): Promise<PromSeries[]> {
+export async function instantQuery(base: URL, expr: string, signal: AbortSignal): Promise<PromSeries[]> {
   const res = await fetch(new URL('api/v1/query', base), {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },

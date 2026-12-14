@@ -4,6 +4,7 @@ import { agentsAdapter } from './agents.ts';
 import { demoAdapter } from './demo.ts';
 import { dockerAdapter } from './docker.ts';
 import { createPrometheusAdapter } from './prometheus.ts';
+import { createQueriesAdapter, parseRules } from './prometheus-queries.ts';
 import { komodoAdapter } from './komodo.ts';
 import { githubAdapter } from './github.ts';
 import { wireguardAdapter } from './wireguard.ts';
@@ -26,6 +27,10 @@ export function buildAdapters(config: Config): Adapter[] {
   if (config.demo) list.push(demoAdapter());
   if (config.docker.enabled) list.push(dockerAdapter(config.docker));
   if (config.prometheus.url) list.push(createPrometheusAdapter(config.prometheus));
+  if (config.prometheus.url && config.prometheusQueries.json.trim()) {
+    const rules = parseRules(config.prometheusQueries.json);
+    if (rules.length) list.push(createQueriesAdapter({ url: config.prometheus.url, intervalMs: config.prometheusQueries.intervalMs, rules }));
+  }
   if (config.scrutiny.url) list.push(scrutinyAdapter(config.scrutiny));
   if (config.tautulli.url && config.tautulli.apiKey) list.push(tautulliAdapter(config.tautulli));
   if (config.sabnzbd.url && config.sabnzbd.apiKey) list.push(sabnzbdAdapter(config.sabnzbd));

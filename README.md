@@ -111,6 +111,10 @@ All configuration is environment variables. Everything is optional.
 | `PROMETHEUS_URL` | unset | Prometheus base URL (e.g. `http://prometheus:9090`). Enables the Prometheus source. |
 | `LABSKY_PROMETHEUS_INTERVAL` | `15000` | Prometheus poll interval in ms. |
 | `LABSKY_PROMETHEUS_HOST_LABEL` | `host` | A label (added in your scrape config) naming the machine a target belongs to. Without it, node_exporter's `nodename` is used. |
+| `LABSKY_PROMETHEUS_CLIENT_NAMES` | off | `1` shows UniFi client names instead of vendor + MAC tail. Off by default because the wall may be public. |
+| `LABSKY_PROMETHEUS_MAX_CLIENTS` | `40` | How many of the busiest network clients are drawn (all are still counted). |
+| `LABSKY_PROMETHEUS_QUERIES` or `LABSKY_PROMETHEUS_QUERIES_FILE` | unset | Your own PromQL, turned into bodies: a JSON array of rules, inline or in a file. Needs `PROMETHEUS_URL`. See [Custom queries](docs/prometheus.md#custom-queries). |
+| `LABSKY_PROMETHEUS_QUERIES_INTERVAL` | `LABSKY_PROMETHEUS_INTERVAL` | Poll interval for the custom queries, in ms. |
 | `SCRUTINY_URL` | unset | Scrutiny base URL (e.g. `http://scrutiny:8080`). Enables drive health; no auth needed. |
 | `SCRUTINY_HOST` | unset | Host name the drives belong to when the Scrutiny collector sends no `--host-id`. Set it, or those drives float free instead of joining their host's asteroid belt. |
 | `LABSKY_SCRUTINY_INTERVAL` | `60000` | Scrutiny poll interval in ms. |
@@ -122,11 +126,17 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_SABNZBD_INTERVAL` | `10000` | SABnzbd poll interval in ms. |
 | `KOMODO_URL`, `KOMODO_API_KEY`, `KOMODO_API_SECRET`, `LABSKY_KOMODO_HOSTS` | unset | Komodo core URL and an API key pair; `LABSKY_KOMODO_HOSTS=Local=my-host` maps a Komodo server name to the host other sources report. Read-only: stack/server state, deploys, "update available". |
 | `LABSKY_GITHUB_REPOS`, `LABSKY_GITHUB_TOKEN` | unset | `owner/repo,owner/repo` to watch (CI runs, PRs, releases). The token is optional: public repos work without one (60 requests/hour, ETag-cached), a token is needed for private repos. |
+| `UNRAID_URL`, `UNRAID_API_KEY` | unset | Unraid GraphQL API (Viewer-role key): array, parity and cache drives as asteroids, VMs as stacks, parity-check and array lines. |
+| `RADARR_URL`, `SONARR_URL`, `PROWLARR_URL`, `BAZARR_URL`, `SEERR_URL` + the matching `*_API_KEY` | unset | Each app turns on when both its URL and key are set: queue, missing items, indexer health, new requests. `ARR_SHOW_TITLES=1` adds titles and requester names. |
+| `OLLAMA_URL`, `HONCHO_URL`, `CLOUDFLARED_METRICS_URL` | unset | Keyless probes: Ollama's loaded models, Honcho's health, the Cloudflare tunnel's up state and request rate (tunnel routes are never read). |
 | `WIREGUARD_URL` + (`WIREGUARD_USER`, `WIREGUARD_PASSWORD`) or `WIREGUARD_API_KEY` | unset | wg-easy v15: peers connected and transfer. Basic auth user/password, or the Bearer password of its metrics endpoint (Admin > General > Metrics). `WIREGUARD_SHOW_NAMES=1` shows peer names. |
 | `SCRYPTED_URL`, `SCRYPTED_USER`/`SCRYPTED_PASSWORD` or `SCRYPTED_TOKEN` | unset | Scrypted liveness and login health only (its device API is an RPC socket). Post motion lines yourself via the events API. |
 | `SUBGEN_URL` | unset | subgen liveness and version only (it has no job API). |
 | `HASS_URL`, `HASS_TOKEN` | unset | Home Assistant long-lived token: summary metrics (people home, lights on, open doors, power) and state-change lines. |
 | `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Every entity state change becomes an activity line (numeric sensors only on a real move, 5 min apart; at most 8 lines per poll). Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on. |
+| `SCRYPTED_SHOW_NAMES`, `SUBGEN_SHOW_NAMES` | off | `1` adds device or file names to those sources' lines. |
+| `LABSKY_<SOURCE>_INTERVAL` | per source | Every source has its own poll interval in ms: `DOCKER`, `PROMETHEUS`, `SCRUTINY`, `TAUTULLI`, `SABNZBD`, `UNRAID`, `ARR`, `SERVICES`, `KOMODO`, `GITHUB`, `WIREGUARD`, `SCRYPTED`, `SUBGEN`, `HA`. |
+| `TZ` | system | Time zone for the clock and timestamps. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
 ## How the cosmos maps
@@ -157,9 +167,18 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
 - **Prometheus**: auto-detects node_exporter (hosts), cAdvisor (container metrics), NVIDIA GPU exporter, UniFi Poller
   (gateway, switches, APs, client swarm, WAN throughput), blackbox probes and DNS servers (Technitium, Pi-hole).
   See [docs/prometheus.md](docs/prometheus.md)
+- **Prometheus custom queries**: any PromQL you write becomes bodies, with thresholds that flare and log. The way to
+  add a UPS, a smart meter or an app's own `/metrics`. See [Custom queries](docs/prometheus.md#custom-queries)
 - **Scrutiny**: drive SMART health, temperature and age in each host's asteroid belt
+- **Unraid**: array, parity and cache drives, VMs, parity checks
 - **Tautulli**: Plex stream count and bandwidth on the Plex body, stream start/stop lines
 - **SABnzbd**: download speed and queue, "download finished" lines
+- **Radarr, Sonarr, Prowlarr, Bazarr, Seerr**: queues, missing items, indexer health, requests
+- **Komodo**: stack and server state, deploys, "update available"
+- **GitHub**: CI runs, PRs and releases for the repos you list
+- **Home Assistant**: summary metrics and, from an allowlist, individual entities
+- **WireGuard (wg-easy)**: peers connected and transfer
+- **Scrypted, subgen, Ollama, Honcho, cloudflared**: liveness and the little each one exposes
 - **Agents** (`LABSKY_AGENTS`): bodies for AI agents and automations that post events
 - **Demo** (`DEMO=1`)
 
@@ -170,11 +189,8 @@ Planned:
 
 | Adapter | Adds |
 |---|---|
-| Prometheus custom queries | any metric, via a small query-to-entity map |
 | Proxmox VE | nodes, VMs, LXCs, storage |
-| Unraid | array disks, parity, VMs |
 | Uptime Kuma | probes and outages |
-| Home Assistant | selected entities and automations |
 
 Writing one is a single file and a test: see [docs/adapters.md](docs/adapters.md).
 
@@ -191,6 +207,14 @@ curl -fsS -X POST http://labsky.local:8080/api/events \
 ```
 
 Full contract and more examples (Python, Home Assistant, GitHub Actions): [docs/events-api.md](docs/events-api.md).
+
+Ready-made feeders:
+
+- [`integrations/hermes/labsky-feed`](integrations/hermes/labsky-feed): a [Hermes Agent](https://hermes-agent.nousresearch.com)
+  plugin that shows what an AI agent is *doing* (a line per tool call, a beam to the service it touched) without
+  showing what it is working on.
+- Cron outcomes: post one `warn` line when a job fails and one `info` line when it recovers, from the job's wrapper
+  script or a small watcher that reads your scheduler's run log. Names only, never error text.
 
 ## Kiosk tips
 

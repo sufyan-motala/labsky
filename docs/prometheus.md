@@ -138,6 +138,70 @@ Id `prom:dns:<app>/<instance>`, parent the host with the target's address (`key:
 `down` when the target's `up` is 0. AdGuard exporters are not built in: their metric names differ between the
 community exporters.
 
+## Custom queries
+
+The presets above only know a handful of exporters. For anything else (a UPS, a smart meter, an app's own `/metrics`),
+write a rule: one PromQL expression, and every series it returns becomes a body. Same `PROMETHEUS_URL`, same
+read-only `POST /api/v1/query`; one query per rule per poll, in parallel.
+
+Rules are a JSON array, inline in `LABSKY_PROMETHEUS_QUERIES` or in a file named by `LABSKY_PROMETHEUS_QUERIES_FILE`
+(easier to edit through a bind mount). Poll interval: `LABSKY_PROMETHEUS_QUERIES_INTERVAL` (default: the Prometheus
+interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
+
+```json
+[
+  {
+    "name": "ups-battery",
+    "query": "network_ups_tools_battery_charge",
+    "kind": "device",
+    "label": "UPS {ups}",
+    "metric": "battery",
+    "unit": "%",
+    "parent": "key:host:{host}",
+    "category": "infra",
+    "warnBelow": 50,
+    "critBelow": 20
+  },
+  {
+    "name": "gpu-power",
+    "query": "nvidia_smi_power_draw_watts",
+    "label": "GPU {name}",
+    "metric": "power",
+    "unit": "W",
+    "parent": "key:host:the-ark"
+  }
+]
+```
+
+| field | default | meaning |
+|---|---|---|
+| `name` | required | `a-z 0-9 . _ -`, up to 40 chars. Part of every entity id (`promq:<name>/<series>`) and the fallback label. Unique. |
+| `query` | required | PromQL returning an instant vector, up to 2000 chars. Series whose value is not a finite number are skipped. |
+| `kind` | `probe` | What each series becomes: `probe`, `service`, `device`, `host`, `stack` or `disk`. |
+| `label` | the name | Template. `{labelname}` is a label of the series, `{value}` the formatted value. A missing label falls back to the rule name. |
+| `metric` | `value` | The metrics key the value is stored under. Use a well-known key (`temp`, `power`, `cpu`, `mem`, `load`, `latency`, `up`, ...) when one fits: the renderer and HUD know those. |
+| `scale` | `1` | Multiplier, e.g. `0.01` to turn a percentage into a 0..1 fraction. |
+| `unit` | none | Appended to the value in the default detail line (`UPS Cyber: 87%`). |
+| `detail` | `<label>: <value><unit>` | Template for the line shown when the camera spotlights the body. |
+| `parent` | none | Template. An entity id or a reference (`key:host:oracle`, `~plex`). If it uses a label the series lacks, it is dropped and the body floats free. |
+| `keys` | none | Templates for merge keys (`["app:ups-{ups}"]`), lower-cased, up to 4. A key that needs a missing label is dropped. |
+| `category` | guessed | One of the colour families in `packages/model` (`media`, `ai`, `network`, `monitor`, `storage`, `home`, `web`, `data`, `infra`). |
+| `weak` | `false` | `true` = only fills gaps when merged with another source's body. |
+| `max` | `25` | Series kept per rule, highest value first. Hard cap 100. |
+| `warnAbove`, `critAbove`, `warnBelow`, `critBelow` | none | Thresholds on the scaled value (inclusive). `crit` beats `warn`. Otherwise the body is `ok`. |
+
+Behaviour:
+
+- **Full picture each poll.** A series that disappears from the result disappears from the sky.
+- **Series identity** is the sorted values of its labels, so a body keeps its place across polls and reloads.
+- **A bad rule never blanks the sky.** Invalid rules are skipped at startup with a warning (at most 20 rules). If
+  Prometheus rejects one expression at run time, that rule keeps its last bodies and the others carry on. If Prometheus
+  is unreachable, the poll fails and the last good picture stays, like every other source.
+- **Events.** Entering `warn` or `crit` prints the detail line at that level, with a flare on the body; returning to
+  `ok` prints "<label> back to normal". The first poll is only a baseline, at most 5 lines per poll.
+- **Privacy.** Nothing is hidden for you: label templates print whatever the series labels contain. Keep sensitive
+  labels out of `label` and `detail` if the wall is public.
+
 ## Events
 
 The adapter remembers the previous poll and reports transitions (the first poll is only a baseline):
