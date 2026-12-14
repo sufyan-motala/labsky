@@ -1,0 +1,4 @@
+{"wireguard_configured_peers":2,"wireguard_enabled_peers":2,"wireguard_connected_peers":1,"clients":[
+  {"name":"example-phone","enabled":true,"ipv4Address":"10.8.0.2","publicKey":"AAAA+example+key+one=","endpoint":"203.0.113.5:51820","latestHandshakeAt":"2026-01-01T12:00:00.000Z","transferRx":1000,"transferTx":5000},
+  {"name":"example-laptop","enabled":true,"ipv4Address":"10.8.0.3","publicKey":"BBBB+example+key+two=","endpoint":null,"latestHandshakeAt":null,"transferRx":0,"transferTx":0}
+]}
