@@ -6,7 +6,7 @@ import { Poller } from './poller.ts';
 import { Store } from './store.ts';
 
 const adapters = buildAdapters(config);
-const store = new Store(config.site, adapters.map((a) => a.id)); // registration order decides merged primaries
+const store = new Store(config.site, adapters.map((a) => a.id), config.tz); // registration order decides merged primaries
 const poller = new Poller(adapters, store, config.idleFactor);
 poller.start();
 const flusher = setInterval(() => store.flush(), config.flushMs);

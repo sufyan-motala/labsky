@@ -18,6 +18,7 @@ const RECENT = 30;
 export class Store {
   rev = 0;
   site = '';
+  tz = '';
   entities = new Map<string, Entity>();
   edges: Edge[] = [];
   sources: SourceStatus[] = [];
@@ -55,6 +56,7 @@ export class Store {
     const prevKeys = this.topoKey();
     this.rev = s.rev;
     this.site = s.site;
+    this.tz = s.tz || '';
     this.entities = new Map(s.entities.map((e) => [e.id, e]));
     this.edges = s.edges || [];
     this.sources = s.sources || [];

@@ -22,11 +22,27 @@ export function fmtBytes(b: number, short = false): string {
   return (b >= (short ? 10 : 100) || i === 0 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
 }
 
-const pad = (n: number) => (n < 10 ? '0' : '') + n;
-const hms = (t: number) => {
-  const d = new Date(t);
-  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
-};
+// Times are shown 12-hour in the SERVER's time zone (its TZ), so a wall kiosk with a stray browser zone still agrees.
+let fmtSec: Intl.DateTimeFormat | null = null;
+let fmtMin: Intl.DateTimeFormat | null = null;
+let fmtZone: Intl.DateTimeFormat | null = null;
+let fmtFor = '\0';
+function formats(tz: string): void {
+  if (tz === fmtFor) return;
+  fmtFor = tz;
+  const base = { timeZone: tz || undefined, hour12: true } as const;
+  try {
+    fmtSec = new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    fmtMin = new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric', minute: '2-digit' });
+    fmtZone = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, timeZoneName: 'short' });
+  } catch {
+    formats(''); // unknown zone name: fall back to the browser's
+  }
+}
+const hms = (t: number) => fmtSec!.format(t);
+const hm = (t: number) => fmtMin!.format(t);
+formats('');
+const zoneAbbr = (t: number) => fmtZone!.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'local';
 
 function line(l: Element, x1: number, y1: number, x2: number, y2: number): void {
   l.setAttribute('x1', x1.toFixed(1));
@@ -130,7 +146,9 @@ export class Hud {
   constructor(store: Store) {
     this.store = store;
     const tick = () => {
-      setText($('clock'), hms(Date.now()).slice(0, 5));
+      formats(this.store.tz);
+      setText($('clock'), hm(Date.now()));
+      setText($('clock-zone'), zoneAbbr(Date.now()));
       this.agentStatus();
     };
     tick();
@@ -428,12 +446,13 @@ export class Hud {
 
   sources(): void {
     const el = $('sources');
-    const html = this.store.sources
-      .map(
-        (s) =>
-          `<span class="${s.ok ? '' : 'down'}" title="${esc(s.error || '')}">${esc(s.label || s.id)}</span>`,
-      )
-      .join('');
+    // One compact chip ("9 sources") while all is well; only failing sources are named, so the strip never wraps.
+    const all = this.store.sources;
+    const bad = all.filter((s) => !s.ok);
+    const html = all.length
+      ? `<span title="${esc(all.map((s) => s.label || s.id).join(', '))}">${all.length - bad.length} source${all.length - bad.length === 1 ? '' : 's'}</span>` +
+        bad.map((s) => `<span class="down" title="${esc(s.error || '')}">${esc(s.label || s.id)}</span>`).join('')
+      : '';
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -442,6 +461,7 @@ export class Hud {
     div.ts = ts;
     div.className = agent ? level + ' agent' : level;
     const t = document.createElement('time');
+    formats(this.store.tz);
     t.textContent = hms(ts);
     const s = document.createElement('em');
     s.textContent = source;
@@ -497,6 +517,7 @@ export class Hud {
     const ev = this.lastEvent.get(e.id);
     const evEl = kids[4] as HTMLElement;
     const fresh = ev && Date.now() - ev.ts < 15 * 60_000;
+    formats(this.store.tz);
     setText(evEl, fresh ? hms(ev.ts) + '  ' + ev.text : '');
     evEl.className = 'e ' + (fresh ? ev.level : '');
     // One layout read per content change (≈1 Hz), never per frame.
@@ -660,7 +681,7 @@ function metricRows(e: Entity): string {
   if (m.latency != null) h += `<i>latency</i><s></s><b>${fmtLatency(m.latency)}</b>`;
   if (m.queue != null) h += `<i>queue</i><s></s><b>${Math.round(m.queue)}</b>`;
   if (m.temp != null) h += bar('temp', (m.temp - 20) / 70, Math.round(m.temp) + '°C');
-  if (m.power != null) h += `<i>power</i><s></s><b>${fmtWatts(m.power)}</b>`;
+  if (m.power != null) h += `<i>gpu power</i><s></s><b>${fmtWatts(m.power)}</b>`;
   if (m.load != null) h += `<i>load</i><s></s><b>${m.load.toFixed(2)}</b>`;
   if (m.uptime != null) h += `<i>uptime</i><s></s><b>${fmtDur(m.uptime)}</b>`;
   return h;

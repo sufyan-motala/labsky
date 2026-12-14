@@ -21,6 +21,7 @@ const MAX_EVENTS = 200;
  */
 export class Store {
   site: string;
+  tz: string;
   rev = 0;
   private order: string[]; // adapter registration order: earlier sources win stitching ties
   private raw = new Map<string, { entities: Entity[]; edges: Edge[]; json: string; edgesJson: string }>();
@@ -44,8 +45,9 @@ export class Store {
    * `sourceOrder` is the adapter registration order (pass the adapter ids). A source missing from it is ordered
    * after all listed ones, by its first `applyResult` call.
    */
-  constructor(site: string, sourceOrder: string[] = []) {
+  constructor(site: string, sourceOrder: string[] = [], tz = '') {
     this.site = site;
+    this.tz = tz;
     this.order = [...sourceOrder];
   }
 
@@ -140,6 +142,7 @@ export class Store {
     return {
       rev: this.rev,
       site: this.site,
+      ...(this.tz ? { tz: this.tz } : {}),
       entities: [...this.entities.values()],
       edges: this.edges,
       events: this.events.filter((e) => e.id < cut).slice(-60),

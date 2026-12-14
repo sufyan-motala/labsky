@@ -78,6 +78,8 @@ export interface SourceStatus {
 export interface Snapshot {
   rev: number;
   site: string;
+  /** IANA time zone the server runs in (from TZ); the page shows times in it, not the browser's. */
+  tz?: string;
   entities: Entity[];
   edges: Edge[];
   events: LabEvent[];

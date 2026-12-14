@@ -7,10 +7,20 @@ const flag = (v: string | undefined) => v !== undefined && /^(1|true|yes|on)$/i.
 const dockerHost = env.DOCKER_HOST ?? '';
 const dockerSocket = dockerHost.startsWith('unix://') ? dockerHost.slice(7) : (env.DOCKER_SOCKET ?? '/var/run/docker.sock');
 
+function validTz(tz: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined }).resolvedOptions().timeZone;
+  } catch {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+  }
+}
+
 export const config = {
   port: Number(env.PORT ?? 8080),
   host: env.LISTEN_HOST ?? '0.0.0.0',
   site: env.LABSKY_SITE_NAME ?? 'homelab',
+  /** Display time zone: TZ if it is a valid IANA name, else the process's own. */
+  tz: validTz(env.TZ),
   demo: flag(env.DEMO),
   /** POST /api/events is off unless a token is set. */
   eventToken: env.LABSKY_EVENT_TOKEN ?? '',
