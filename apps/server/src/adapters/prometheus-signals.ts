@@ -3,7 +3,7 @@
 // value hovering at a threshold cannot spam the log. Pure: state in, lines out (tested without a network).
 import type { Entity } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
-import { fmtBytes } from './util.ts';
+import { fmtBitRate } from './util.ts';
 
 export const GPU_BUSY = 0.3; // fraction; goes idle again below GPU_IDLE
 export const GPU_IDLE = 0.15;
@@ -83,7 +83,7 @@ export function signals(st: SignalState, entities: Entity[], now = Date.now()): 
         const on = was ? v >= Math.max(WAN_FLOOR / 2, peak * WAN_QUIET_OF_PEAK) : v >= Math.max(WAN_FLOOR, peak * WAN_HIGH_OF_PEAK);
         const what = `WAN ${dir === 'rx' ? 'download' : 'upload'}`;
         if (!st.primed) commit(key, on);
-        else if (on !== was && say(key, 'info', on ? `${what} busy (${fmtBytes(v)}/s)` : `${what} quiet again`, e.id)) commit(key, on);
+        else if (on !== was && say(key, 'info', on ? `${what} busy (${fmtBitRate(v)})` : `${what} quiet again`, e.id)) commit(key, on);
       }
       // Joins already have their own per-client lines (prometheus-map transitions); leaves are only visible as a count.
       const n = m.clients;

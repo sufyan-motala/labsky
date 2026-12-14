@@ -27,6 +27,18 @@ export async function getJson<T>(url: string, signal: AbortSignal, name: string)
 /** Base URL without trailing slashes, so `${base}/api` never doubles them. */
 export const baseUrl = (url: string) => url.replace(/\/+$/, '');
 
+/** Network throughput the way routers and Grafana print it: bits per second, decimal prefixes. 1_250_000 B/s -> "10 Mb/s". */
+export function fmtBitRate(bytesPerSec: number): string {
+  const units = ['b', 'Kb', 'Mb', 'Gb', 'Tb'];
+  let n = bytesPerSec * 8;
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) {
+    n /= 1000;
+    i++;
+  }
+  return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}/s`;
+}
+
 /** 4509715660 -> "4.2 GB". `k` = 1024 for files/rates, 1000 for drive capacities (as printed on the label). */
 export function fmtBytes(n: number, k = 1024): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];

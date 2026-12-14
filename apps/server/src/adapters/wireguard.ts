@@ -10,7 +10,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBytes } from './util.ts';
+import { baseUrl, fmtBitRate, fmtBytes } from './util.ts';
 
 /** A peer reduced to what we use. `key` identifies it across polls; it is never displayed. */
 export interface WgPeer {
@@ -90,7 +90,7 @@ export function mapWireguard(peers: WgPeer[], now: number, prev?: WgPrev): Entit
     }
     metrics.rx = Math.round(drx / secs);
     metrics.tx = Math.round(dtx / secs);
-    if (metrics.rx || metrics.tx) detail += ` · ↓${fmtBytes(metrics.rx)}/s ↑${fmtBytes(metrics.tx)}/s`;
+    if (metrics.rx || metrics.tx) detail += ` · ↓${fmtBitRate(metrics.rx)} ↑${fmtBitRate(metrics.tx)}`;
   }
   return {
     id: 'wireguard:wg-easy',

@@ -205,7 +205,7 @@ test('signals: WAN throughput is judged against the recent peak, with a floor', 
   const MB = 1024 * 1024;
   assert.deepEqual(signals(st, [core({ rx: 100 * 1024 })], t), []);
   assert.deepEqual(signals(st, [core({ rx: 600 * 1024 })], (t += 5 * MIN)), [], 'under the 1 MB/s floor is never busy');
-  assert.deepEqual(signals(st, [core({ rx: 40 * MB })], (t += 5 * MIN)).map((e) => e.text), ['WAN download busy (40 MB/s)']);
+  assert.deepEqual(signals(st, [core({ rx: 40 * MB })], (t += 5 * MIN)).map((e) => e.text), ['WAN download busy (336 Mb/s)']);
   assert.deepEqual(signals(st, [core({ rx: 25 * MB })], (t += 5 * MIN)), [], 'still above 25% of the 40 MB/s peak');
   assert.deepEqual(signals(st, [core({ rx: 2 * MB })], (t += 5 * MIN)).map((e) => e.text), ['WAN download quiet again']);
 });

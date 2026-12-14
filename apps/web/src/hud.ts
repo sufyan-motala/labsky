@@ -6,9 +6,21 @@ import type { Store } from './state.ts';
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const MAX_LINES = 40;
 
-/** Rates are bytes per second everywhere (WAN, links, downloads), always with an explicit "/s". */
+/** Downloads and disk rates are bytes per second, always with an explicit "/s". Network throughput is bits (fmtBitRate). */
 export function fmtRate(bytesPerSec: number): string {
   return fmtBytes(bytesPerSec) + '/s';
+}
+
+/** Network throughput (WAN, links) in bits per second with decimal prefixes, as routers and Grafana print it: 1_250_000 B/s -> "10 Mb/s". */
+export function fmtBitRate(bytesPerSec: number, short = false): string {
+  const u = ['b', 'Kb', 'Mb', 'Gb', 'Tb'];
+  let n = bytesPerSec * 8;
+  let i = 0;
+  while (n >= 1000 && i < u.length - 1) {
+    n /= 1000;
+    i++;
+  }
+  return (n >= (short ? 10 : 100) || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i] + '/s';
 }
 
 /** `short` drops the decimal from 10 up (header: "11 KB/s" rather than "11.0 KB/s"). */
@@ -352,7 +364,7 @@ export class Hud {
     const wan = $('st-wan');
     if (m && (m.rx != null || m.tx != null)) {
       wan.classList.remove('hide');
-      setText($('n-wan'), '↓' + fmtBytes(m.rx || 0, true) + '/s ↑' + fmtBytes(m.tx || 0, true) + '/s');
+      setText($('n-wan'), '↓' + fmtBitRate(m.rx || 0, true) + ' ↑' + fmtBitRate(m.tx || 0, true));
     } else wan.classList.add('hide');
     // Optional stats: shown only when some source reports them, and (streams, downloads) only while non-zero,
     // so an idle lab keeps a short one-line header.
@@ -672,7 +684,7 @@ function metricRows(e: Entity): string {
     h += bar('used', m.used > 1 ? m.used / m.size : m.used, fmtBytes(m.used > 1 ? m.used : m.used * m.size) + ' / ' + fmtBytes(m.size));
   else if (m.size != null) h += `<i>size</i><s></s><b>${fmtBytes(m.size)}</b>`;
   if (m.rx != null || m.tx != null)
-    h += `<i>net</i><s></s><b>↓${fmtRate(m.rx || 0)} ↑${fmtRate(m.tx || 0)}</b>`;
+    h += `<i>net</i><s></s><b>↓${fmtBitRate(m.rx || 0)} ↑${fmtBitRate(m.tx || 0)}</b>`;
   if (m.dl != null) h += `<i>down</i><s></s><b>${fmtRate(m.dl)}</b>`;
   if (m.streams != null) h += `<i>streams</i><s></s><b>${Math.round(m.streams)}</b>`;
   if (m.clients != null) h += `<i>clients</i><s></s><b>${Math.round(m.clients)}</b>`;
