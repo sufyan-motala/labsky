@@ -1,6 +1,6 @@
 // Unraid (GraphQL API, Viewer-role key): the server as a weak host, its array/parity/cache drives as disks, VMs as stacks.
 // Read-only: only `query` documents are ever sent.
-import type { Entity, Status } from '@labsky/model';
+import type { Edge, Entity, Status } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
@@ -49,6 +49,24 @@ const QUERY = `{ server { name status } info { os { hostname } } array { state
   caches { name device status temp size fsSize fsUsed type id numErrors rotational } } }`;
 const VM_QUERY = '{ vms { domains { id name state } } }';
 
+/** What else the API knows that is worth a line: Unraid's own notifications, the mover, and share fill. All optional. */
+export interface UnraidNotification {
+  id?: string;
+  title?: string;
+  subject?: string;
+  importance?: string; // INFO | WARNING | ALERT
+  timestamp?: string;
+}
+
+export interface UnraidExtras {
+  vars?: { shareMoverActive?: boolean | null } | null;
+  shares?: { name?: string; free?: number | null; used?: number | null }[] | null; // KiB; shares on one pool report the pool's numbers
+  notifications?: { overview?: { unread?: { info?: number; warning?: number; alert?: number; total?: number } | null } | null; list?: UnraidNotification[] | null } | null;
+}
+
+const EXTRAS_QUERY = `{ vars { shareMoverActive } shares { name free used }
+  notifications { overview { unread { info warning alert total } } list(filter: { type: UNREAD, offset: 0, limit: 10 }) { id title subject importance timestamp } } }`;
+
 const KIB = 1024;
 const HDD_WARN_C = 50;
 const SSD_WARN_C = 65; // NVMe runs hotter by design
@@ -94,7 +112,7 @@ function modelOf(d: UnraidDisk): string | undefined {
 }
 
 /** Pure: GraphQL data -> entities. Tested with a fixture. */
-export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = []): PollResult {
+export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: UnraidExtras): PollResult {
   const arr = data.array;
   if (!arr) throw new Error('unraid: no array in response');
   const name = data.server?.name || data.info?.os?.hostname;
@@ -103,6 +121,8 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = []): PollResu
   const parent = `key:${hostKey(name)}`;
 
   const entities: Entity[] = [];
+  const cacheIds: string[] = [];
+  const dataIds: string[] = [];
   let hostStatus: Status = 'ok';
   const notes: string[] = [];
   const pools = { array: [0, 0], cache: [0, 0] }; // [used, total] KiB
@@ -138,6 +158,8 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = []): PollResu
         .filter(Boolean)
         .join(' · '),
     });
+    if (role === 'cache') cacheIds.push(`unraid:disk/${d.name.toLowerCase()}`);
+    else if (role === 'data') dataIds.push(`unraid:disk/${d.name.toLowerCase()}`);
     if (status === 'crit' || status === 'warn') {
       hostStatus = worst(hostStatus, status === 'crit' ? 'warn' : status); // a bad drive flags the disk; the host only warns
       notes.push(`${d.name} ${why ?? status}`);
@@ -180,9 +202,15 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = []): PollResu
       hostStatus = worst(hostStatus, 'warn');
       parts.push(`${pc.errors} parity errors`);
     }
+    if (extras?.vars?.shareMoverActive) parts.push('mover running');
     if (notes.length) parts.push(notes.slice(0, 2).join(', '));
     detail = parts.join(' · ');
   }
+
+  const unread = extras?.notifications?.overview?.unread;
+  if (extras?.vars) metrics.moverActive = extras.vars.shareMoverActive ? 1 : 0;
+  if (unread) metrics.unreadAlerts = (unread.alert ?? 0) + (unread.warning ?? 0);
+  if ((unread?.alert ?? 0) > 0) hostStatus = worst(hostStatus, 'warn'); // an unread ALERT is on the host until someone reads it
 
   entities.unshift({
     id: hostId,
@@ -212,7 +240,12 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = []): PollResu
       detail: `VM ${s.toLowerCase() || 'unknown'}`,
     });
   }
-  return { entities };
+  // While the mover runs, data flows from the cache pool to the array: a beam from each cache drive to each data drive.
+  const edges: Edge[] = [];
+  if (extras?.vars?.shareMoverActive) {
+    for (const from of cacheIds) for (const to of dataIds) if (edges.length < 6) edges.push({ id: `unraid:mover/${from}>${to}`, from, to, kind: 'flow' });
+  }
+  return edges.length ? { entities, edges } : { entities };
 }
 
 async function gql<T>(url: string, key: string, query: string, signal: AbortSignal): Promise<{ data?: T; errors?: { message: string }[] }> {
@@ -246,12 +279,12 @@ const PARITY_HISTORY_QUERY = '{ parityHistory { date duration speed status error
 
 const hm = (sec: number) => (sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m` : `${Math.max(1, Math.round(sec / 60))}m`);
 
-function parityText(status: string | undefined, errors: number | null | undefined, secs?: number): { text: string; level: 'info' | 'warn' } {
+function parityText(status: string | undefined, errors: number | null | undefined, secs?: number): { text: string; level: 'info' | 'warn' | 'crit' } {
   const n = errors ?? 0;
   const bits = [secs ? hm(secs) : '', n ? `${n} errors` : status === 'COMPLETED' ? '0 errors' : ''].filter(Boolean).join(', ');
   const tail = bits ? ` (${bits})` : '';
   if (status === 'COMPLETED') return { text: `parity check finished${tail}`, level: n ? 'warn' : 'info' };
-  if (status === 'FAILED') return { text: `parity check failed${tail}`, level: 'warn' };
+  if (status === 'FAILED') return { text: `parity check failed${tail}`, level: 'crit' };
   if (status === 'CANCELLED') return { text: 'parity check cancelled', level: 'info' };
   return { text: `parity check ended${tail}`, level: 'info' };
 }
@@ -271,13 +304,34 @@ export interface UnraidState {
   array: string;
   parityRunning: boolean;
   disks: Map<string, { status: string; hot: boolean }>;
+  moverActive?: boolean;
+  moverSince?: number;
+  notifications?: Set<string>; // unread ids already shown
+  fullPools?: Map<string, number>; // share group -> 90 or 95 once flagged (hysteresis)
+}
+
+const POOL_WARN = 0.9;
+const POOL_CRIT = 0.95;
+const POOL_HYST = 0.02;
+
+/** Shares on one pool report that pool's numbers; fold them into one group so a pool is judged (and named) once. */
+export function shareGroups(shares: UnraidExtras['shares']): { names: string[]; pct: number }[] {
+  const groups = new Map<string, { names: string[]; pct: number }>();
+  for (const s of shares ?? []) {
+    if (!s.name || s.used == null || s.free == null || s.used + s.free <= 0) continue;
+    const k = `${s.used}/${s.free}`;
+    const g = groups.get(k) ?? { names: [], pct: s.used / (s.used + s.free) };
+    g.names.push(s.name);
+    groups.set(k, g);
+  }
+  return [...groups.values()];
 }
 
 /**
  * State-transition lines: array started/stopped, parity check started/finished, a disk crossing its temperature limit
  * (with hysteresis) or changing status. `prev` undefined = first poll: baseline only. At most a handful per poll.
  */
-export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayData): { events: NewEvent[]; state: UnraidState } {
+export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayData, extras?: UnraidExtras, now = Date.now()): { events: NewEvent[]; state: UnraidState } {
   const arr = data.array;
   const hostId = `unraid:host/${(data.server?.name || data.info?.os?.hostname || '').toLowerCase()}`;
   const pc = arr?.parityCheckStatus;
@@ -285,6 +339,11 @@ export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayDat
     array: arr?.state ?? '',
     parityRunning: Boolean(pc?.running || pc?.status === 'RUNNING' || pc?.status === 'PAUSED'),
     disks: new Map(),
+    // An optional part that did not answer keeps its last verdict instead of reading as "stopped" or "all clear".
+    moverActive: extras?.vars ? Boolean(extras.vars.shareMoverActive) : prev?.moverActive,
+    moverSince: prev?.moverSince,
+    notifications: prev?.notifications ? new Set(prev.notifications) : undefined,
+    fullPools: new Map(prev?.fullPools ?? []),
   };
   const out: NewEvent[] = [];
   const ev = (level: 'info' | 'warn' | 'crit', text: string, target = hostId) => out.push({ source: 'unraid', level, text, target });
@@ -307,13 +366,62 @@ export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayDat
   }
   if (prev) {
     if (state.array !== prev.array && state.array) {
+      const word = state.array.toLowerCase().replace(/_/g, ' ');
+      // A stopped array takes every container with it: that is a supernova. Transitions (starting, stopping) just warn.
       if (state.array === 'STARTED') ev('info', 'array started');
-      else ev('warn', `array ${state.array.toLowerCase().replace(/_/g, ' ')}`);
+      else if (state.array === 'STOPPED') ev('crit', 'array stopped');
+      else if (/^(STARTING|STOPPING)/.test(state.array)) ev('warn', `array ${word}`);
+      else ev('crit', `array ${word}`);
     }
     if (state.parityRunning && !prev.parityRunning) ev('info', 'parity check started');
     else if (!state.parityRunning && prev.parityRunning) {
       const p = parityText(pc?.status, pc?.errors);
       ev(p.level, p.text);
+    }
+  }
+
+  // Mover: lines when it starts and ends. (The flow beam between cache and array is drawn from the entities.)
+  if (extras?.vars && prev?.moverActive !== undefined) {
+    if (state.moverActive && !prev.moverActive) {
+      state.moverSince = now;
+      ev('info', 'mover started: cache to array');
+    } else if (!state.moverActive && prev.moverActive) {
+      const mins = prev.moverSince ? Math.max(1, Math.round((now - prev.moverSince) / 60000)) : 0;
+      ev('info', `mover finished${mins ? ` (${mins}m)` : ''}`);
+      state.moverSince = undefined;
+    }
+  } else if (extras?.vars && state.moverActive && state.moverSince === undefined) state.moverSince = now;
+
+  // Unraid's own notifications: whatever Fix Common Problems, the array or the flash drive raise. ALERT is critical.
+  const list = extras?.notifications?.list;
+  if (list) {
+    const ids = new Set<string>();
+    for (const n of list) {
+      if (!n.id) continue;
+      ids.add(n.id);
+      if (!prev?.notifications || prev.notifications.has(n.id)) continue;
+      const level = n.importance === 'ALERT' ? 'crit' : n.importance === 'WARNING' ? 'warn' : 'info';
+      const text = [n.title, n.subject].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 160) || 'notification';
+      const ts = toMs(n.timestamp);
+      out.push({ source: 'unraid', level, text, target: hostId, ...(ts ? { ts } : {}) });
+    }
+    state.notifications = ids;
+  }
+
+  // Pools filling up: 90% warns, 95% is critical, and it takes two points of slack to clear (no flapping).
+  if (extras?.shares) {
+    for (const g of shareGroups(extras.shares)) {
+      const key = g.names.join(',');
+      const flagged = state.fullPools?.get(key) ?? 0;
+      let now_ = 0;
+      if (g.pct >= POOL_CRIT || (flagged === 95 && g.pct >= POOL_CRIT - POOL_HYST)) now_ = 95;
+      else if (g.pct >= POOL_WARN || (flagged >= 90 && g.pct >= POOL_WARN - POOL_HYST)) now_ = 90;
+      state.fullPools?.set(key, now_);
+      if (prev && now_ !== flagged) {
+        const label = `${g.names.join(', ')} ${g.names.length === 1 ? 'share' : 'shares'}`;
+        if (now_ > flagged) ev(now_ === 95 ? 'crit' : 'warn', `${label} ${Math.round(g.pct * 100)}% full`);
+        else if (now_ === 0) ev('info', `${label} back under ${Math.round(POOL_WARN * 100)}% full`);
+      }
     }
   }
   return { events: out.slice(0, MAX_EVENTS_PER_POLL), state };
@@ -338,8 +446,16 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
       } catch {
         if (signal.aborted) throw new Error('unraid: timed out');
       }
-      const mapped = mapUnraid(main.data, vms);
-      const r = unraidEvents(prev, main.data);
+      // Notifications, mover and shares are garnish: a failure here never fails the poll, and keeps the last verdicts.
+      let extras: UnraidExtras | undefined;
+      try {
+        const x = await gql<UnraidExtras>(url, cfg.apiKey, EXTRAS_QUERY, signal);
+        if (x.data) extras = x.data;
+      } catch {
+        if (signal.aborted) throw new Error('unraid: timed out');
+      }
+      const mapped = mapUnraid(main.data, vms, extras);
+      const r = unraidEvents(prev, main.data, extras);
       if (!prev) {
         // Seed the log from the parity-check history once. Optional (older API versions lack it): never fails the poll.
         try {

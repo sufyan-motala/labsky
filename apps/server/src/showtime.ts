@@ -269,6 +269,14 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     ],
   },
   {
+    name: 'mover',
+    weight: 1,
+    run: ({ cast, rnd }) => [
+      { at: 0, ev: ev('unraid', 'mover started: cache to array', { target: cast.host }) },
+      { at: 12000 + num(rnd, 0, 4000), ev: ev('unraid', `mover finished (${num(rnd, 3, 25)}m)`, { target: cast.host }) },
+    ],
+  },
+  {
     name: 'backup',
     weight: 1,
     run: ({ cast, rnd }) => [{ at: 0, ev: ev('cron', `nightly backup finished (${num(rnd, 12, 70)} GB)`, { target: cast.host }) }],

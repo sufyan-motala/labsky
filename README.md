@@ -174,7 +174,9 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
 - **Prometheus custom queries**: any PromQL you write becomes bodies, with thresholds that flare and log. The way to
   add a UPS, a smart meter or an app's own `/metrics`. See [Custom queries](docs/prometheus.md#custom-queries)
 - **Scrutiny**: drive SMART health, temperature and age in each host's asteroid belt
-- **Unraid**: array, parity and cache drives, VMs, parity checks
+- **Unraid**: array, parity and cache drives, VMs, parity checks; Unraid's own notifications as lines (an ALERT is a
+  supernova); the mover (start, finish, and a flow beam from the cache drives to the array drives while it runs);
+  shares filling up (90% warns, 95% is critical); an array that stops or goes into a bad state is critical
 - **Tautulli**: Plex stream count and bandwidth on the Plex body, plus one beacon per stream (direct play, direct
   stream or transcode), remote viewers arriving through the gateway, hardware transcodes beaming to the GPU host, start,
   stop, pause, buffering and transcode-switch lines, "new on Plex" lines and plays today
