@@ -108,6 +108,7 @@ export function installSceneDump(ctx: SceneCtx, rig: RenderRig, dir: Director, l
     fx: ctx.uni.bodies
       .filter((b) => b.nova > 0 || b.deploy > 0)
       .map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),
+    beams: ctx.uni.beams.filter((b) => b.on).map((b) => `${ctx.uni.bodies[b.from].e.label}:#${b.color.getHexString()}`),
     extent: ctx.uni.extent,
     phase: dir.phase,
     phaseT: +dir.phaseT.toFixed(1),

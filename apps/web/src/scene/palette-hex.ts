@@ -26,3 +26,15 @@ export function applyPaletteVars(root: HTMLElement): void {
   const s = root.style;
   for (const k of Object.keys(CSS_COLORS) as (keyof typeof CSS_COLORS)[]) s.setProperty('--' + k, CSS_COLORS[k]);
 }
+
+/** Stable hue (degrees) for an agent name: a subagent keeps one colour in the log and on its comets and beams. */
+export function agentHue(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return (h * 137) % 360;
+}
+
+/** Saturation / lightness shared by the log tint and the scene tint, so the two read as one colour. */
+export const AGENT_TINT_S = 0.85;
+export const AGENT_TINT_L = 0.74;
+export const agentCss = (hue: number): string => `hsl(${hue} ${AGENT_TINT_S * 100}% ${AGENT_TINT_L * 100}%)`;

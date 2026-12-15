@@ -1,7 +1,7 @@
 // Named colours and tuning constants for the universe. Shared Color instances are read-only by convention:
 // per-frame code copies them into scratch colours, never mutates them.
 import { Color } from 'three';
-import { AGENT_HEX } from './palette-hex.ts';
+import { AGENT_HEX, AGENT_TINT_L, AGENT_TINT_S } from './palette-hex.ts';
 
 // Single source of truth for the colours shared with the HUD stylesheet: palette-hex.ts (three-free, so the entry
 // chunk can apply them as CSS custom properties). Re-exported here for the scene.
@@ -51,3 +51,9 @@ export const PROBE_C = new Color('#9fe8d0');
 export const TETHER_C = new Color('#a58cff'); // agent -> workload tethers
 export const LINK_C = new Color('#3fe0ff');
 export const HOT = new Color('#ffb27a');
+
+const TINT_C = new Color();
+/** A subagent's identity colour (same hue as its log name). One shared Color: callers copy it straight away. */
+export function agentTint(hue: number): Color {
+  return TINT_C.setHSL(hue / 360, AGENT_TINT_S, AGENT_TINT_L);
+}

@@ -5,6 +5,7 @@ import type { Store } from './state.ts';
 import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
 import { applyPaletteVars } from './scene/palette-hex.ts';
 import { LabelPlacer, followOffset } from './scene/placer.ts';
+import { agentCss } from './scene/palette-hex.ts';
 import { flatMarkup, logWho, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
 // Formatters live in format.ts; re-exported so existing importers (tests) keep working.
@@ -388,7 +389,7 @@ export class Hud {
     t.textContent = hms(ts);
     const s = document.createElement('em');
     s.textContent = who ? who.name : source;
-    if (who?.hue != null) s.style.color = `hsl(${who.hue} 85% 74%)`;
+    if (who?.hue != null) s.style.color = agentCss(who.hue);
     div.append(t, s, text);
     if (who?.to) {
       const to = document.createElement('i');

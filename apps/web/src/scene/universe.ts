@@ -6,7 +6,8 @@ import { BufferGeometry, Group, type InstancedMesh, type Mesh, Vector3 } from 't
 import type { ShaderMaterial } from 'three';
 import type { Fx, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
-import { AGENT_C, DEPLOY_C, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL } from './palette.ts';
+import { AGENT_C, DEPLOY_C, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL, agentTint } from './palette.ts';
+import { agentHue } from './palette-hex.ts';
 import { STATUS } from './util.ts';
 import type { Beam, Body, Comet, EdgeRec, Galaxy, Pkt, Quality, UniverseState } from './universe/types.ts';
 import { hostOf } from './universe/focus.ts';
@@ -139,7 +140,10 @@ export class Universe implements UniverseState {
           : ev.level === 'warn'
             ? STATUS.warn
             : agent
-              ? AGENT_C
+              ? // The source's own agent stays lavender; a subagent wears the hue its log name has.
+                this.bodies[from].e.label === ev.source
+                ? AGENT_C
+                : agentTint(agentHue(this.bodies[from].e.label))
               : NEUTRAL;
     const c = launch(this, from, to, col, true);
     if (c && fx) {

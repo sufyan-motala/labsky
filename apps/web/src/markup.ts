@@ -3,6 +3,9 @@
 import type { Entity, LabEvent, SourceStatus } from '@labsky/model';
 import { fmtBitRate, fmtBytes, fmtDur, fmtLatency, fmtRate, fmtWatts } from './format.ts';
 import { html, raw, type Raw } from './html.ts';
+import { agentHue } from './scene/palette-hex.ts';
+
+export { agentHue };
 
 /** Host rows in the vitals strip (sorted by name, so the strip never reshuffles). */
 export const MAX_VITALS = 4;
@@ -120,13 +123,6 @@ export function metricRows(e: Entity): string {
   if (m.load != null) add(row('load', m.load.toFixed(2)));
   if (m.uptime != null) add(row('uptime', fmtDur(m.uptime)));
   return h;
-}
-
-/** Stable colour (hue, degrees) for an agent name, so one subagent is easy to follow down the log. */
-export function agentHue(name: string): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return (h * 137) % 360;
 }
 
 /**
