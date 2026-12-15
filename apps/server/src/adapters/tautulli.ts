@@ -94,10 +94,10 @@ export interface MapOpts {
 const MAX_STREAM_BODIES = 12;
 const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
 
-/** Number(v) when finite, else 0. `Number(x) || 0` is not enough: Number('Infinity') is truthy and would reach a metric. */
+/** Number(v) when finite and >= 0, else 0. `Number(x) || 0` is not enough: Number('Infinity') is truthy and would reach a metric; a negative count/rate is junk too. */
 const finiteOr0 = (v: unknown): number => {
   const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 };
 
 /** kbit/s -> bytes/s; anything non-finite (NaN, Infinity, junk strings) is 0 so it never reaches a metric. */
@@ -162,7 +162,7 @@ export function mapTautulli(
   }
   const keys = ['app:plex', 'svc:plex'];
   if (opts.container) keys.push(`svc:${opts.container.toLowerCase()}`);
-  const plays = opts.playsToday;
+  const plays = opts.playsToday === undefined ? undefined : finiteOr0(opts.playsToday);
   const entity: Entity = {
     id: PLEX_ID,
     kind: 'service',
@@ -348,7 +348,8 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(
           api('get_history', `&length=1&after=${localDay()}`),
         );
-        if (Number.isFinite(h?.response?.data?.recordsFiltered)) plays = h?.response?.data?.recordsFiltered;
+        const n = h?.response?.data?.recordsFiltered;
+        if (typeof n === 'number' && Number.isFinite(n) && n >= 0) plays = n;
       }
       if (now - recentAt >= RECENT_EVERY_MS) {
         recentAt = now;
