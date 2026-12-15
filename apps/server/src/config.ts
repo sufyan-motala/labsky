@@ -5,6 +5,17 @@ import { fileURLToPath } from 'node:url';
 const env = process.env;
 const flag = (v: string | undefined) => v !== undefined && /^(1|true|yes|on)$/i.test(v);
 
+/**
+ * A finite number >= `min`, else `def`. Number('abc') is NaN and setTimeout(NaN) fires every ~1 ms, so one typo in a
+ * compose file would hammer the lab (and the CPU); zero/negative intervals do the same.
+ */
+export function num(v: string | undefined, def: number, min = 0): number {
+  if (v === undefined || v.trim() === '') return def;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min ? n : def;
+}
+const ms = (v: string | undefined, def: number) => num(v, def, 100);
+
 const dockerHost = env.DOCKER_HOST ?? '';
 const dockerSocket = dockerHost.startsWith('unix://')
   ? dockerHost.slice(7)
@@ -43,7 +54,7 @@ function readOptional(path: string | undefined): string {
 }
 
 export const config = {
-  port: Number(env.PORT ?? 8080),
+  port: num(env.PORT, 8080, 0),
   host: env.LISTEN_HOST ?? '0.0.0.0',
   site: env.LABSKY_SITE_NAME ?? 'homelab',
   /** Display time zone: TZ if it is a valid IANA name, else the process's own. */
@@ -53,35 +64,35 @@ export const config = {
   /** POST /api/events is off unless a token is set. */
   eventToken: env.LABSKY_EVENT_TOKEN ?? '',
   /** Polls slow down by this factor while nobody is watching. */
-  idleFactor: Number(env.LABSKY_IDLE_FACTOR ?? 10),
+  idleFactor: num(env.LABSKY_IDLE_FACTOR, 10, 1),
   /** Seeded history older than this never reaches the log. */
   eventMaxAgeHours: Number(env.LABSKY_EVENT_MAX_AGE_HOURS) || 24,
-  flushMs: Number(env.LABSKY_FLUSH_MS ?? 1000),
+  flushMs: num(env.LABSKY_FLUSH_MS, 1000, 50),
   webDist: env.LABSKY_WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   docker: {
     // tcp://host:2375 (e.g. a docker-socket-proxy) or a unix socket. LABSKY_DOCKER=0 turns it off.
     url: /^(tcp|https?):\/\//.test(dockerHost) ? dockerHost.replace(/^tcp:/, 'http:') : '',
     socket: dockerSocket,
     enabled: env.LABSKY_DOCKER !== '0' && (/^(tcp|https?):\/\//.test(dockerHost) || existsSync(dockerSocket)),
-    intervalMs: Number(env.LABSKY_DOCKER_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_DOCKER_INTERVAL, 10000),
   },
   prometheus: {
     url: env.PROMETHEUS_URL ?? '',
-    intervalMs: Number(env.LABSKY_PROMETHEUS_INTERVAL ?? 15000),
+    intervalMs: ms(env.LABSKY_PROMETHEUS_INTERVAL, 15000),
     hostLabel: env.LABSKY_PROMETHEUS_HOST_LABEL,
     clientNames: flag(env.LABSKY_PROMETHEUS_CLIENT_NAMES), // off: the wall never shows client hostnames
-    maxClients: Number(env.LABSKY_PROMETHEUS_MAX_CLIENTS ?? 40),
+    maxClients: num(env.LABSKY_PROMETHEUS_MAX_CLIENTS, 40, 0),
   },
   /** Custom PromQL rules (JSON array) for PROMETHEUS_URL: inline, or from a file (a file is easier to edit in a compose bind mount). */
   prometheusQueries: {
     json: env.LABSKY_PROMETHEUS_QUERIES ?? readOptional(env.LABSKY_PROMETHEUS_QUERIES_FILE),
-    intervalMs: Number(env.LABSKY_PROMETHEUS_QUERIES_INTERVAL ?? env.LABSKY_PROMETHEUS_INTERVAL ?? 15000),
+    intervalMs: ms(env.LABSKY_PROMETHEUS_QUERIES_INTERVAL ?? env.LABSKY_PROMETHEUS_INTERVAL, 15000),
   },
   scrutiny: {
     url: env.SCRUTINY_URL ?? '',
     // Drives whose collector sent no --host-id orbit this host (matched by `host:<name>` key); empty = free-floating.
     host: env.SCRUTINY_HOST ?? '',
-    intervalMs: Number(env.LABSKY_SCRUTINY_INTERVAL ?? 60000),
+    intervalMs: ms(env.LABSKY_SCRUTINY_INTERVAL, 60000),
   },
   tautulli: {
     url: env.TAUTULLI_URL ?? '',
@@ -89,18 +100,18 @@ export const config = {
     showTitles: flag(env.TAUTULLI_SHOW_TITLES), // off: the wall never shows what people watch
     container: env.TAUTULLI_CONTAINER ?? '', // the Plex container's name in Docker when it is not `plex` (e.g. binhex-plex)
     host: env.TAUTULLI_HOST ?? '', // the host Plex runs on: orbit parent, and where hardware-transcode beams land
-    intervalMs: Number(env.LABSKY_TAUTULLI_INTERVAL ?? 15000),
+    intervalMs: ms(env.LABSKY_TAUTULLI_INTERVAL, 15000),
   },
   sabnzbd: {
     url: env.SABNZBD_URL ?? '',
     apiKey: env.SABNZBD_API_KEY ?? '',
     showNames: flag(env.SABNZBD_SHOW_NAMES),
-    intervalMs: Number(env.LABSKY_SABNZBD_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_SABNZBD_INTERVAL, 10000),
   },
   unraid: {
     url: env.UNRAID_URL ?? '', // e.g. http://192.168.1.201 ; GraphQL at /graphql, Viewer-role key
     apiKey: env.UNRAID_API_KEY ?? '',
-    intervalMs: Number(env.LABSKY_UNRAID_INTERVAL ?? 30000),
+    intervalMs: ms(env.LABSKY_UNRAID_INTERVAL, 30000),
   },
   /** *arr family + Seerr. Each app is enabled by its own URL+key pair. */
   arr: {
@@ -110,14 +121,14 @@ export const config = {
     bazarr: { url: env.BAZARR_URL ?? '', apiKey: env.BAZARR_API_KEY ?? '' },
     seerr: { url: env.SEERR_URL ?? '', apiKey: env.SEERR_API_KEY ?? '' },
     showTitles: flag(env.ARR_SHOW_TITLES), // off: titles and requester names never reach the wall
-    intervalMs: Number(env.LABSKY_ARR_INTERVAL ?? 20000),
+    intervalMs: ms(env.LABSKY_ARR_INTERVAL, 20000),
   },
   /** Keyless/local service probes: Ollama (/api/ps), Honcho (health), cloudflared (/metrics). */
   services: {
     ollamaUrl: env.OLLAMA_URL ?? '',
     honchoUrl: env.HONCHO_URL ?? '',
     cloudflaredMetricsUrl: env.CLOUDFLARED_METRICS_URL ?? '',
-    intervalMs: Number(env.LABSKY_SERVICES_INTERVAL ?? 20000),
+    intervalMs: ms(env.LABSKY_SERVICES_INTERVAL, 20000),
   },
   /** Komodo (the deploy tool): stack/server state and update/deploy events. Key + secret = an API key pair. */
   komodo: {
@@ -126,13 +137,13 @@ export const config = {
     apiSecret: env.KOMODO_API_SECRET ?? '',
     /** `KomodoName=host,...`: which real host a Komodo server name is (e.g. Komodo's default "Local"). */ hosts:
       env.LABSKY_KOMODO_HOSTS ?? '',
-    intervalMs: Number(env.LABSKY_KOMODO_INTERVAL ?? 15000),
+    intervalMs: ms(env.LABSKY_KOMODO_INTERVAL, 15000),
   },
   /** GitHub repos to watch: CI runs, PRs, releases. `owner/repo,owner/repo`. Token optional (needed for private repos, raises rate limit). */
   github: {
     repos: env.LABSKY_GITHUB_REPOS ?? '',
     token: env.LABSKY_GITHUB_TOKEN ?? '',
-    intervalMs: Number(env.LABSKY_GITHUB_INTERVAL ?? 120000),
+    intervalMs: ms(env.LABSKY_GITHUB_INTERVAL, 120000),
   },
   /** wg-easy (WireGuard): peers and transfer. Auth is whatever wg-easy needs (basic user+password, or an API key). */
   wireguard: {
@@ -141,7 +152,7 @@ export const config = {
     password: env.WIREGUARD_PASSWORD ?? '',
     apiKey: env.WIREGUARD_API_KEY ?? '',
     showNames: flag(env.WIREGUARD_SHOW_NAMES),
-    intervalMs: Number(env.LABSKY_WIREGUARD_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_WIREGUARD_INTERVAL, 10000),
   },
   /** Scrypted (cameras/NVR): device state and motion/doorbell events. */
   scrypted: {
@@ -150,13 +161,13 @@ export const config = {
     password: env.SCRYPTED_PASSWORD ?? '',
     token: env.SCRYPTED_TOKEN ?? '',
     showNames: flag(env.SCRYPTED_SHOW_NAMES),
-    intervalMs: Number(env.LABSKY_SCRYPTED_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_SCRYPTED_INTERVAL, 10000),
   },
   /** subgen (subtitle generation): job queue and completions. */
   subgen: {
     url: env.SUBGEN_URL ?? '',
     showNames: flag(env.SUBGEN_SHOW_NAMES),
-    intervalMs: Number(env.LABSKY_SUBGEN_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_SUBGEN_INTERVAL, 10000),
   },
   /** Home Assistant: summary + an optional entity allowlist (comma list of entity ids or domain.* globs). */
   homeassistant: {
@@ -164,7 +175,7 @@ export const config = {
     token: env.HASS_TOKEN ?? '',
     entities: env.LABSKY_HA_ENTITIES ?? '',
     showNames: flag(env.LABSKY_HA_SHOW_NAMES),
-    intervalMs: Number(env.LABSKY_HA_INTERVAL ?? 10000),
+    intervalMs: ms(env.LABSKY_HA_INTERVAL, 10000),
   },
   /** `<name>@<parent ref>,...` -> agent bodies (see docs/events-api.md). */
   agents: env.LABSKY_AGENTS ?? '',

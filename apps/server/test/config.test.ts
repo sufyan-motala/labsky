@@ -339,3 +339,30 @@ test('README config table: every listed variable is read by config.ts', () => {
   assert.deepEqual(missing, []);
   // The wildcard rows (`*_API_KEY`, `LABSKY_<SOURCE>_INTERVAL`) are covered by the arr and interval tests above.
 });
+
+test('numeric env: garbage, zero and negative values fall back to defaults (no NaN timers)', async () => {
+  const c = await load({
+    LABSKY_DOCKER_INTERVAL: 'abc',
+    LABSKY_ARR_INTERVAL: '-5',
+    LABSKY_SCRUTINY_INTERVAL: '0',
+    LABSKY_FLUSH_MS: 'fast',
+    LABSKY_IDLE_FACTOR: 'x',
+    PORT: 'http',
+    LABSKY_PROMETHEUS_MAX_CLIENTS: '',
+  });
+  assert.equal(c.docker.intervalMs, 10000);
+  assert.equal(c.arr.intervalMs, 20000);
+  assert.equal(c.scrutiny.intervalMs, 60000);
+  assert.equal(c.flushMs, 1000);
+  assert.equal(c.idleFactor, 10);
+  assert.equal(c.port, 8080);
+  assert.equal(c.prometheus.maxClients, 40);
+});
+
+test('numeric env: valid values are honoured', async () => {
+  const c = await load({ LABSKY_DOCKER_INTERVAL: '5000', LABSKY_FLUSH_MS: '250', PORT: '9000', LABSKY_IDLE_FACTOR: '3' });
+  assert.equal(c.docker.intervalMs, 5000);
+  assert.equal(c.flushMs, 250);
+  assert.equal(c.port, 9000);
+  assert.equal(c.idleFactor, 3);
+});
