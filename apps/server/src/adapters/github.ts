@@ -128,7 +128,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       results.forEach((r, i) => {
         if (r.status === 'fulfilled') {
           entities.push(mapRepo(r.value));
-          cands.push(...repoCandidates(r.value));
+          cands.push(...repoCandidates(r.value, { showPrivate: cfg.showPrivate }));
         } else {
           errors.push(`${repos[i]}: ${(r.reason as Error).message}`);
         }

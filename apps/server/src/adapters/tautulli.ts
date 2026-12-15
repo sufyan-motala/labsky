@@ -94,6 +94,12 @@ export interface MapOpts {
 const MAX_STREAM_BODIES = 12;
 const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
 
+/** kbit/s -> bytes/s; anything non-finite (NaN, Infinity, junk strings) is 0 so it never reaches a metric. */
+const kbitToBytes = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round((n * 1000) / 8) : 0;
+};
+
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export function mapTautulli(
@@ -125,7 +131,7 @@ export function mapTautulli(
       hw:
         decision === 'transcode' &&
         (truthy(s.transcode_hw_decoding) || truthy(s.transcode_hw_encoding) || truthy(s.transcode_hw_full_pipeline)),
-      bytesPerSec: Math.round(((Number(s.bandwidth) || 0) * 1000) / 8),
+      bytesPerSec: kbitToBytes(s.bandwidth),
       mediaType: s.media_type ?? '',
     };
     sessions.set(String(key), info);
@@ -166,7 +172,7 @@ export function mapTautulli(
     metrics: {
       streams,
       transcodes,
-      tx: Math.round(((a.total_bandwidth ?? 0) * 1000) / 8),
+      tx: kbitToBytes(a.total_bandwidth),
       ...(plays !== undefined ? { playsToday: plays } : {}),
     },
     detail: streams
@@ -187,7 +193,7 @@ export function mapTautulli(
       from: 'key:core',
       to: PLEX_ID,
       kind: 'net',
-      rate: wan || Math.round(((a.wan_bandwidth ?? 0) * 1000) / 8),
+      rate: wan || kbitToBytes(a.wan_bandwidth),
     });
   if (opts.host && all.some((i) => i.hw)) {
     edges.push({

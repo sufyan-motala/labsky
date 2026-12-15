@@ -76,6 +76,11 @@ function latestPerWorkflow(runs: GhRun[], branch: string | undefined): GhRun[] {
   return out;
 }
 
+/** Private repos' branch names, tag names and workflow names stay off the wall unless the operator opts in. */
+export interface MapOpts {
+  showPrivate?: boolean;
+}
+
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
@@ -91,7 +96,8 @@ export function mapRepo(d: RepoData): Entity {
     label: d.repo.name,
     status: failing ? 'warn' : 'ok',
     source: 'github',
-    keys: [`app:github-${d.repo.name.toLowerCase()}`],
+    // owner/repo, not just repo: same-named repos of different owners must not merge
+    keys: [`app:github-${d.repo.full_name.toLowerCase()}`],
     weak: true,
     category: 'infra',
     metrics: { openPrs: d.openPrs, failingRuns: failing, stars: d.repo.stargazers_count ?? 0 },
@@ -108,7 +114,8 @@ export interface Candidate {
   ev: NewEvent;
 }
 
-export function repoCandidates(d: RepoData): Candidate[] {
+export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
+  const hide = !!d.repo.private && !opts.showPrivate;
   const id = repoId(d.repo.full_name);
   const name = d.repo.name;
   const out: Candidate[] = [];
@@ -119,15 +126,12 @@ export function repoCandidates(d: RepoData): Candidate[] {
   for (const r of d.runs) {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     const ok = r.conclusion === 'success';
-    add(
-      `run:${r.id}`,
-      ms(r.updated_at),
-      ok ? 'info' : 'warn',
-      `${name} CI: ${r.name ?? 'workflow'} ${ok ? 'passed' : 'failed'} on ${clip(r.head_branch ?? '?', 24)}`,
-    );
+    const wf = hide ? 'workflow' : (r.name ?? 'workflow');
+    const on = hide ? '' : ` on ${clip(r.head_branch ?? '?', 24)}`;
+    add(`run:${r.id}`, ms(r.updated_at), ok ? 'info' : 'warn', `${name} CI: ${wf} ${ok ? 'passed' : 'failed'}${on}`);
   }
-  // PR titles only for public repos: a private repo's titles can say more than a wall screen should
-  const title = (p: GhPull) => (d.repo.private || !p.title ? '' : `: ${clip(p.title, 60)}`);
+  // PR titles only for public repos (or with the opt-in): a private repo's titles can say more than a wall screen should
+  const title = (p: GhPull) => (hide || !p.title ? '' : `: ${clip(p.title, 60)}`);
   for (const p of d.pulls) {
     if (p.merged_at) add(`pr:${p.number}:merged`, ms(p.merged_at), 'info', `${name} PR #${p.number} merged${title(p)}`);
     else if (p.state === 'closed')
@@ -136,12 +140,8 @@ export function repoCandidates(d: RepoData): Candidate[] {
   }
   for (const r of d.releases) {
     if (r.draft) continue;
-    add(
-      `rel:${r.id}`,
-      ms(r.published_at),
-      'info',
-      `${name} ${r.prerelease ? 'pre-release' : 'release'} ${clip(r.tag_name ?? r.name ?? '', 30)} published`,
-    );
+    const tag = hide ? '' : ` ${clip(r.tag_name ?? r.name ?? '', 30)}`;
+    add(`rel:${r.id}`, ms(r.published_at), 'info', `${name} ${r.prerelease ? 'pre-release' : 'release'}${tag} published`);
   }
   return out;
 }
