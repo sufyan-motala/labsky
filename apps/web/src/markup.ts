@@ -136,11 +136,12 @@ export function agentHue(name: string): number {
 export function logWho(
   e: LabEvent,
   ents: ReadonlyMap<string, Entity>,
-): { name: string; hue: number; to?: string } | undefined {
+): { name: string; hue?: number; to?: string } | undefined {
   const a = e.actor ? ents.get(e.actor) : undefined;
   if (!a || a.kind !== 'agent') return undefined;
   const label = e.target ? ents.get(e.target)?.label : undefined;
   const to = label && !e.text.includes(label) ? label : undefined; // no arrow when the text already says it
   if (a.label === e.source && !to) return undefined;
-  return { name: a.label, hue: agentHue(a.label), to };
+  // The source's own agent keeps the default agent colour; only other agents (subagents, profiles) get a tint.
+  return { name: a.label, hue: a.label === e.source ? undefined : agentHue(a.label), to };
 }

@@ -96,6 +96,7 @@ test('logWho names a subagent with a stable tint and the target label; the main 
   assert.equal(w.to, 'web');
   assert.equal(w.hue, agentHue('sub3'));
   assert.equal(logWho(ev('agent:jarvis', 'docker:x/web'), ents)!.to, 'web');
+  assert.equal(logWho(ev('agent:jarvis', 'docker:x/web'), ents)!.hue, undefined);
   assert.ok(agentHue('sub3') >= 0 && agentHue('sub3') < 360);
   assert.notEqual(agentHue('sub3'), agentHue('sub4'));
 });

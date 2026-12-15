@@ -365,8 +365,9 @@ export class Hud {
     source: string,
     ts: number,
     agent = false,
-    who?: { name: string; hue: number; to?: string },
+    who?: { name: string; hue?: number; to?: string },
   ): void {
+    if (who && text.startsWith(who.name + ' ')) text = text.slice(who.name.length + 1); // the name column already says it
     const key = who ? [who.name, text, who.to].join('\u0000') : '';
     const last = this.log.lastElementChild as LogLine | null;
     if (key && last?.key === key && ts >= last.ts && ts - last.ts < REPEAT_MS) {
@@ -387,7 +388,7 @@ export class Hud {
     t.textContent = hms(ts);
     const s = document.createElement('em');
     s.textContent = who ? who.name : source;
-    if (who) s.style.color = `hsl(${who.hue} 85% 74%)`;
+    if (who?.hue != null) s.style.color = `hsl(${who.hue} 85% 74%)`;
     div.append(t, s, text);
     if (who?.to) {
       const to = document.createElement('i');
