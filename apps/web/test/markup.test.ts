@@ -1,0 +1,65 @@
+/// <reference types="node" />
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Entity, SourceStatus } from '@labsky/model';
+import { flatMarkup, metricRows, sourcesMarkup, vitalsMarkup } from '../src/markup.ts';
+
+const ent = (label: string, metrics: Record<string, number> = {}, status = 'ok'): Entity =>
+  ({ id: label, kind: 'host', label, source: 's', status, metrics }) as Entity;
+const EVIL = '<img src=x onerror=alert(1)>';
+
+test('vitals markup is unchanged for a plain host', () => {
+  const v = vitalsMarkup([ent('nas', { cpu: 0.5, mem: 0.8, temp: 80 })]);
+  assert.equal(
+    v.html,
+    '<b class="ok">nas</b><span><i>cpu</i><s><u class="" style="width:50%"></u></s><em class="">50%</em></span>' +
+      '<span><i>mem</i><s><u class="warn" style="width:80%"></u></s><em class="warn">80%</em></span>' +
+      '<span><em class="warn">80°C</em></span>',
+  );
+  assert.deepEqual([v.gpu, v.temp, v.rows], [false, true, 1]);
+});
+
+test('vitals: no cpu/mem anywhere -> empty strip, zero rows', () => {
+  assert.deepEqual(vitalsMarkup([ent('a', { gpu: 0.1 })]), { html: '', gpu: true, temp: false, rows: 0 });
+});
+
+test('hostile host label is escaped in vitals, flat tiles and (via title) sources', () => {
+  const v = vitalsMarkup([ent(EVIL, { cpu: 0.1 })]).html;
+  assert.ok(v.startsWith('<b class="ok">&lt;img src=x onerror=alert(1)&gt;</b>'));
+  assert.ok(!v.includes('<img'));
+  assert.ok(!flatMarkup([ent(EVIL)], new Map()).includes('<img'));
+  const src: SourceStatus[] = [{ id: 'x', label: EVIL, ok: false, error: 'bad "quote"' } as SourceStatus];
+  const s = sourcesMarkup(src);
+  assert.ok(!s.includes('<img'));
+  assert.ok(s.includes('title="bad &quot;quote&quot;"'));
+});
+
+test('labels with double quotes cannot escape the title attribute', () => {
+  const s = sourcesMarkup([{ id: 'a', label: 'x" onmouseover="alert(1)', ok: true } as SourceStatus]);
+  assert.equal(s, '<span title="x&quot; onmouseover=&quot;alert(1)">1 source</span>');
+});
+
+test('sources: healthy chip pluralises, failing sources are named, empty is empty', () => {
+  assert.equal(sourcesMarkup([]), '');
+  const s = sourcesMarkup([
+    { id: 'a', label: 'A', ok: true },
+    { id: 'b', ok: false, error: 'timeout' },
+  ] as SourceStatus[]);
+  assert.equal(s, '<span title="A, b">1 source</span><span class="down" title="timeout">b</span>');
+});
+
+test('flat tiles keep their shape', () => {
+  assert.equal(
+    flatMarkup([ent('h1', { cpu: 0.256 }, 'warn')], new Map([['h1', 3]])),
+    '<div class="warn"><b>h1</b><span>3 workloads · cpu 26%</span></div>',
+  );
+});
+
+test('metric rows: bars, plain rows and severity classes', () => {
+  assert.equal(
+    metricRows(ent('x', { cpu: 0.5, mem: 0.9, memBytes: 2048, load: 1.234 })),
+    '<i>cpu</i><s><u style="width:50%"></u></s><b>50%</b>' +
+      '<i>mem</i><s><u class="crit" style="width:90%"></u></s><b class="crit">2.0 KB</b>' +
+      '<i>load</i><s></s><b>1.23</b>',
+  );
+});
