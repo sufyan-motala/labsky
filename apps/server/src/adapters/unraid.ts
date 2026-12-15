@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
 import { hostKey } from './keys.ts';
-import { baseUrl, fmtBytes } from './util.ts';
+import { baseUrl, fmtBytes, getJson } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
 export interface UnraidDisk {
@@ -248,25 +248,8 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: 
   return edges.length ? { entities, edges } : { entities };
 }
 
-async function gql<T>(url: string, key: string, query: string, signal: AbortSignal): Promise<{ data?: T; errors?: { message: string }[] }> {
-  let res: Response;
-  try {
-    res = await fetch(url, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ query }) });
-  } catch (err) {
-    if (signal.aborted) throw new Error('unraid: timed out');
-    const e = err as Error & { cause?: { code?: string; message?: string } };
-    throw new Error(`unraid: ${e.cause?.code ?? e.cause?.message ?? e.message}`); // never the URL or key
-  }
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new Error(`unraid: HTTP ${res.status}`);
-  }
-  try {
-    return (await res.json()) as { data?: T; errors?: { message: string }[] };
-  } catch {
-    throw new Error('unraid: response is not JSON');
-  }
-}
+const gql = <T>(url: string, key: string, query: string, signal: AbortSignal): Promise<{ data?: T; errors?: { message: string }[] }> =>
+  getJson(url, signal, 'unraid', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ query }) });
 
 export interface UnraidParityRun {
   date?: string; // when the check started

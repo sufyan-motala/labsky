@@ -4,7 +4,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl } from './util.ts';
+import { baseUrl, getJson } from './util.ts';
 import { HourlyGate, digestEvent, digestText } from './digest.ts';
 import {
   type ArrApp,
@@ -34,25 +34,9 @@ type AppCfg = { url: string; apiKey: string };
 export const arrEnabled = (c: Cfg): boolean => [c.radarr, c.sonarr, c.prowlarr, c.bazarr, c.seerr].some((a) => a.url && a.apiKey);
 
 // The key goes in a header, never the URL, and errors never name the URL.
-async function get<T>(app: ArrApp, a: AppCfg, path: string, signal: AbortSignal): Promise<T> {
+function get<T>(app: ArrApp, a: AppCfg, path: string, signal: AbortSignal): Promise<T> {
   const header = app === 'bazarr' ? 'X-API-KEY' : 'X-Api-Key';
-  let res: Response;
-  try {
-    res = await fetch(`${baseUrl(a.url)}${path}`, { signal, headers: { accept: 'application/json', [header]: a.apiKey } });
-  } catch (err) {
-    if (signal.aborted) throw new Error(`${app}: timed out`);
-    const e = err as Error & { cause?: { code?: string; message?: string } };
-    throw new Error(`${app}: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
-  }
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new Error(`${app}: HTTP ${res.status}`);
-  }
-  try {
-    return (await res.json()) as T;
-  } catch {
-    throw new Error(`${app}: response is not JSON`);
-  }
+  return getJson<T>(`${baseUrl(a.url)}${path}`, signal, app, { headers: { [header]: a.apiKey } });
 }
 
 interface Polled {

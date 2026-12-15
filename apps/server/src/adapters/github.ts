@@ -6,6 +6,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
+import { request } from './util.ts';
 import { type Candidate, type GhPull, type GhRelease, type GhRepo, type GhRun, type RepoData, mapRepo, newGithubEvents, parseRepos, repoCandidates } from './github-map.ts';
 
 const API = 'https://api.github.com';
@@ -40,14 +41,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   /** Conditional GET. Errors name the status, never the URL's query or the token. */
   async function get<T>(path: string, signal: AbortSignal): Promise<T> {
     const hit = cache.get(path);
-    let res: Response;
-    try {
-      res = await fetch(`${apiBase}${path}`, { signal, headers: headers(hit?.etag) });
-    } catch (err) {
-      if (signal.aborted) throw new Error('github: timed out');
-      const e = err as Error & { cause?: { code?: string; message?: string } };
-      throw new Error(`github: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
-    }
+    const res = await request(`${apiBase}${path}`, signal, 'github', { headers: headers(hit?.etag) });
     const remaining = Number(res.headers.get('x-ratelimit-remaining'));
     const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
     const resetAt = Number.isFinite(reset) && reset > Date.now() ? reset : Date.now() + 60_000;

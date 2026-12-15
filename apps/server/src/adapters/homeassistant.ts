@@ -3,28 +3,11 @@
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl } from './util.ts';
+import { baseUrl, getJson } from './util.ts';
 import { HaTracker, cleanStates, mapHa } from './homeassistant-map.ts';
 
-async function getStates(cfg: Config['homeassistant'], signal: AbortSignal): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(`${baseUrl(cfg.url)}/api/states`, { signal, headers: { accept: 'application/json', authorization: `Bearer ${cfg.token}` } });
-  } catch (err) {
-    if (signal.aborted) throw new Error('homeassistant: timed out');
-    const e = err as Error & { cause?: { code?: string; message?: string } };
-    throw new Error(`homeassistant: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
-  }
-  if (!res.ok) {
-    await res.body?.cancel();
-    throw new Error(`homeassistant: HTTP ${res.status}`);
-  }
-  try {
-    return await res.json();
-  } catch {
-    throw new Error('homeassistant: response is not JSON');
-  }
-}
+const getStates = (cfg: Config['homeassistant'], signal: AbortSignal): Promise<unknown> =>
+  getJson(`${baseUrl(cfg.url)}/api/states`, signal, 'homeassistant', { headers: { authorization: `Bearer ${cfg.token}` } });
 
 export function homeassistantAdapter(cfg: Config['homeassistant']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;

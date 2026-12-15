@@ -5,7 +5,7 @@ import type { Category, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBytes, getJson } from './util.ts';
+import { baseUrl, fmtBytes, getJson, request } from './util.ts';
 
 export const servicesEnabled = (c: Config['services']): boolean => !!(c.ollamaUrl || c.honchoUrl || c.cloudflaredMetricsUrl);
 
@@ -141,14 +141,7 @@ export function cloudflaredEvents(prevHa: number | undefined, ha: number): NewEv
 }
 
 async function getText(url: string, signal: AbortSignal): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch(url, { signal });
-  } catch (err) {
-    if (signal.aborted) throw new Error('cloudflared: timed out');
-    const e = err as Error & { cause?: { code?: string } };
-    throw new Error(`cloudflared: ${e.cause?.code ?? e.message}`);
-  }
+  const res = await request(url, signal, 'cloudflared');
   if (!res.ok) {
     await res.body?.cancel();
     throw new Error(`cloudflared: HTTP ${res.status}`);

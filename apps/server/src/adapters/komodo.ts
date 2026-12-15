@@ -6,7 +6,7 @@ import type { Config } from '../config.ts';
 import { hostKey } from './keys.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl } from './util.ts';
+import { baseUrl, getJson } from './util.ts';
 import {
   type KomodoAlertItem,
   type KomodoProcedureItem,
@@ -55,30 +55,13 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
   let seenAlerts: Set<string> | undefined;
 
   /** One read request. Errors name the reason, never the URL or the key pair. */
-  async function read<T>(type: string, params: object, signal: AbortSignal): Promise<T> {
-    let res: Response;
-    try {
-      res = await fetch(`${base}/read`, {
-        method: 'POST',
-        signal,
-        headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'x-api-secret': cfg.apiSecret },
-        body: JSON.stringify({ type, params }),
-      });
-    } catch (err) {
-      if (signal.aborted) throw new Error('komodo: timed out');
-      const e = err as Error & { cause?: { code?: string; message?: string } };
-      throw new Error(`komodo: ${e.cause?.code ?? e.cause?.message ?? e.message}`);
-    }
-    if (!res.ok) {
-      await res.body?.cancel();
-      throw new Error(`komodo: HTTP ${res.status}${res.status === 401 ? ' (check API key and secret)' : ''}`);
-    }
-    try {
-      return (await res.json()) as T;
-    } catch {
-      throw new Error('komodo: response is not JSON');
-    }
-  }
+  const read = <T>(type: string, params: object, signal: AbortSignal): Promise<T> =>
+    getJson<T>(`${base}/read`, signal, 'komodo', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'x-api-secret': cfg.apiSecret },
+      body: JSON.stringify({ type, params }),
+      hint: (st) => (st === 401 ? ' (check API key and secret)' : ''),
+    });
 
   return {
     id: 'komodo',

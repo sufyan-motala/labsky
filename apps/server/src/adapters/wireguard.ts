@@ -10,7 +10,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBitRate, fmtBytes } from './util.ts';
+import { baseUrl, fmtBitRate, fmtBytes, getJson } from './util.ts';
 
 /** A peer reduced to what we use. `key` identifies it across polls; it is never displayed. */
 export interface WgPeer {
@@ -135,30 +135,16 @@ export function wireguardAdapter(cfg: Config['wireguard']): Adapter {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (useBasic) headers.authorization = `Basic ${Buffer.from(`${cfg.user}:${cfg.password}`).toString('base64')}`;
     else if (cfg.apiKey) headers.authorization = `Bearer ${cfg.apiKey}`;
-    let res: Response;
-    try {
-      res = await fetch(`${base}${useBasic ? '/api/client' : '/metrics/json'}`, { signal, headers });
-    } catch (err) {
-      if (signal.aborted) throw new Error('wireguard: timed out');
-      const e = err as Error & { cause?: { code?: string } };
-      throw new Error(`wireguard: ${e.cause?.code ?? e.message}`);
-    }
-    if (!res.ok) {
-      await res.body?.cancel();
+    return getJson(`${base}${useBasic ? '/api/client' : '/metrics/json'}`, signal, 'wireguard', {
+      headers,
       // never the URL or credentials; 400 on /metrics/json = metrics not enabled in the admin UI
-      const hint =
-        res.status === 401 || res.status === 403
+      hint: (st) =>
+        st === 401 || st === 403
           ? ' (check WIREGUARD_USER/PASSWORD or the metrics password)'
-          : !useBasic && res.status === 400
+          : !useBasic && st === 400
             ? ' (enable metrics in wg-easy admin, or set WIREGUARD_USER/PASSWORD)'
-            : '';
-      throw new Error(`wireguard: HTTP ${res.status}${hint}`);
-    }
-    try {
-      return await res.json();
-    } catch {
-      throw new Error('wireguard: response is not JSON');
-    }
+            : '',
+    });
   }
 
   return {
