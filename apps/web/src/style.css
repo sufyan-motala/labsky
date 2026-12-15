@@ -143,7 +143,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   #term h2{font-size:.7em;margin-bottom:.45em}
   #vitals{font-size:.9em;gap:.32em 1.6em;margin-bottom:1.2em}
   #log{font-size:.94em;line-height:1.42}
-  #log em{width:6.4em}
+  #log em{width:7.6em}
   #log time{color:#a2b0c6}
   #card{font-size:.84em;max-width:21em}
   #card .m>:nth-child(n+22){display:none} /* at most 7 metric rows: the card must not hide the sky */
