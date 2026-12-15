@@ -66,7 +66,7 @@ export const config = {
   /** Polls slow down by this factor while nobody is watching. */
   idleFactor: num(env.LABSKY_IDLE_FACTOR, 10, 1),
   /** Seeded history older than this never reaches the log. */
-  eventMaxAgeHours: Number(env.LABSKY_EVENT_MAX_AGE_HOURS) || 24,
+  eventMaxAgeHours: num(env.LABSKY_EVENT_MAX_AGE_HOURS, 24, 0) || 24, // negative/NaN/0 -> 24 (a negative age drops every event)
   flushMs: num(env.LABSKY_FLUSH_MS, 1000, 50),
   webDist: env.LABSKY_WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   docker: {

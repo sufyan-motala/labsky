@@ -135,7 +135,7 @@ export function mapSeerr(c: SeerrCount): Entity {
 }
 
 /** Highest id seen; the marker for "new since last poll". undefined = nothing yet. */
-export const maxId = (rows: { id: number }[]): number => rows.reduce((m, r) => Math.max(m, r.id), 0);
+export const maxId = (rows: { id: number }[]): number => rows.reduce((m, r) => (Number.isFinite(r.id) ? Math.max(m, r.id) : m), 0);
 
 const EPISODE = (r: HistoryRecord) => r.series !== undefined || r.episode !== undefined;
 

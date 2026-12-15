@@ -21,6 +21,8 @@ const PLACEHOLDER = '<!--labsky:snapshot-->';
 const PING_MS = 25000;
 /** Concurrent SSE clients. Each holds a socket, a write chain and a listener; a runaway client must not exhaust them. */
 export const MAX_STREAMS = 64;
+/** Unwritten SSE messages one client may queue. A stalled socket otherwise grows the chain without bound; past this we drop it (it reconnects to a fresh snapshot). */
+export const MAX_BACKLOG = 32;
 const brotli = promisify(brotliCompress);
 const gz = promisify(gzip);
 
@@ -153,8 +155,14 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
       // A write to a client that has gone rejects; swallow it and end the stream, or it surfaces as an unhandled rejection.
       let abort: () => void = () => {};
       chain = chain.catch(() => abort());
+      let pending = 0;
       const send = (event: string, data: string) => {
-        chain = chain.then(() => stream.writeSSE({ event, data })).catch(() => abort());
+        if (pending >= MAX_BACKLOG) return abort(); // slow/stalled client: stop queueing, let it resync
+        pending++;
+        chain = chain
+          .then(() => stream.writeSSE({ event, data }))
+          .catch(() => abort())
+          .finally(() => pending--);
       };
       const unsubscribe = store.subscribe((f) => send('delta', f.json()));
       if (firstWatcher) poller.wake(); // polls were slowed down while nobody watched: refresh now

@@ -133,37 +133,59 @@ export class Store {
   }
 }
 
-/** Keeps one EventSource alive with capped exponential backoff; each (re)connect starts with a snapshot. */
+/** The server pings every 25 s; silence for this long means a half-open socket or a buffering proxy. */
+export const STALL_MS = 60_000;
+
+/**
+ * Keeps one EventSource alive with capped, jittered exponential backoff; each (re)connect starts with a snapshot.
+ * A watchdog treats a silent stream as dead (EventSource raises no error on a half-open TCP connection, so a wall
+ * would otherwise show "live" over frozen data for days). Backoff resets on a good snapshot, not on `open`.
+ */
 export function connect(store: Store, onLink: (up: boolean) => void): void {
   let delay = 1000;
   let es: EventSource | null = null;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let dog: ReturnType<typeof setTimeout> | undefined;
+  const arm = () => {
+    clearTimeout(dog);
+    dog = setTimeout(fail, STALL_MS);
+  };
+  const fail = () => {
+    clearTimeout(dog);
+    onLink(false);
+    es?.close();
+    es = null;
+    clearTimeout(retry);
+    retry = setTimeout(open, delay * (0.75 + Math.random() * 0.5));
+    delay = Math.min(delay * 2, 30000);
+  };
   const open = () => {
     es = new EventSource('/api/stream');
     es.addEventListener('open', () => {
-      delay = 1000;
       onLink(true);
+      arm();
     });
+    es.addEventListener('ping', arm);
     es.addEventListener('snapshot', (m) => {
+      arm();
       try {
         store.applySnapshot(JSON.parse((m as MessageEvent<string>).data) as Snapshot);
+        delay = 1000;
       } catch (err) {
         console.warn('labsky: bad snapshot', err);
+        fail();
       }
     });
     es.addEventListener('delta', (m) => {
+      arm();
       try {
         store.applyDelta(JSON.parse((m as MessageEvent<string>).data) as Delta);
       } catch (err) {
         console.warn('labsky: bad delta', err);
+        fail(); // state may now be out of step: reconnect for a fresh snapshot
       }
     });
-    es.addEventListener('error', () => {
-      onLink(false);
-      es?.close();
-      es = null;
-      setTimeout(open, delay);
-      delay = Math.min(delay * 2, 30000);
-    });
+    es.addEventListener('error', fail);
   };
   open();
 }
