@@ -158,15 +158,17 @@ export class Hud {
     let g = this.tags.get(id);
     if (!g) {
       let el = document.getElementById(id);
+      if (!el && !on) return;
+      // Reserve the placer slot before touching the DOM: when it is full nothing is created (an element made first
+      // was orphaned, and made again every frame).
+      const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
+      if (i < 0) return;
       if (!el) {
-        if (!on) return;
         el = document.createElement('div');
         el.id = id;
         el.className = 'tag host';
         $('stage').append(el);
       }
-      const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
-      if (i < 0) return;
       g = { el, i, vis: false, pick: -1, dx: 0, dy: 0, px: -1e4, py: -1e4 };
       this.tags.set(id, g);
       this.tagList.push(g);
