@@ -150,4 +150,4 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   .tag{font-size:.96em;letter-spacing:.2em}.tag.host{font-size:.98em;letter-spacing:.2em}
 }
 @media (max-width:640px){.brand small,#st-clock{display:none}}
-@media (prefers-reduced-motion:reduce){#log div{animation-duration:.01s}#boot{animation:none}}
+@media (prefers-reduced-motion:reduce){#log div,#boot,#lead-o,#st-agent.on b::before{animation:none}#link.down::before{animation:none;opacity:.6}#lead,#card,.tag{transition:none}}

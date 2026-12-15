@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Snapshot } from '@labsky/model';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { MAX_STREAMS, createApp, renderIndex, scriptJson } from '../src/http.ts';
+import { MAX_STREAMS, MAX_BACKLOG, createApp, renderIndex, scriptJson } from '../src/http.ts';
 import { Store } from '../src/store.ts';
 
 function setup(opts: { token?: string; dist?: string } = {}) {
@@ -284,4 +284,30 @@ test('SSE: client count is capped (503 + Retry-After past MAX_STREAMS), freed sl
   const again = await app.request('/api/stream');
   assert.equal(again.status, 200);
   await again.body!.cancel();
+});
+
+test('SSE: a client whose writes never complete is dropped past MAX_BACKLOG instead of queueing forever', async () => {
+  let proto: { writeSSE(m: { event?: string }): Promise<void> } | undefined;
+  await (
+    await new Hono().get('/', (c) => streamSSE(c, async (s) => void (proto = Object.getPrototypeOf(s)))).request('/')
+  ).text();
+  assert.ok(proto);
+  const original = proto.writeSSE;
+  try {
+    const { app, store } = setup();
+    const res = await app.request('/api/stream');
+    const reader = res.body!.getReader();
+    await reader.read(); // snapshot
+    assert.equal(store.watchers, 1);
+    proto.writeSSE = () => new Promise<void>(() => {}); // a stalled socket: never drains
+    for (let i = 0; i < MAX_BACKLOG + 2; i++) {
+      store.addEvent({ source: 't', text: `e${i}` });
+      store.flush();
+    }
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(store.watchers, 0, 'stalled client unsubscribed');
+    await reader.cancel().catch(() => {});
+  } finally {
+    proto.writeSSE = original;
+  }
 });
