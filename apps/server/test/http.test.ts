@@ -14,14 +14,21 @@ function setup(opts: { token?: string; dist?: string } = {}) {
   store.applyResult('t', [{ id: 't:host', kind: 'host', label: 'h', status: 'ok', source: 't' }]);
   store.flush();
   let wakes = 0;
-  const app = createApp({ store, poller: { wake: () => wakes++ }, config: { eventToken: opts.token ?? '', webDist: opts.dist ?? '/nonexistent-labsky-dist' } });
+  const app = createApp({
+    store,
+    poller: { wake: () => wakes++ },
+    config: { eventToken: opts.token ?? '', webDist: opts.dist ?? '/nonexistent-labsky-dist' },
+  });
   return { app, store, wakes: () => wakes };
 }
 
 function makeDist(): string {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-dist-'));
   mkdirSync(join(dir, 'assets'));
-  writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><!--labsky:snapshot--><script type="module" src="/assets/app-abc.js"></script></head><body></body></html>');
+  writeFileSync(
+    join(dir, 'index.html'),
+    '<!doctype html><html><head><!--labsky:snapshot--><script type="module" src="/assets/app-abc.js"></script></head><body></body></html>',
+  );
   writeFileSync(join(dir, 'assets', 'app-abc.js'), 'console.log(1)');
   writeFileSync(join(dir, 'assets', 'app-abc.js.gz'), 'fake-gzip');
   writeFileSync(join(dir, 'favicon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
@@ -36,7 +43,14 @@ test('scriptJson escapes everything that could end the script', () => {
 });
 
 test('renderIndex inlines the snapshot at the placeholder and nonces scripts', () => {
-  const snap = { rev: 1, site: 'x', entities: [], edges: [], events: [{ id: 1, ts: 0, source: 's', level: 'info', text: '</script>$&' }], sources: [] } as Snapshot;
+  const snap = {
+    rev: 1,
+    site: 'x',
+    entities: [],
+    edges: [],
+    events: [{ id: 1, ts: 0, source: 's', level: 'info', text: '</script>$&' }],
+    sources: [],
+  } as Snapshot;
   const html = renderIndex('<head><!--labsky:snapshot--><script src="/a.js"></script></head>', snap, 'N0nce');
   assert.ok(html.startsWith('<head><script nonce="N0nce">window.__LABSKY__={'));
   assert.ok(html.includes('<script nonce="N0nce" src="/a.js">'));
@@ -62,7 +76,9 @@ test('GET /api/snapshot', async () => {
   const { app } = setup();
   const res = await app.request('/api/snapshot', { headers: { 'Accept-Encoding': 'gzip' } });
   assert.equal(res.status, 200);
-  const body = (await new Response(res.headers.get('content-encoding') === 'gzip' ? res.body!.pipeThrough(new DecompressionStream('gzip')) : res.body).json()) as Snapshot;
+  const body = (await new Response(
+    res.headers.get('content-encoding') === 'gzip' ? res.body!.pipeThrough(new DecompressionStream('gzip')) : res.body,
+  ).json()) as Snapshot;
   assert.equal(body.site, 'testlab');
   assert.equal(body.entities[0].id, 't:host');
   assert.equal((await app.request('/api/nope')).status, 404);
@@ -77,7 +93,11 @@ test('POST /api/events is 404 without a configured token', async () => {
 test('POST /api/events auth and validation', async () => {
   const { app, store } = setup({ token: 'tok' });
   const post = (body: string, auth?: string) =>
-    app.request('/api/events', { method: 'POST', body, headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : {}) } });
+    app.request('/api/events', {
+      method: 'POST',
+      body,
+      headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: auth } : {}) },
+    });
   assert.equal((await post('{"text":"x"}')).status, 401);
   assert.equal((await post('{"text":"x"}', 'Bearer nope')).status, 401);
   assert.equal((await post('not json', 'Bearer tok')).status, 400);
@@ -85,17 +105,30 @@ test('POST /api/events auth and validation', async () => {
   assert.equal(bad.status, 400);
   assert.match(((await bad.json()) as { error: string }).error, /text/);
   assert.equal((await post('x'.repeat(70 * 1024), 'Bearer tok')).status, 413);
-  const ok = await post(JSON.stringify([{ text: 'deploy done', target: 't:host' }, { text: 'two', level: 'warn' }]), 'Bearer tok');
+  const ok = await post(
+    JSON.stringify([
+      { text: 'deploy done', target: 't:host' },
+      { text: 'two', level: 'warn' },
+    ]),
+    'Bearer tok',
+  );
   assert.equal(ok.status, 202);
   assert.equal(((await ok.json()) as { accepted: number }).accepted, 2);
   const d = store.flush()!;
-  assert.deepEqual(d.events?.map((e) => [e.source, e.text, e.level]), [['api', 'deploy done', 'info'], ['api', 'two', 'warn']]);
+  assert.deepEqual(
+    d.events?.map((e) => [e.source, e.text, e.level]),
+    [
+      ['api', 'deploy done', 'info'],
+      ['api', 'two', 'warn'],
+    ],
+  );
 });
 
 test('POST /api/events rate limit', async () => {
   const { app } = setup({ token: 'tok' });
   const many = JSON.stringify(Array.from({ length: 50 }, () => ({ text: 'x' })));
-  const req = () => app.request('/api/events', { method: 'POST', body: many, headers: { Authorization: 'Bearer tok' } });
+  const req = () =>
+    app.request('/api/events', { method: 'POST', body: many, headers: { Authorization: 'Bearer tok' } });
   assert.equal((await req()).status, 202);
   assert.equal((await req()).status, 429);
 });
@@ -128,7 +161,9 @@ test('SSE: snapshot first, then deltas; unsubscribes on cancel; wakes the poller
 test('SSE: a write that fails mid-stream raises no unhandledRejection and the subscription is cleaned up', async () => {
   // hono's own write() swallows transport errors; writeSSE itself can still reject (encoding, a dying runtime). Make it.
   let proto: { writeSSE(m: { event?: string }): Promise<void> } | undefined;
-  await (await new Hono().get('/', (c) => streamSSE(c, async (s) => void (proto = Object.getPrototypeOf(s)))).request('/')).text();
+  await (
+    await new Hono().get('/', (c) => streamSSE(c, async (s) => void (proto = Object.getPrototypeOf(s)))).request('/')
+  ).text();
   assert.ok(proto);
   const original = proto.writeSSE;
   const unhandled: unknown[] = [];
@@ -211,7 +246,10 @@ test('GET / is compressed when accepted and round-trips to the same page', async
   const { app } = setup({ dist: makeDist() });
   const plain = await (await app.request('/', { headers: { 'Accept-Encoding': 'identity' } })).text();
   assert.match(plain, /window\.__LABSKY__=/);
-  for (const [enc, dec] of [['br', brotliDecompressSync], ['gzip', gunzipSync]] as const) {
+  for (const [enc, dec] of [
+    ['br', brotliDecompressSync],
+    ['gzip', gunzipSync],
+  ] as const) {
     const res = await app.request('/', { headers: { 'Accept-Encoding': enc } });
     assert.equal(res.headers.get('Content-Encoding'), enc);
     assert.equal(res.headers.get('Vary'), 'Accept-Encoding');

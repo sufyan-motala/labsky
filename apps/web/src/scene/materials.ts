@@ -353,7 +353,13 @@ export function haloMaterial(color: Color, arcs: number, inner: number, outer: n
 export function sunMaterial(): ShaderMaterial {
   return new ShaderMaterial({
     ...additive,
-    uniforms: { uTime: U.uTime, uSize: { value: 9 }, uCore: { value: 0.14 }, uBright: { value: 1 }, uPulse: { value: 0 } },
+    uniforms: {
+      uTime: U.uTime,
+      uSize: { value: 9 },
+      uCore: { value: 0.14 },
+      uBright: { value: 1 },
+      uPulse: { value: 0 },
+    },
     vertexShader: /* glsl */ `
       uniform float uSize;
       varying vec2 vQ;

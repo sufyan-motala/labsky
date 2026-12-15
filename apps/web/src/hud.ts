@@ -187,7 +187,8 @@ export class Hud {
   declutter(_now: number): void {
     const P = this.placer;
     P.clearObstacles();
-    if (this.cardOn) P.addObstacle(this.cardX - 8, this.cardY - 8, this.cardX + this.cardW + 8, this.cardY + this.cardH + 8);
+    if (this.cardOn)
+      P.addObstacle(this.cardX - 8, this.cardY - 8, this.cardX + this.cardW + 8, this.cardY + this.cardH + 8);
     // Landscape: the terminal box floats over the sky, so it is an obstacle too.
     const T = this.term;
     if (T.r > T.l && innerHeight < innerWidth) P.addObstacle(T.l, T.t, T.r, T.b);
@@ -328,7 +329,11 @@ export class Hud {
   /** "active" when an agent acted in the last minute, else "idle"; plus actions in the last hour. */
   private agentStatus(): void {
     let agent: Entity | undefined;
-    for (const e of this.store.entities.values()) if (e.kind === 'agent') { agent = e; break; }
+    for (const e of this.store.entities.values())
+      if (e.kind === 'agent') {
+        agent = e;
+        break;
+      }
     const el = $('st-agent');
     el.classList.toggle('hide', !agent);
     if (!agent) return;
@@ -406,8 +411,7 @@ export class Hud {
       this.lead.setAttribute('class', cls);
     }
     const kids = this.card.children;
-    const kindLine =
-      e.kind + (e.category ? ' · ' + e.category : '') + (e.status !== 'ok' ? ' · ' + e.status : '');
+    const kindLine = e.kind + (e.category ? ' · ' + e.category : '') + (e.status !== 'ok' ? ' · ' + e.status : '');
     setText(kids[0] as HTMLElement, kindLine);
     setText(kids[1] as HTMLElement, e.label);
     setText(kids[2] as HTMLElement, e.detail || childSummary(this.store, e));

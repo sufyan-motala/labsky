@@ -7,7 +7,18 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
 import { request } from './util.ts';
-import { type Candidate, type GhPull, type GhRelease, type GhRepo, type GhRun, type RepoData, mapRepo, newGithubEvents, parseRepos, repoCandidates } from './github-map.ts';
+import {
+  type Candidate,
+  type GhPull,
+  type GhRelease,
+  type GhRepo,
+  type GhRun,
+  type RepoData,
+  mapRepo,
+  newGithubEvents,
+  parseRepos,
+  repoCandidates,
+} from './github-map.ts';
 
 const API = 'https://api.github.com';
 /** Stop fetching when this few requests remain in the window. */
@@ -128,7 +139,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       for (const ev of r.events) emit?.(ev);
       // a repo that failed this time keeps its previous body rather than vanishing
       const have = new Set(entities.map((e) => e.id));
-      for (const old of lastGood?.entities ?? []) if (!have.has(old.id) && repos.some((n) => old.id === `github:${n}`)) entities.push(old);
+      for (const old of lastGood?.entities ?? [])
+        if (!have.has(old.id) && repos.some((n) => old.id === `github:${n}`)) entities.push(old);
       lastGood = { entities };
       return lastGood;
     },

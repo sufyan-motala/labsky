@@ -105,14 +105,22 @@ export function installSceneDump(ctx: SceneCtx, rig: RenderRig, dir: Director, l
     cam: ctx.camera.position.toArray().map((v) => +v.toFixed(1)),
     dist: +dir.cur.dist.toFixed(1),
     bodies: ctx.uni.bodies.length,
-    fx: ctx.uni.bodies.filter((b) => b.nova > 0 || b.deploy > 0).map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),
+    fx: ctx.uni.bodies
+      .filter((b) => b.nova > 0 || b.deploy > 0)
+      .map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),
     extent: ctx.uni.extent,
     phase: dir.phase,
     phaseT: +dir.phaseT.toFixed(1),
     zw: +dir.zw.toFixed(2),
     spotId: dir.spotId,
     replayLeft: loop.replay.length,
-    fit: { mul: +dir.fit.mul.toFixed(2), ox: Math.round(dir.fit.ox), oy: Math.round(dir.fit.oy), lim: [...dir.lim].map(Math.round), lay: ctx.lay },
+    fit: {
+      mul: +dir.fit.mul.toFixed(2),
+      ox: Math.round(dir.fit.ox),
+      oy: Math.round(dir.fit.oy),
+      lim: [...dir.lim].map(Math.round),
+      lay: ctx.lay,
+    },
   });
 }
 

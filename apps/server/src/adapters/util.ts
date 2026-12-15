@@ -13,9 +13,19 @@ export interface RequestOpts {
  * query strings (Tautulli, SABnzbd) and error text ends up in the HUD. Returns the Response unchecked, for callers
  * that read status or headers themselves (GitHub's rate limit and ETags).
  */
-export async function request(url: string, signal: AbortSignal, name: string, opts: RequestOpts = {}): Promise<Response> {
+export async function request(
+  url: string,
+  signal: AbortSignal,
+  name: string,
+  opts: RequestOpts = {},
+): Promise<Response> {
   try {
-    return await fetch(url, { signal, method: opts.method, body: opts.body, headers: { accept: 'application/json', ...opts.headers } });
+    return await fetch(url, {
+      signal,
+      method: opts.method,
+      body: opts.body,
+      headers: { accept: 'application/json', ...opts.headers },
+    });
   } catch (err) {
     if (signal.aborted) throw new Error(`${name}: timed out`);
     const e = err as Error & { cause?: { code?: string; message?: string } };

@@ -43,7 +43,8 @@ export function buildEdges(uni: UniverseState): void {
   }
   for (const g of uni.galaxies) add(0, g.body, -1, net);
   for (let i = 0; i < uni.bodies.length; i++) if (uni.bodies[i].kind === 'device') add(0, i, -1, net);
-  for (let i = 0; i + 1 < uni.tethers.length; i += 2) add(uni.byId.get(uni.tethers[i]), uni.byId.get(uni.tethers[i + 1]), 0, TETHER_C);
+  for (let i = 0; i + 1 < uni.tethers.length; i += 2)
+    add(uni.byId.get(uni.tethers[i]), uni.byId.get(uni.tethers[i + 1]), 0, TETHER_C);
   // Packets proportional to (log) rate within a fixed pool.
   uni.pkts = [];
   const r = rng(4242);

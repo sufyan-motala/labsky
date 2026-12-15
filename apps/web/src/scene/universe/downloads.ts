@@ -46,7 +46,10 @@ export function writeDownloads(uni: UniverseState, t: number, k: number): number
     }
     const b = B[bi].pos;
     const u = (uni.dlPhase[p] + t * uni.dlSpeed[p]) % 1;
-    tmpC.addVectors(gw, b).multiplyScalar(0.5).addScaledVector(UP, gw.distanceTo(b) * 0.08);
+    tmpC
+      .addVectors(gw, b)
+      .multiplyScalar(0.5)
+      .addScaledVector(UP, gw.distanceTo(b) * 0.08);
     // Bezier + glow write inlined into the typed arrays: doubles handed to non-inlined calls are boxed per call.
     const v = 1 - u;
     const w0 = v * v;

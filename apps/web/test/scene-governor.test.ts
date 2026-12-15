@@ -1,7 +1,16 @@
 /// <reference types="node" />
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dustFor, govAction, ladderPixelRatio, ladderSamples, ladderSlow, nextLevel, slowThreshold, starsFor } from '../src/quality.ts';
+import {
+  dustFor,
+  govAction,
+  ladderPixelRatio,
+  ladderSamples,
+  ladderSlow,
+  nextLevel,
+  slowThreshold,
+  starsFor,
+} from '../src/quality.ts';
 
 const near = (a: number, b: number, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 

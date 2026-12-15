@@ -32,23 +32,21 @@ const GPU_HOT_MARGIN = 5;
 const GPU_HOT_FALLBACK = 85;
 
 export type QueryName =
-  | 'nodeInfo'
-  | 'node'
-  | 'down'
-  | 'gpu'
-  | 'cadvisor'
-  | 'unifiDevices'
-  | 'unifi'
-  | 'unifiClients'
-  | 'probes'
-  | 'dns';
+  'nodeInfo' | 'node' | 'down' | 'gpu' | 'cadvisor' | 'unifiDevices' | 'unifi' | 'unifiClients' | 'probes' | 'dns';
 
 export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 
 const M = 'lsky_m';
 // Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
 const RATE = '15s';
-const SNMP_CPU_TICKS = ['ssCpuRawUser', 'ssCpuRawNice', 'ssCpuRawSystem', 'ssCpuRawIdle', 'ssCpuRawWait', 'ssCpuRawSoftIRQ'];
+const SNMP_CPU_TICKS = [
+  'ssCpuRawUser',
+  'ssCpuRawNice',
+  'ssCpuRawSystem',
+  'ssCpuRawIdle',
+  'ssCpuRawWait',
+  'ssCpuRawSoftIRQ',
+];
 const snmpRate = (m: string) => `sum by (name) (rate(${m}[${RATE}]))`;
 // The gateway's WAN interface, discovered rather than configured: unpoller labels every WAN series with its `port`
 // (UDM Pro: eth8 = WAN1, eth9 = WAN2), and snmp_exporter's if_mib names the same interface in `ifDescr`. Joining the two
@@ -99,7 +97,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       // Disconnected sensors read -128/127/255 and some chips report 0: keep plausible readings only.
       // The host's temperature is its CPU: a hotter NVMe or a sensor on another chip must not read as the host. CPU chips
       // first (coretemp/k10temp/cpu_thermal/acpi zone); only a host with none of them falls back to the hottest sensor.
-      ['temp', `max by (${N}) (node_hwmon_temp_celsius{chip=~"platform_coretemp.*|.*k10temp.*|.*cpu_thermal.*|thermal_thermal_zone.*"} > 5 < 120) or max by (${N}) (node_hwmon_temp_celsius > 5 < 120)`],
+      [
+        'temp',
+        `max by (${N}) (node_hwmon_temp_celsius{chip=~"platform_coretemp.*|.*k10temp.*|.*cpu_thermal.*|thermal_thermal_zone.*"} > 5 < 120) or max by (${N}) (node_hwmon_temp_celsius > 5 < 120)`,
+      ],
       ['rx', `sum by (${N}) (rate(node_network_receive_bytes_total{${ifs}}[${RATE}]))`],
       ['tx', `sum by (${N}) (rate(node_network_transmit_bytes_total{${ifs}}[${RATE}]))`],
       ['disk', `max by (${N}) (1 - node_filesystem_avail_bytes{${fs}} / (node_filesystem_size_bytes{${fs}} > 0))`],
@@ -113,7 +114,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       ['gpuTemp', `max by (${G}) (nvidia_smi_temperature_gpu)`],
       ['gpuTempMax', `max by (${G}) (nvidia_smi_temperature_threshold_slowdown_celsius > 0)`],
       // 1 while the driver is actively throttling for heat.
-      ['gpuThrottle', `max by (${G}) (nvidia_smi_clocks_event_reasons_hw_thermal_slowdown or nvidia_smi_clocks_event_reasons_sw_thermal_slowdown)`],
+      [
+        'gpuThrottle',
+        `max by (${G}) (nvidia_smi_clocks_event_reasons_hw_thermal_slowdown or nvidia_smi_clocks_event_reasons_sw_thermal_slowdown)`,
+      ],
     ]),
     cadvisor: batch([
       ['cpu', `sum by (${C}) (rate(container_cpu_usage_seconds_total{name!="",name!~"${NOT_CONTAINER}"}[${RATE}]))`],
@@ -134,12 +138,21 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
       ['cpu', `max by (${D}) (unpoller_device_cpu_utilization_ratio)`],
       // Optional straight-from-the-device values over SNMP (snmp_exporter, net-snmp UCD/host MIBs; target label `name` = the UniFi
       // device name). CPU: live tick rates (gateway, switch), else hrProcessorLoad (APs, a 1 min average). Win over unpoller's.
-      ['snmpCpu', `1 - ${snmpRate('ssCpuRawIdle')} / (${SNMP_CPU_TICKS.map(snmpRate).join(' + ')}) or avg by (name) (hrProcessorLoad) / 100`],
+      [
+        'snmpCpu',
+        `1 - ${snmpRate('ssCpuRawIdle')} / (${SNMP_CPU_TICKS.map(snmpRate).join(' + ')}) or avg by (name) (hrProcessorLoad) / 100`,
+      ],
       ['snmpTemp', 'max by (name) (lmTempSensorsValue{lmTempSensorsDevice="temp-CPU"}) / 1000'],
       ['temp', `max by (${D}) (unpoller_device_temperature_celsius)`],
       // Switches and gateways report per-port rates; access points report per-SSID (vap) byte counters.
-      ['rx', `sum by (${D}) (unpoller_device_port_receive_rate_bytes) or sum by (${D}) (rate(unpoller_device_vap_receive_bytes_total[${RATE}]))`],
-      ['tx', `sum by (${D}) (unpoller_device_port_transmit_rate_bytes) or sum by (${D}) (rate(unpoller_device_vap_transmit_bytes_total[${RATE}]))`],
+      [
+        'rx',
+        `sum by (${D}) (unpoller_device_port_receive_rate_bytes) or sum by (${D}) (rate(unpoller_device_vap_receive_bytes_total[${RATE}]))`,
+      ],
+      [
+        'tx',
+        `sum by (${D}) (unpoller_device_port_transmit_rate_bytes) or sum by (${D}) (rate(unpoller_device_vap_transmit_bytes_total[${RATE}]))`,
+      ],
       ['wanRx', `sum by (${D}) (unpoller_device_wan_receive_rate_bytes)`],
       ['wanTx', `sum by (${D}) (unpoller_device_wan_transmit_rate_bytes)`],
       ['wanUp', `max by (${D}) (unpoller_device_wan_status)`],
@@ -164,7 +177,10 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
     ]),
     dns: batch([
       ['technitium.qps', `sum by (${S}) (rate(technitium_queries_total[${RATE}]))`],
-      ['technitium.blocked', `sum by (${S}) (rate(technitium_blocked_total[${RATE}])) / (sum by (${S}) (rate(technitium_queries_total[${RATE}])) > 0)`],
+      [
+        'technitium.blocked',
+        `sum by (${S}) (rate(technitium_blocked_total[${RATE}])) / (sum by (${S}) (rate(technitium_queries_total[${RATE}])) > 0)`,
+      ],
       // eko/pihole-exporter: daily counters that reset at midnight (rate() treats that as a counter reset).
       ['pihole.qps', `sum by (${S}) (rate(pihole_dns_queries_today[5m]))`],
       ['pihole.blocked', `max by (${S}) (pihole_ads_percentage_today) / 100`],
@@ -175,7 +191,8 @@ export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> 
 // ---------------------------------------------------------------------------------------------------------------------
 
 // Only ever a bare label name inside `by (...)`: a config value can never inject PromQL.
-const hostLabelOf = (opts: PromOptions) => (opts.hostLabel ?? '').replace(/[^a-zA-Z0-9_]/g, '').replace(/^\d+/, '') || 'host';
+const hostLabelOf = (opts: PromOptions) =>
+  (opts.hostLabel ?? '').replace(/[^a-zA-Z0-9_]/g, '').replace(/^\d+/, '') || 'host';
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 const num = (s: PromSeries) => Number(s.value[1]);
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -239,7 +256,10 @@ interface Host {
 export const hostEntityId = (name: string) => `prom:host:${name}`;
 
 /** Everything one poll produced, ready for the store. */
-export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entities: Entity[]; edges: Edge[]; clientIds: string[] } {
+export function mapPrometheus(
+  data: PromData,
+  opts: PromOptions = {},
+): { entities: Entity[]; edges: Edge[]; clientIds: string[] } {
   const hl = hostLabelOf(opts);
   const entities: Entity[] = [];
   const edges: Edge[] = [];
@@ -255,7 +275,16 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
     const name = shortName(raw);
     let h = hosts.get(name);
     if (!h) {
-      h = { name, id: hostEntityId(name), ip: ipOf(m.instance), instance: m.instance, job: m.job, info: m, metrics: {}, down: false };
+      h = {
+        name,
+        id: hostEntityId(name),
+        ip: ipOf(m.instance),
+        instance: m.instance,
+        job: m.job,
+        info: m,
+        metrics: {},
+        down: false,
+      };
       hosts.set(name, h);
     }
     if (down.has(`${m.job}|${m.instance}`)) h.down = true;
@@ -287,7 +316,18 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
 
   // --- NVIDIA GPU exporter: gpu metrics on their host -------------------------------------------------------------
   const extraHosts = new Map<string, Record<string, number>>(); // GPU hosts node_exporter does not know
-  const gpus = new Map<string, { target: Record<string, number>; util: number[]; mem: number[]; power: number; temp: number; limit: number; throttle: boolean }>();
+  const gpus = new Map<
+    string,
+    {
+      target: Record<string, number>;
+      util: number[];
+      mem: number[];
+      power: number;
+      temp: number;
+      limit: number;
+      throttle: boolean;
+    }
+  >();
   for (const [key, list] of byMetric(data.gpu)) {
     for (const s of list) {
       let { name, host } = resolveHost(s.metric);
@@ -300,7 +340,11 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
         extraHosts.set(name, target);
       }
       let g = gpus.get(name);
-      if (!g) gpus.set(name, (g = { target, util: [], mem: [], power: 0, temp: -Infinity, limit: Infinity, throttle: false }));
+      if (!g)
+        gpus.set(
+          name,
+          (g = { target, util: [], mem: [], power: 0, temp: -Infinity, limit: Infinity, throttle: false }),
+        );
       const v = num(s);
       if (key === 'gpu') g.util.push(v);
       else if (key === 'gpuMem') g.mem.push(v);
@@ -347,12 +391,24 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
   }
   for (const [name, metrics] of [...extraHosts].sort(([a], [b]) => a.localeCompare(b))) {
     // Only GPU numbers for a machine node_exporter does not cover: weak, so it just decorates (e.g.) Docker's host.
-    entities.push({ id: hostEntityId(name), kind: 'host', label: name, status: hotGpu.has(name) ? 'warn' : 'ok', source: 'prometheus', keys: [`host:${name}`], weak: true, metrics });
+    entities.push({
+      id: hostEntityId(name),
+      kind: 'host',
+      label: name,
+      status: hotGpu.has(name) ? 'warn' : 'ok',
+      source: 'prometheus',
+      keys: [`host:${name}`],
+      weak: true,
+      metrics,
+    });
   }
 
   // --- cAdvisor: container metrics --------------------------------------------------------------------------------
   const machineCores = new Map<string, number>();
-  const containers = new Map<string, { name: string; host?: string; image?: string; metrics: Record<string, number> }>();
+  const containers = new Map<
+    string,
+    { name: string; host?: string; image?: string; metrics: Record<string, number> }
+  >();
   const cad = byMetric(data.cadvisor);
   for (const s of cad.get('cores') ?? []) machineCores.set(`${s.metric.job}|${s.metric.instance}`, num(s));
   for (const [key, list] of cad) {
@@ -373,7 +429,9 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
     }
   }
   const svcByNorm = new Map<string, string>(); // normalised container name -> container name
-  const keptContainers = [...containers].sort(([, a], [, b]) => (b.metrics.memBytes ?? 0) - (a.metrics.memBytes ?? 0)).slice(0, MAX_CONTAINERS);
+  const keptContainers = [...containers]
+    .sort(([, a], [, b]) => (b.metrics.memBytes ?? 0) - (a.metrics.memBytes ?? 0))
+    .slice(0, MAX_CONTAINERS);
   for (const [id, c] of keptContainers.sort(([a], [b]) => a.localeCompare(b))) {
     svcByNorm.set(norm(c.name), c.name);
     entities.push({
@@ -478,7 +536,9 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
       ...(isCore ? {} : { parent: 'key:core' }),
       category: 'network',
       metrics,
-      detail: [m.model, offline ? 'offline' : uptime !== undefined && dur(uptime), m.version && `v${m.version}`].filter(Boolean).join(' · '),
+      detail: [m.model, offline ? 'offline' : uptime !== undefined && dur(uptime), m.version && `v${m.version}`]
+        .filter(Boolean)
+        .join(' · '),
     });
   }
 
@@ -486,7 +546,9 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
   const maxClients = opts.maxClients ?? DEFAULT_MAX_CLIENTS;
   let clientsShown = 0;
   const clientIds: string[] = [];
-  const ranked = [...clients].sort(([a, x], [b, y]) => (y.rx ?? 0) + (y.tx ?? 0) - ((x.rx ?? 0) + (x.tx ?? 0)) || a.localeCompare(b));
+  const ranked = [...clients].sort(
+    ([a, x], [b, y]) => (y.rx ?? 0) + (y.tx ?? 0) - ((x.rx ?? 0) + (x.tx ?? 0)) || a.localeCompare(b),
+  );
   for (const [mac, c] of ranked) {
     const l = c.labels;
     clientIds.push(`prom:client:${mac}`);
@@ -547,7 +609,10 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
       ...(ip ? { parent: `key:ip:${ip}` } : hostName ? { parent: `key:host:${hostName}` } : {}),
       category: 'network',
       metrics: d.metrics,
-      detail: [d.metrics.qps !== undefined && `${d.metrics.qps} q/s`, d.metrics.blocked !== undefined && `${Math.round(d.metrics.blocked * 100)}% blocked`]
+      detail: [
+        d.metrics.qps !== undefined && `${d.metrics.qps} q/s`,
+        d.metrics.blocked !== undefined && `${Math.round(d.metrics.blocked * 100)}% blocked`,
+      ]
         .filter(Boolean)
         .join(' · '),
     });
@@ -568,14 +633,18 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
   }
   // Failing probes always make the cut; then alphabetical.
   const failing = (p: { up?: number }) => (p.up === 0 ? 0 : 1);
-  const keptProbes = [...probes].sort(([a, x], [b, y]) => failing(x) - failing(y) || a.localeCompare(b)).slice(0, MAX_PROBES);
+  const keptProbes = [...probes]
+    .sort(([a, x], [b, y]) => failing(x) - failing(y) || a.localeCompare(b))
+    .slice(0, MAX_PROBES);
   for (const [id, p] of keptProbes.sort(([a], [b]) => a.localeCompare(b))) {
     const target = p.m.instance ?? '';
     const name = p.m.name;
     const isHttp = /^https?:\/\//i.test(target);
     let parent = 'key:core';
     if (isHttp && name) {
-      const own = svcByNorm.get(norm(name)) ?? [...svcByNorm].filter(([k]) => k.includes(norm(name))).sort(([a], [b]) => a.length - b.length)[0]?.[1];
+      const own =
+        svcByNorm.get(norm(name)) ??
+        [...svcByNorm].filter(([k]) => k.includes(norm(name))).sort(([a], [b]) => a.length - b.length)[0]?.[1];
       parent = own ? `key:svc:${own.toLowerCase()}` : `~${name.toLowerCase()}`;
     }
     const metrics: Record<string, number> = {};
@@ -600,7 +669,11 @@ export function mapPrometheus(data: PromData, opts: PromOptions = {}): { entitie
 /** A friendly client label: its hostname, else the vendor (UniFi shows the MAC when it knows no name). */
 export function clientLabel(name: string | undefined, oui: string | undefined, mac: string): string {
   if (name && !isMac(name)) return name;
-  const vendor = (oui ?? '').split(',')[0].replace(/\b(inc|ltd|llc|co|corp|corporation|gmbh|technologies|technology)\b\.?/gi, '').replace(/[ .]+$/, '').trim();
+  const vendor = (oui ?? '')
+    .split(',')[0]
+    .replace(/\b(inc|ltd|llc|co|corp|corporation|gmbh|technologies|technology)\b\.?/gi, '')
+    .replace(/[ .]+$/, '')
+    .trim();
   return vendor ? `${vendor} ${mac.slice(-5)}` : `client ${mac.slice(-5)}`;
 }
 
@@ -619,7 +692,8 @@ const MAX_CLIENT_MEMORY = 5000;
 /** Compare this poll with the last one and describe what changed. Mutates `state`. At most `max` lines. */
 export function transitions(state: TransitionState, entities: Entity[], max = 5, clientIds?: string[]): NewEvent[] {
   const out: NewEvent[] = [];
-  const ev = (level: NewEvent['level'], text: string, target: string) => out.push({ source: 'prometheus', level, text, target });
+  const ev = (level: NewEvent['level'], text: string, target: string) =>
+    out.push({ source: 'prometheus', level, text, target });
   for (const e of entities) {
     if (e.kind === 'client') {
       // Joins are judged against every client UniFi lists (when given), so the display cap cannot fake a "join".

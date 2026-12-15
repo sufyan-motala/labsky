@@ -9,7 +9,11 @@ test('demo lab: rich, consistent and stable across instances', async () => {
   const a = await demoAdapter().poll(AbortSignal.timeout(1000));
   const b = await demoAdapter().poll(AbortSignal.timeout(1000));
   const ids = a.entities.map((e) => e.id);
-  assert.deepEqual(ids, b.entities.map((e) => e.id), 'same structure every start');
+  assert.deepEqual(
+    ids,
+    b.entities.map((e) => e.id),
+    'same structure every start',
+  );
   assert.equal(new Set(ids).size, ids.length, 'ids unique');
   const count = (k: Kind) => a.entities.filter((e) => e.kind === k).length;
   assert.equal(count('core'), 1);
@@ -40,8 +44,14 @@ test('demo events flow with actors and targets that exist', async (t) => {
     if (e.actor) assert.ok(ids.has(e.actor), `actor ${e.actor}`);
     if (e.target) assert.ok(ids.has(e.target), `target ${e.target}`);
   }
-  assert.ok(got.some((e) => e.actor === 'demo:agent'), 'agent fires beams');
-  assert.ok(got.some((e) => e.level === 'warn' || e.level === 'crit'), 'incidents happen');
+  assert.ok(
+    got.some((e) => e.actor === 'demo:agent'),
+    'agent fires beams',
+  );
+  assert.ok(
+    got.some((e) => e.level === 'warn' || e.level === 'crit'),
+    'incidents happen',
+  );
 });
 
 test('demo keys never merge two demo bodies', async () => {

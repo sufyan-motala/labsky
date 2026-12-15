@@ -7,7 +7,9 @@ import { baseUrl, getJson } from './util.ts';
 import { HaTracker, cleanStates, mapHa } from './homeassistant-map.ts';
 
 const getStates = (cfg: Config['homeassistant'], signal: AbortSignal): Promise<unknown> =>
-  getJson(`${baseUrl(cfg.url)}/api/states`, signal, 'homeassistant', { headers: { authorization: `Bearer ${cfg.token}` } });
+  getJson(`${baseUrl(cfg.url)}/api/states`, signal, 'homeassistant', {
+    headers: { authorization: `Bearer ${cfg.token}` },
+  });
 
 export function homeassistantAdapter(cfg: Config['homeassistant']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;

@@ -22,7 +22,12 @@ export interface ScrutinyDevice {
 
 export interface ScrutinySummary {
   success?: boolean;
-  data?: { summary?: Record<string, { device: ScrutinyDevice; smart?: { temp?: number; power_on_hours?: number; collector_date?: string } }> };
+  data?: {
+    summary?: Record<
+      string,
+      { device: ScrutinyDevice; smart?: { temp?: number; power_on_hours?: number; collector_date?: string } }
+    >;
+  };
 }
 
 // Scrutiny's DeviceStatus is a bit field (webapp/backend/pkg/constants.go): 1 = failed SMART, 2 = failed Scrutiny's

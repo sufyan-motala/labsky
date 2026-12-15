@@ -56,7 +56,10 @@ export interface AppDeps {
 
 /** JSON that is safe inside an inline <script>: no "</script>", no "<!--", no line separators that break old parsers. */
 export function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 /**
@@ -136,7 +139,11 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
     return streamSSE(c, async (stream) => {
       const firstWatcher = store.watchers === 0;
       // Snapshot and subscribe in the same tick so no flush can fall between them; writes are chained to keep order.
-      let chain: Promise<unknown> = stream.writeSSE({ event: 'snapshot', data: JSON.stringify(store.snapshot()), retry: 3000 });
+      let chain: Promise<unknown> = stream.writeSSE({
+        event: 'snapshot',
+        data: JSON.stringify(store.snapshot()),
+        retry: 3000,
+      });
       // A write to a client that has gone rejects; swallow it and end the stream, or it surfaces as an unhandled rejection.
       let abort: () => void = () => {};
       chain = chain.catch(() => abort());

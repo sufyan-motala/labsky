@@ -147,7 +147,9 @@ export function stitch(sources: SourceData[]): Stitched {
       const to = lookup(ed.to, false);
       if (!from || !to || from === to) continue;
       seen.add(ed.id);
-      edges.push(from.merged.id === ed.from && to.merged.id === ed.to ? ed : { ...ed, from: from.merged.id, to: to.merged.id });
+      edges.push(
+        from.merged.id === ed.from && to.merged.id === ed.to ? ed : { ...ed, from: from.merged.id, to: to.merged.id },
+      );
     }
   }
 

@@ -21,7 +21,20 @@ test('quantiseMetric: fractions snap to 0.5%', () => {
 });
 
 test('quantiseMetric: rates and sizes keep 3 significant digits', () => {
-  for (const k of ['rx', 'tx', 'dl', 'qps', 'load', 'power', 'latency', 'memBytes', 'memTotal', 'used', 'size', 'temp']) {
+  for (const k of [
+    'rx',
+    'tx',
+    'dl',
+    'qps',
+    'load',
+    'power',
+    'latency',
+    'memBytes',
+    'memTotal',
+    'used',
+    'size',
+    'temp',
+  ]) {
     assert.equal(quantiseMetric(k, 123456), 123000, k);
   }
   assert.equal(quantiseMetric('rx', 1_234_567_890), 1_230_000_000);
@@ -36,7 +49,14 @@ test('quantiseMetric: uptime floors to the minute; unknown keys are untouched', 
 });
 
 test('quantiseEntity: rounds metrics without mutating the input; no metrics -> same object', () => {
-  const e: Entity = { id: 'h', kind: 'host', label: 'h', status: 'ok', source: 's', metrics: { cpu: 0.5012, rx: 98765, ncpu: 8 } };
+  const e: Entity = {
+    id: 'h',
+    kind: 'host',
+    label: 'h',
+    status: 'ok',
+    source: 's',
+    metrics: { cpu: 0.5012, rx: 98765, ncpu: 8 },
+  };
   const q = quantiseEntity(e);
   assert.deepEqual(q.metrics, { cpu: 0.5, rx: 98800, ncpu: 8 });
   assert.equal(e.metrics!.cpu, 0.5012, 'input intact');
@@ -45,8 +65,22 @@ test('quantiseEntity: rounds metrics without mutating the input; no metrics -> s
 });
 
 test('quantiseEntity: a change below what the HUD shows quantises to the same value', () => {
-  const a = quantiseEntity({ id: 'h', kind: 'host', label: 'h', status: 'ok', source: 's', metrics: { cpu: 0.501, uptime: 3601 } });
-  const b = quantiseEntity({ id: 'h', kind: 'host', label: 'h', status: 'ok', source: 's', metrics: { cpu: 0.502, uptime: 3650 } });
+  const a = quantiseEntity({
+    id: 'h',
+    kind: 'host',
+    label: 'h',
+    status: 'ok',
+    source: 's',
+    metrics: { cpu: 0.501, uptime: 3601 },
+  });
+  const b = quantiseEntity({
+    id: 'h',
+    kind: 'host',
+    label: 'h',
+    status: 'ok',
+    source: 's',
+    metrics: { cpu: 0.502, uptime: 3650 },
+  });
   assert.deepEqual(a, b);
 });
 

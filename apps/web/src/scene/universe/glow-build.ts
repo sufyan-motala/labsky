@@ -7,7 +7,15 @@ import { glowMaterial, rippleMaterial } from '../materials.ts';
 
 export function buildGlow(uni: UniverseState): void {
   const n =
-    uni.bodies.length + 2 + uni.galaxies.length + uni.q.packets + COMETS * TAIL + BEAMS * BEAM_PTS + uni.q.downloads + MAX_SPARKS + 2;
+    uni.bodies.length +
+    2 +
+    uni.galaxies.length +
+    uni.q.packets +
+    COMETS * TAIL +
+    BEAMS * BEAM_PTS +
+    uni.q.downloads +
+    MAX_SPARKS +
+    2;
   uni.glowPos = new Float32Array(n * 3);
   uni.glowCol = new Float32Array(n * 3);
   uni.glowSize = new Float32Array(n);

@@ -1,5 +1,16 @@
 import { config } from './config.ts';
-import type { Delta, Display, Edge, Entity, EntityPatch, Fx, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
+import type {
+  Delta,
+  Display,
+  Edge,
+  Entity,
+  EntityPatch,
+  Fx,
+  LabEvent,
+  Level,
+  Snapshot,
+  SourceStatus,
+} from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
 import { quantiseEdge, quantiseEntity } from './quantise.ts';
 
@@ -214,7 +225,11 @@ export class Store {
   flush(): Delta | null {
     this.sync();
     const nothing =
-      !this.pendingUpsert.size && !this.pendingRemove.size && !this.pendingEvents.length && !this.edgesDirty && !this.sourcesDirty;
+      !this.pendingUpsert.size &&
+      !this.pendingRemove.size &&
+      !this.pendingEvents.length &&
+      !this.edgesDirty &&
+      !this.sourcesDirty;
     if (nothing) return null;
     const d: Delta = { rev: ++this.rev };
     // Entities clients already have go out as field-level patches; new ones in full.

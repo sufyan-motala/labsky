@@ -30,7 +30,15 @@ export function coreTagOn(hasCore: boolean, cardOnCore: boolean, z: number): boo
 }
 
 /** A host's name sits under its bulge: shown inside the scene box (40 px from the sides, 10 px from the HUD bands). */
-export function hostTagOn(cardOnHost: boolean, z: number, x: number, y: number, W: number, H: number, lay: Layout): boolean {
+export function hostTagOn(
+  cardOnHost: boolean,
+  z: number,
+  x: number,
+  y: number,
+  W: number,
+  H: number,
+  lay: Layout,
+): boolean {
   return !cardOnHost && z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
 }
 
@@ -139,7 +147,11 @@ export class Labels {
     const k = 1 - Math.exp(-dt * 0.25);
     gw.x += (gw.tx - gw.x) * k;
     gw.y += (gw.ty - gw.y) * k;
-    this.gwNdc.set((gw.x / W) * 2 - 1, 1 - (gw.y / H) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+    this.gwNdc
+      .set((gw.x / W) * 2 - 1, 1 - (gw.y / H) * 2, 0.5)
+      .unproject(camera)
+      .sub(camera.position)
+      .normalize();
     const D = gatewayDistance(this.dir.cur.dist, uni.extent);
     uni.gateway.copy(camera.position).addScaledVector(this.gwNdc, D);
     uni.gwSize = D * 0.055;

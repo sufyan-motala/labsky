@@ -44,7 +44,9 @@ export function updateTrails(uni: UniverseState): void {
       if (s > 0) {
         const u = (s - 0.5) / segs;
         const f = base * (floor + (1 - floor) * (1 - u) * (1 - u) * (1 - u));
-        P[o + 3] = x; P[o + 4] = y; P[o + 5] = z;
+        P[o + 3] = x;
+        P[o + 4] = y;
+        P[o + 5] = z;
         C[o] = C[o + 3] = tr * f;
         C[o + 1] = C[o + 4] = tg * f;
         C[o + 2] = C[o + 5] = tb * f;
@@ -52,7 +54,9 @@ export function updateTrails(uni: UniverseState): void {
       }
       if (s < segs) {
         // Start of the next segment.
-        P[o] = x; P[o + 1] = y; P[o + 2] = z;
+        P[o] = x;
+        P[o + 1] = y;
+        P[o + 2] = z;
       }
     }
   }

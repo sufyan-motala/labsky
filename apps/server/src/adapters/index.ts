@@ -29,7 +29,10 @@ export function buildAdapters(config: Config, agents?: AgentRegistry): Adapter[]
   if (config.prometheus.url) list.push(createPrometheusAdapter(config.prometheus));
   if (config.prometheus.url && config.prometheusQueries.json.trim()) {
     const rules = parseRules(config.prometheusQueries.json);
-    if (rules.length) list.push(createQueriesAdapter({ url: config.prometheus.url, intervalMs: config.prometheusQueries.intervalMs, rules }));
+    if (rules.length)
+      list.push(
+        createQueriesAdapter({ url: config.prometheus.url, intervalMs: config.prometheusQueries.intervalMs, rules }),
+      );
   }
   if (config.scrutiny.url) list.push(scrutinyAdapter(config.scrutiny));
   if (config.tautulli.url && config.tautulli.apiKey) list.push(tautulliAdapter(config.tautulli));

@@ -36,7 +36,14 @@ export function mapSubgen(status: { version?: string }): Entity {
 export function subgenEvents(prev: string | undefined, cur: string | undefined): NewEvent[] {
   if (prev === undefined || cur === undefined || prev === cur) return [];
   const v = parseVersion(cur).version;
-  return [{ source: 'subgen', level: 'info', text: v ? `subgen now running v${v}` : 'subgen version changed', target: 'subgen:subgen' }];
+  return [
+    {
+      source: 'subgen',
+      level: 'info',
+      text: v ? `subgen now running v${v}` : 'subgen version changed',
+      target: 'subgen:subgen',
+    },
+  ];
 }
 
 export function subgenAdapter(cfg: Config['subgen']): Adapter {

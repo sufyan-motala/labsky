@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { mapUnraid } from '../src/adapters/unraid.ts';
 import type { UnraidArrayData } from '../src/adapters/unraid.ts';
 
-const load = (): UnraidArrayData => JSON.parse(readFileSync(new URL('./fixtures/unraid-array.json', import.meta.url), 'utf8'));
+const load = (): UnraidArrayData =>
+  JSON.parse(readFileSync(new URL('./fixtures/unraid-array.json', import.meta.url), 'utf8'));
 const byId = (r: ReturnType<typeof mapUnraid>, id: string) => r.entities.find((e) => e.id === id)!;
 
 test('unraid: weak host with array metrics and disks as children', () => {
@@ -50,7 +51,10 @@ test('unraid: spun-down disk has no temp metric; empty slot is skipped', () => {
   d.array!.disks!.push({ name: 'disk2', status: 'DISK_NP' });
   const r = mapUnraid(d);
   assert.equal('temp' in byId(r, 'unraid:disk/disk1').metrics!, false);
-  assert.equal(r.entities.some((e) => e.id === 'unraid:disk/disk2'), false);
+  assert.equal(
+    r.entities.some((e) => e.id === 'unraid:disk/disk2'),
+    false,
+  );
 });
 
 test('unraid: running parity check stays ok with detail and progress', () => {
@@ -65,7 +69,10 @@ test('unraid: running parity check stays ok with detail and progress', () => {
 test('unraid: stopped array warns; VMs map to stacks', () => {
   const d = load();
   d.array!.state = 'STOPPED';
-  const r = mapUnraid(d, [{ id: 'vm-1', name: 'win', state: 'RUNNING' }, { id: 'vm-2', name: 'old', state: 'SHUTOFF' }]);
+  const r = mapUnraid(d, [
+    { id: 'vm-1', name: 'win', state: 'RUNNING' },
+    { id: 'vm-2', name: 'old', state: 'SHUTOFF' },
+  ]);
   assert.equal(byId(r, 'unraid:host/tower').status, 'warn');
   assert.equal(byId(r, 'unraid:vm/vm-1').status, 'ok');
   assert.equal(byId(r, 'unraid:vm/vm-2').status, 'down');

@@ -31,7 +31,8 @@ import {
 type Cfg = Config['arr'];
 type AppCfg = { url: string; apiKey: string };
 
-export const arrEnabled = (c: Cfg): boolean => [c.radarr, c.sonarr, c.prowlarr, c.bazarr, c.seerr].some((a) => a.url && a.apiKey);
+export const arrEnabled = (c: Cfg): boolean =>
+  [c.radarr, c.sonarr, c.prowlarr, c.bazarr, c.seerr].some((a) => a.url && a.apiKey);
 
 // The key goes in a header, never the URL, and errors never name the URL.
 function get<T>(app: ArrApp, a: AppCfg, path: string, signal: AbortSignal): Promise<T> {
@@ -75,7 +76,10 @@ export function createArrAdapter(c: Cfg): Adapter {
         const gate = gates.get(app) ?? gates.set(app, new HourlyGate()).get(app)!;
         if (gate.due()) {
           const n = historyCounts(rows, Date.now());
-          const text = digestText(app, [[n.imported, 'imported'], [n.grabbed, 'grabbed']]);
+          const text = digestText(app, [
+            [n.imported, 'imported'],
+            [n.grabbed, 'grabbed'],
+          ]);
           if (text) events.push(digestEvent('arr', text, appId(app)));
         }
         return { entity: mapRadarrSonarr(app, { queue, health, missing, library: lib.length }), events };
@@ -132,7 +136,8 @@ export function createArrAdapter(c: Cfg): Adapter {
           if (prev) entities.push({ ...prev, status: 'down' });
         }
       });
-      if (apps.length && results.every((r) => r.status === 'rejected')) throw failure instanceof Error ? failure : new Error('arr: all apps failed');
+      if (apps.length && results.every((r) => r.status === 'rejected'))
+        throw failure instanceof Error ? failure : new Error('arr: all apps failed');
       return { entities };
     },
     start(e) {

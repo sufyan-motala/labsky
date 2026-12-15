@@ -83,7 +83,15 @@ export function addBody(
 }
 
 /** Children of a host: the galaxy's disks, its rim-patrolling agent, or planets spread over the disc. */
-function orbitInHost(uni: UniverseState, o: Orbit, p: Body, kind: string, rk: number, nk: number, r: () => number): void {
+function orbitInHost(
+  uni: UniverseState,
+  o: Orbit,
+  p: Body,
+  kind: string,
+  rk: number,
+  nk: number,
+  r: () => number,
+): void {
   const g = uni.galaxies[p.galaxy];
   const gr = g.radius;
   if (kind === 'disk') {
@@ -103,7 +111,16 @@ function orbitInHost(uni: UniverseState, o: Orbit, p: Body, kind: string, rk: nu
 }
 
 /** Children of the core: devices, the client swarm, agents, the probe belt, or orphans. */
-function orbitInCore(_uni: UniverseState, o: Orbit, p: Body, kind: string, rk: number, nk: number, r: () => number, R: number): void {
+function orbitInCore(
+  _uni: UniverseState,
+  o: Orbit,
+  p: Body,
+  kind: string,
+  rk: number,
+  nk: number,
+  r: () => number,
+  R: number,
+): void {
   o.ax = new Vector3(1, 0, 0);
   o.bx = new Vector3(0, 0, 1);
   if (kind === 'device') {
@@ -134,7 +151,17 @@ function orbitInCore(_uni: UniverseState, o: Orbit, p: Body, kind: string, rk: n
 }
 
 /** Moons of devices / planets, clients, and workload-attached agents. */
-function orbitElsewhere(uni: UniverseState, o: Orbit, e: Entity, p: Body, pi: number, kind: string, rk: number, nk: number, r: () => number): void {
+function orbitElsewhere(
+  uni: UniverseState,
+  o: Orbit,
+  e: Entity,
+  p: Body,
+  pi: number,
+  kind: string,
+  rk: number,
+  nk: number,
+  r: () => number,
+): void {
   const pk = p.kind;
   if (pk === 'device') {
     o.rad = 0.7 + r() * 0.9;

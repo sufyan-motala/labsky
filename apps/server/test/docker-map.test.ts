@@ -15,7 +15,8 @@ import {
   statsToMetrics,
 } from '../src/adapters/docker-map.ts';
 
-const fx = <T,>(name: string): T => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as T;
+const fx = <T>(name: string): T =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as T;
 const info = fx<DockerInfo>('docker-info.json');
 const containers = fx<DockerContainer[]>('docker-containers.json');
 
@@ -87,15 +88,31 @@ test('merge keys: weak host, stack, service by container name / compose service 
   assert.equal(host.weak, true, "docker's host numbers are sums of containers: real host metrics win");
   assert.deepEqual(by.get('docker:box/stack/media')!.keys, ['stack:media']);
   assert.deepEqual(by.get('docker:box/media-sonarr-1')!.keys, ['svc:media-sonarr-1', 'svc:sonarr', 'app:sonarr']);
-  assert.deepEqual(by.get('docker:box/media-plex-1')!.keys, ['svc:media-plex-1', 'svc:plex', 'app:plex'], 'official plex image');
+  assert.deepEqual(
+    by.get('docker:box/media-plex-1')!.keys,
+    ['svc:media-plex-1', 'svc:plex', 'app:plex'],
+    'official plex image',
+  );
   assert.deepEqual(by.get('docker:box/redis')!.keys, ['svc:redis', 'app:redis']);
   assert.equal(by.get('docker:box/redis')!.weak, undefined, 'containers are primary for their own numbers');
 });
 
 test('ambiguous keys are left out so two containers never merge', () => {
   const twins = [
-    { Id: 'p1', Names: ['/app1-db-1'], Image: 'postgres:17', State: 'running', Labels: { 'com.docker.compose.project': 'app1', 'com.docker.compose.service': 'db' } },
-    { Id: 'p2', Names: ['/app2-db-1'], Image: 'postgres:16', State: 'running', Labels: { 'com.docker.compose.project': 'app2', 'com.docker.compose.service': 'db' } },
+    {
+      Id: 'p1',
+      Names: ['/app1-db-1'],
+      Image: 'postgres:17',
+      State: 'running',
+      Labels: { 'com.docker.compose.project': 'app1', 'com.docker.compose.service': 'db' },
+    },
+    {
+      Id: 'p2',
+      Names: ['/app2-db-1'],
+      Image: 'postgres:16',
+      State: 'running',
+      Labels: { 'com.docker.compose.project': 'app2', 'com.docker.compose.service': 'db' },
+    },
   ];
   for (const e of mapDocker(info, twins, new Map()).filter((x) => x.kind === 'service')) {
     assert.deepEqual(e.keys, [`svc:${e.id.split('/')[1]}`]);
@@ -141,13 +158,29 @@ test('stats: counter reset never produces negative rates', () => {
 
 test('events become terminal lines aimed at the container', () => {
   const evs = fx<DockerEvent[]>('docker-events.json').map((e) => dockerEventToLab(e, 'box'));
-  assert.deepEqual(evs[0], { source: 'docker', level: 'info', text: 'sonarr started', target: 'docker:box/media-sonarr-1', ts: 1765580000123 });
+  assert.deepEqual(evs[0], {
+    source: 'docker',
+    level: 'info',
+    text: 'sonarr started',
+    target: 'docker:box/media-sonarr-1',
+    ts: 1765580000123,
+  });
   assert.equal(evs[1]?.text, 'redis died (exit 137)');
   assert.equal(evs[1]?.level, 'crit');
   assert.equal(evs[2], null, 'SIGTERM kill is noise');
   assert.equal(evs[3]?.text, 'grafana unhealthy');
   assert.equal(evs[3]?.level, 'crit');
-  assert.equal(dockerEventToLab({ Type: 'container', Action: 'die', Actor: { Attributes: { name: 'x', exitCode: '0' } } }, 'h')?.text, 'x stopped');
-  assert.equal(dockerEventToLab({ Type: 'container', Action: 'health_status: starting', Actor: { Attributes: { name: 'x' } } }, 'h'), null);
+  assert.equal(
+    dockerEventToLab({ Type: 'container', Action: 'die', Actor: { Attributes: { name: 'x', exitCode: '0' } } }, 'h')
+      ?.text,
+    'x stopped',
+  );
+  assert.equal(
+    dockerEventToLab(
+      { Type: 'container', Action: 'health_status: starting', Actor: { Attributes: { name: 'x' } } },
+      'h',
+    ),
+    null,
+  );
   assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull' }, 'h'), null);
 });

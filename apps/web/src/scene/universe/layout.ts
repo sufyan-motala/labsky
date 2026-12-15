@@ -67,15 +67,13 @@ function planLayout(uni: UniverseState): Plan {
 function placeHosts(uni: UniverseState, plan: Plan): void {
   const { hosts, gR, R, n } = plan;
   const used = new Set<number>();
-  const rot0 = n ? (hash(hosts[0].id) % 1000) / 1000 * TAU : 0;
+  const rot0 = n ? ((hash(hosts[0].id) % 1000) / 1000) * TAU : 0;
   hosts.forEach((h, i) => {
     const r = rng(hash(h.id));
     const ang = rot0 + (i / Math.max(1, n)) * TAU + (r() - 0.5) * (n > 1 ? 0.5 / n : 0) * TAU;
     const rad = n === 0 ? 0 : R * (0.94 + r() * 0.1);
     const pos = new Vector3(Math.cos(ang) * rad, gauss(r) * R * 0.05, Math.sin(ang) * rad);
-    const quat = new Quaternion().setFromEuler(
-      new Euler((r() - 0.5) * 0.6, r() * TAU, (r() - 0.5) * 0.5, 'YXZ'),
-    );
+    const quat = new Quaternion().setFromEuler(new Euler((r() - 0.5) * 0.6, r() * TAU, (r() - 0.5) * 0.5, 'YXZ'));
     const ax = new Vector3(1, 0, 0).applyQuaternion(quat);
     const bx = new Vector3(0, 0, 1).applyQuaternion(quat);
     const idx = addBody(uni, h, -1, 0, 0, 0, ax, bx, gR[i] * 0.1, MESH_NONE);

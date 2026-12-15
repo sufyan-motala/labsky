@@ -131,14 +131,56 @@ const DISKS: [string, number, string][] = [
 ];
 
 const CLIENT_KINDS = [
-  'phone', 'phone', 'phone', 'tablet', 'laptop', 'laptop', 'desktop', 'tv', 'console', 'watch', 'speaker', 'speaker',
-  'camera', 'camera', 'printer', 'thermostat', 'plug', 'plug', 'doorbell', 'vacuum', 'e-reader', 'bulb', 'bulb',
-  'hub', 'streamer', 'nas-backup',
+  'phone',
+  'phone',
+  'phone',
+  'tablet',
+  'laptop',
+  'laptop',
+  'desktop',
+  'tv',
+  'console',
+  'watch',
+  'speaker',
+  'speaker',
+  'camera',
+  'camera',
+  'printer',
+  'thermostat',
+  'plug',
+  'plug',
+  'doorbell',
+  'vacuum',
+  'e-reader',
+  'bulb',
+  'bulb',
+  'hub',
+  'streamer',
+  'nas-backup',
 ];
 
-const MOVIES = ['Big Buck Bunny (2008)', 'Sintel (2010)', 'Tears of Steel (2012)', 'Cosmos Laundromat (2015)', 'Spring (2019)', 'Elephants Dream (2006)'];
-const ISOS = ['debian-13.2.0-amd64-netinst.iso', 'ubuntu-26.04-live-server-amd64.iso', 'fedora-workstation-43.iso', 'archlinux-2026.12.01-x86_64.iso'];
-const DOMAINS = ['telemetry.smart-tv.example', 'ads.tracker.example', 'metrics.cheap-plug.example', 'beacon.analytics.example', 'pixel.adnet.example', 'logs.vacuum-cloud.example'];
+const MOVIES = [
+  'Big Buck Bunny (2008)',
+  'Sintel (2010)',
+  'Tears of Steel (2012)',
+  'Cosmos Laundromat (2015)',
+  'Spring (2019)',
+  'Elephants Dream (2006)',
+];
+const ISOS = [
+  'debian-13.2.0-amd64-netinst.iso',
+  'ubuntu-26.04-live-server-amd64.iso',
+  'fedora-workstation-43.iso',
+  'archlinux-2026.12.01-x86_64.iso',
+];
+const DOMAINS = [
+  'telemetry.smart-tv.example',
+  'ads.tracker.example',
+  'metrics.cheap-plug.example',
+  'beacon.analytics.example',
+  'pixel.adnet.example',
+  'logs.vacuum-cloud.example',
+];
 const AGENT_JOBS = [
   'drafted the weekly report',
   'summarised 14 new emails',
@@ -172,8 +214,11 @@ interface Anomaly {
 export function demoAdapter(): Adapter {
   const seeded = mulberry32(0x1abc5);
   const live = mulberry32((Date.now() ^ 0x5eed) >>> 0); // metrics/events vary per run; structure does not
-  const pick = <T,>(arr: T[], rnd = live): T => arr[Math.floor(rnd() * arr.length)];
-  const hex = () => Math.floor(seeded() * 0xffff).toString(16).padStart(4, '0');
+  const pick = <T>(arr: T[], rnd = live): T => arr[Math.floor(rnd() * arr.length)];
+  const hex = () =>
+    Math.floor(seeded() * 0xffff)
+      .toString(16)
+      .padStart(4, '0');
 
   const CORE = 'demo:gateway';
   const AGENT = 'demo:agent';
@@ -182,13 +227,37 @@ export function demoAdapter(): Adapter {
   const svcEid = (h: string, s: string | undefined, n: string) => (s ? `demo:${h}/${s}/${n}` : `demo:${h}/${n}`);
 
   const devices = [
-    { id: 'demo:switch', label: 'switch', detail: '24-port 2.5G switch', rx: new Walk(40 * MB, 4 * MB, 2 * MB, 300 * MB), tx: new Walk(35 * MB, 4 * MB, 2 * MB, 300 * MB), temp: new Walk(48, 0.4, 35, 70) },
-    { id: 'demo:ap-upstairs', label: 'ap-upstairs', detail: 'wi-fi 7 access point', rx: new Walk(6 * MB, 1 * MB, 0, 80 * MB), tx: new Walk(9 * MB, 1 * MB, 0, 80 * MB), temp: new Walk(52, 0.4, 35, 75) },
-    { id: 'demo:ap-downstairs', label: 'ap-downstairs', detail: 'wi-fi 6 access point', rx: new Walk(4 * MB, 1 * MB, 0, 80 * MB), tx: new Walk(7 * MB, 1 * MB, 0, 80 * MB), temp: new Walk(50, 0.4, 35, 75) },
+    {
+      id: 'demo:switch',
+      label: 'switch',
+      detail: '24-port 2.5G switch',
+      rx: new Walk(40 * MB, 4 * MB, 2 * MB, 300 * MB),
+      tx: new Walk(35 * MB, 4 * MB, 2 * MB, 300 * MB),
+      temp: new Walk(48, 0.4, 35, 70),
+    },
+    {
+      id: 'demo:ap-upstairs',
+      label: 'ap-upstairs',
+      detail: 'wi-fi 7 access point',
+      rx: new Walk(6 * MB, 1 * MB, 0, 80 * MB),
+      tx: new Walk(9 * MB, 1 * MB, 0, 80 * MB),
+      temp: new Walk(52, 0.4, 35, 75),
+    },
+    {
+      id: 'demo:ap-downstairs',
+      label: 'ap-downstairs',
+      detail: 'wi-fi 6 access point',
+      rx: new Walk(4 * MB, 1 * MB, 0, 80 * MB),
+      tx: new Walk(7 * MB, 1 * MB, 0, 80 * MB),
+      temp: new Walk(50, 0.4, 35, 75),
+    },
   ];
 
   const clients = CLIENT_KINDS.map((k) => {
-    const dev = k === 'desktop' || k === 'tv' || k === 'console' || k === 'nas-backup' || k === 'printer' ? devices[0] : devices[1 + Math.floor(seeded() * 2)];
+    const dev =
+      k === 'desktop' || k === 'tv' || k === 'console' || k === 'nas-backup' || k === 'printer'
+        ? devices[0]
+        : devices[1 + Math.floor(seeded() * 2)];
     const busy = k === 'tv' || k === 'laptop' || k === 'desktop' || k === 'streamer' ? 1 : 0.05;
     return {
       id: `demo:client/${k}-${hex()}`,
@@ -226,7 +295,10 @@ export function demoAdapter(): Adapter {
   }
 
   const hostState = new Map(
-    HOSTS.map((h) => [h.name, { cpuBase: new Walk(0.04, 0.01, 0, 0.3), temp: new Walk(h.cores > 8 ? 52 : 46, 0.5, 30, 95) }]),
+    HOSTS.map((h) => [
+      h.name,
+      { cpuBase: new Walk(0.04, 0.01, 0, 0.3), temp: new Walk(h.cores > 8 ? 52 : 46, 0.5, 30, 95) },
+    ]),
   );
   const disks = DISKS.map(([name, tb, detail]) => ({
     id: `demo:atlas/disk/${name}`,
@@ -305,7 +377,7 @@ export function demoAdapter(): Adapter {
         keys: [`svc:${s.label}`, `app:${s.label}`],
         category: s.category,
         metrics: { ...m, ...appMetrics(s.label) },
-        detail: `${IMAGES[s.label] ?? `lscr.io/linuxserver/${s.label}`} · up ${3 + (s.label.length * 7) % 40} days`,
+        detail: `${IMAGES[s.label] ?? `lscr.io/linuxserver/${s.label}`} · up ${3 + ((s.label.length * 7) % 40)} days`,
       });
     }
     const sum = (list: Svc[]) => {
@@ -318,7 +390,13 @@ export function demoAdapter(): Adapter {
         out.rx += m.rx;
         out.tx += m.tx;
       }
-      return { cpu: r3(Math.min(1, out.cpu)), memBytes: out.memBytes, mem: r3(Math.min(1, out.mem)), rx: out.rx, tx: out.tx };
+      return {
+        cpu: r3(Math.min(1, out.cpu)),
+        memBytes: out.memBytes,
+        mem: r3(Math.min(1, out.mem)),
+        rx: out.rx,
+        tx: out.tx,
+      };
     };
 
     for (const h of HOSTS) {
@@ -344,12 +422,34 @@ export function demoAdapter(): Adapter {
       const total = sum(mine);
       const cpu = r3(Math.min(1, total.cpu + hs.cpuBase.step(live) + (anomalies.has(hid) ? 0.85 : 0)));
       const memBytes = Math.round(total.memBytes + h.memGB * GB * 0.08);
-      const hm: Record<string, number> = { cpu, mem: r3(memBytes / (h.memGB * GB)), memBytes, rx: total.rx, tx: total.tx, temp: r1(hs.temp.step(live) + cpu * 20), load: r1(cpu * h.cores) };
+      const hm: Record<string, number> = {
+        cpu,
+        mem: r3(memBytes / (h.memGB * GB)),
+        memBytes,
+        rx: total.rx,
+        tx: total.tx,
+        temp: r1(hs.temp.step(live) + cpu * 20),
+        load: r1(cpu * h.cores),
+      };
       if (h.name === 'atlas') {
         const gpu = r3(appWalk.gpu.step(live));
-        Object.assign(hm, { gpu, gpuMem: r3(0.2 + gpu * 0.6), power: Math.round(appWalk.power.step(live) + gpu * 180) });
+        Object.assign(hm, {
+          gpu,
+          gpuMem: r3(0.2 + gpu * 0.6),
+          power: Math.round(appWalk.power.step(live) + gpu * 180),
+        });
       }
-      entities.push({ id: hid, kind: 'host', label: h.name, status: st(hid), source: 'demo', parent: CORE, keys: [`host:${h.name}`], metrics: hm, detail: h.detail });
+      entities.push({
+        id: hid,
+        kind: 'host',
+        label: h.name,
+        status: st(hid),
+        source: 'demo',
+        parent: CORE,
+        keys: [`host:${h.name}`],
+        metrics: hm,
+        detail: h.detail,
+      });
       edges.push({ id: `demo:net/${h.name}`, from: hid, to: CORE, kind: 'net', rate: hm.rx + hm.tx });
     }
 
@@ -369,7 +469,17 @@ export function demoAdapter(): Adapter {
 
     for (const d of devices) {
       const m = { rx: Math.round(d.rx.step(live)), tx: Math.round(d.tx.step(live)), temp: r1(d.temp.step(live)) };
-      entities.push({ id: d.id, kind: 'device', label: d.label, status: st(d.id), source: 'demo', parent: CORE, category: 'network', metrics: m, detail: d.detail });
+      entities.push({
+        id: d.id,
+        kind: 'device',
+        label: d.label,
+        status: st(d.id),
+        source: 'demo',
+        parent: CORE,
+        category: 'network',
+        metrics: m,
+        detail: d.detail,
+      });
       edges.push({ id: `demo:link/${d.label}`, from: d.id, to: CORE, kind: 'link', rate: m.rx + m.tx });
     }
     for (const c of clients) {
@@ -378,10 +488,28 @@ export function demoAdapter(): Adapter {
         c.rx.step(live);
         c.tx.step(live);
       }
-      entities.push({ id: c.id, kind: 'client', label: c.label, status: 'ok', source: 'demo', parent: c.parent, metrics: { rx: Math.round(c.rx.v), tx: Math.round(c.tx.v) } });
+      entities.push({
+        id: c.id,
+        kind: 'client',
+        label: c.label,
+        status: 'ok',
+        source: 'demo',
+        parent: c.parent,
+        metrics: { rx: Math.round(c.rx.v), tx: Math.round(c.tx.v) },
+      });
     }
     for (const p of probes) {
-      entities.push({ id: p.id, kind: 'probe', label: p.label, status: st(p.id), source: 'demo', parent: CORE, category: 'monitor', metrics: { latency: Math.round(p.ms.step(live)) }, detail: p.detail });
+      entities.push({
+        id: p.id,
+        kind: 'probe',
+        label: p.label,
+        status: st(p.id),
+        source: 'demo',
+        parent: CORE,
+        category: 'monitor',
+        metrics: { latency: Math.round(p.ms.step(live)) },
+        detail: p.detail,
+      });
     }
 
     if (now < burstUntil) core.rx.mean = 40 * MB;
@@ -394,7 +522,12 @@ export function demoAdapter(): Adapter {
       source: 'demo',
       keys: ['core'],
       category: 'network',
-      metrics: { rx: Math.round(core.rx.step(live)), tx: Math.round(core.tx.step(live)), cpu: r3(core.cpu.step(live)), temp: r1(core.temp.step(live)) },
+      metrics: {
+        rx: Math.round(core.rx.step(live)),
+        tx: Math.round(core.tx.step(live)),
+        cpu: r3(core.cpu.step(live)),
+        temp: r1(core.temp.step(live)),
+      },
       detail: 'router · 1 Gbit fibre · 4 VLANs',
     });
     entities.push({
@@ -409,8 +542,20 @@ export function demoAdapter(): Adapter {
       metrics: { calls: toolCalls },
       detail: `AI assistant · ${toolCalls} tool calls this session`,
     });
-    edges.push({ id: 'demo:flow/web-db', from: stackEid('nimbus', 'web'), to: stackEid('nimbus', 'db'), kind: 'flow', rate: 400_000 });
-    edges.push({ id: 'demo:flow/ai-media', from: stackEid('atlas', 'ai'), to: stackEid('atlas', 'storage'), kind: 'flow', rate: 150_000 });
+    edges.push({
+      id: 'demo:flow/web-db',
+      from: stackEid('nimbus', 'web'),
+      to: stackEid('nimbus', 'db'),
+      kind: 'flow',
+      rate: 400_000,
+    });
+    edges.push({
+      id: 'demo:flow/ai-media',
+      from: stackEid('atlas', 'ai'),
+      to: stackEid('atlas', 'storage'),
+      kind: 'flow',
+      rate: 150_000,
+    });
     edges.push({ id: 'demo:flow/agent-ai', from: AGENT, to: stackEid('atlas', 'ai'), kind: 'flow', rate: 60_000 });
     return Promise.resolve({ entities, edges });
   }
@@ -422,60 +567,142 @@ export function demoAdapter(): Adapter {
 
   type Gen = [number, () => NewEvent];
   const gens: Gen[] = [
-    [5, () => {
-      toolCalls++;
-      const s = anyService();
-      return { source: 'agent', text: `reading logs of ${where(s)}`, actor: AGENT, target: s.id };
-    }],
-    [2, () => {
-      toolCalls++;
-      const d = pick(disks);
-      return { source: 'agent', text: `checked disk health on atlas: ${d.label} ${r1(d.temp.v)} °C, 0 reallocated`, actor: AGENT, target: d.id };
-    }],
-    [2, () => {
-      toolCalls++;
-      return { source: 'agent', text: pick(AGENT_JOBS), actor: AGENT };
-    }],
-    [2, () => {
-      toolCalls++;
-      return { source: 'agent', text: 'queried prometheus for cpu trends (24 h)', actor: AGENT, target: svc('prometheus').id };
-    }],
-    [1, () => {
-      toolCalls++;
-      const h = pick(HOSTS);
-      return { source: 'agent', text: `ran uptime on ${h.name}`, actor: AGENT, target: hostEid(h.name) };
-    }],
-    [1, () => {
-      const s = anyService();
-      return { source: 'docker', text: `${where(s)} restarted`, target: s.id };
-    }],
-    [2, () => {
-      burstUntil = Date.now() + 15000;
-      const film = live() < 0.5;
-      return film
-        ? { source: 'radarr', text: `imported ${pick(MOVIES)}`, actor: svc('radarr').id, target: svc('plex').id }
-        : { source: 'qbittorrent', text: `download finished: ${pick(ISOS)}`, actor: svc('qbittorrent').id, target: 'demo:atlas/disk/cache' };
-    }],
-    [4, () => {
-      const c = pick(clients);
-      return { source: 'adguard', text: `blocked ${pick(DOMAINS)} for ${c.label}`, actor: svc('adguard').id, target: c.id };
-    }],
-    [1, () => {
-      const s = pick(services.filter((x) => x.stack));
-      return { source: 'backup', text: `nightly snapshot of ${s.host.name}/${s.stack} done (${r1(0.2 + live() * 8)} GB)`, actor: AGENT, target: stackEid(s.host.name, s.stack!) };
-    }],
-    [2, () => {
-      const c = pick(clients.filter((x) => x.parent !== 'demo:switch'));
-      const ap = devices.find((d) => d.id === c.parent)!;
-      return live() < 0.6
-        ? { source: ap.label, text: `${c.label} joined (${-40 - Math.floor(live() * 35)} dBm)`, actor: ap.id, target: c.id }
-        : { source: ap.label, text: `${c.label} roamed in from the other ap`, actor: ap.id, target: c.id };
-    }],
+    [
+      5,
+      () => {
+        toolCalls++;
+        const s = anyService();
+        return { source: 'agent', text: `reading logs of ${where(s)}`, actor: AGENT, target: s.id };
+      },
+    ],
+    [
+      2,
+      () => {
+        toolCalls++;
+        const d = pick(disks);
+        return {
+          source: 'agent',
+          text: `checked disk health on atlas: ${d.label} ${r1(d.temp.v)} °C, 0 reallocated`,
+          actor: AGENT,
+          target: d.id,
+        };
+      },
+    ],
+    [
+      2,
+      () => {
+        toolCalls++;
+        return { source: 'agent', text: pick(AGENT_JOBS), actor: AGENT };
+      },
+    ],
+    [
+      2,
+      () => {
+        toolCalls++;
+        return {
+          source: 'agent',
+          text: 'queried prometheus for cpu trends (24 h)',
+          actor: AGENT,
+          target: svc('prometheus').id,
+        };
+      },
+    ],
+    [
+      1,
+      () => {
+        toolCalls++;
+        const h = pick(HOSTS);
+        return { source: 'agent', text: `ran uptime on ${h.name}`, actor: AGENT, target: hostEid(h.name) };
+      },
+    ],
+    [
+      1,
+      () => {
+        const s = anyService();
+        return { source: 'docker', text: `${where(s)} restarted`, target: s.id };
+      },
+    ],
+    [
+      2,
+      () => {
+        burstUntil = Date.now() + 15000;
+        const film = live() < 0.5;
+        return film
+          ? { source: 'radarr', text: `imported ${pick(MOVIES)}`, actor: svc('radarr').id, target: svc('plex').id }
+          : {
+              source: 'qbittorrent',
+              text: `download finished: ${pick(ISOS)}`,
+              actor: svc('qbittorrent').id,
+              target: 'demo:atlas/disk/cache',
+            };
+      },
+    ],
+    [
+      4,
+      () => {
+        const c = pick(clients);
+        return {
+          source: 'adguard',
+          text: `blocked ${pick(DOMAINS)} for ${c.label}`,
+          actor: svc('adguard').id,
+          target: c.id,
+        };
+      },
+    ],
+    [
+      1,
+      () => {
+        const s = pick(services.filter((x) => x.stack));
+        return {
+          source: 'backup',
+          text: `nightly snapshot of ${s.host.name}/${s.stack} done (${r1(0.2 + live() * 8)} GB)`,
+          actor: AGENT,
+          target: stackEid(s.host.name, s.stack!),
+        };
+      },
+    ],
+    [
+      2,
+      () => {
+        const c = pick(clients.filter((x) => x.parent !== 'demo:switch'));
+        const ap = devices.find((d) => d.id === c.parent)!;
+        return live() < 0.6
+          ? {
+              source: ap.label,
+              text: `${c.label} joined (${-40 - Math.floor(live() * 35)} dBm)`,
+              actor: ap.id,
+              target: c.id,
+            }
+          : { source: ap.label, text: `${c.label} roamed in from the other ap`, actor: ap.id, target: c.id };
+      },
+    ],
     [1, () => ({ source: 'uptime-kuma', text: `all ${probes.length + 11} monitors up`, actor: svc('uptime-kuma').id })],
-    [1, () => ({ source: 'home-assistant', text: pick(['front door opened', 'hallway motion detected', 'living room lights off', 'washer finished']), actor: svc('home-assistant').id })],
-    [1, () => ({ source: 'nginx', text: `${(0.4 + live() * 3).toFixed(1)}k requests in the last minute`, target: svc('nginx').id })],
+    [
+      1,
+      () => ({
+        source: 'home-assistant',
+        text: pick(['front door opened', 'hallway motion detected', 'living room lights off', 'washer finished']),
+        actor: svc('home-assistant').id,
+      }),
+    ],
+    [
+      1,
+      () => ({
+        source: 'nginx',
+        text: `${(0.4 + live() * 3).toFixed(1)}k requests in the last minute`,
+        target: svc('nginx').id,
+      }),
+    ],
     [1, () => ({ source: 'traefik', text: `renewed certificate for *.lab.example`, target: svc('traefik').id })],
-    [1, () => ({ source: 'ollama', text: `loaded model into VRAM (${pick(['8b', '14b', '32b'])} q4)`, actor: AGENT, target: svc('ollama').id })],
+    [
+      1,
+      () => ({
+        source: 'ollama',
+        text: `loaded model into VRAM (${pick(['8b', '14b', '32b'])} q4)`,
+        actor: AGENT,
+        target: svc('ollama').id,
+      }),
+    ],
   ];
   const totalW = gens.reduce((n, [w]) => n + w, 0);
   const nextEvent = (): NewEvent => {
@@ -490,22 +717,47 @@ export function demoAdapter(): Adapter {
     const until = now + 18000 + live() * 6000;
     if (roll < 0.4) {
       const s = anyService();
-      anomalies.set(s.id, { id: s.id, status: 'crit', until, recover: { source: 'docker', text: `${where(s)} healthy again`, target: s.id } });
+      anomalies.set(s.id, {
+        id: s.id,
+        status: 'crit',
+        until,
+        recover: { source: 'docker', text: `${where(s)} healthy again`, target: s.id },
+      });
       return { source: 'docker', level: 'crit', text: `${where(s)} unhealthy (health check failed 3x)`, target: s.id };
     }
     if (roll < 0.65) {
       const d = pick(disks);
-      anomalies.set(d.id, { id: d.id, status: 'warn', until, recover: { source: 'smart', text: `${d.label} cooled down`, target: d.id } });
-      return { source: 'smart', level: 'warn', text: `${d.label} temperature ${Math.round(d.temp.v + 18)} °C`, target: d.id };
+      anomalies.set(d.id, {
+        id: d.id,
+        status: 'warn',
+        until,
+        recover: { source: 'smart', text: `${d.label} cooled down`, target: d.id },
+      });
+      return {
+        source: 'smart',
+        level: 'warn',
+        text: `${d.label} temperature ${Math.round(d.temp.v + 18)} °C`,
+        target: d.id,
+      };
     }
     if (roll < 0.85) {
       const h = pick(HOSTS);
       const id = hostEid(h.name);
-      anomalies.set(id, { id, status: 'warn', until, recover: { source: h.name, text: `cpu back to normal`, target: id } });
+      anomalies.set(id, {
+        id,
+        status: 'warn',
+        until,
+        recover: { source: h.name, text: `cpu back to normal`, target: id },
+      });
       return { source: h.name, level: 'warn', text: `cpu above 90% for 2 minutes`, target: id };
     }
     const p = pick(probes);
-    anomalies.set(p.id, { id: p.id, status: 'crit', until, recover: { source: 'uptime-kuma', text: `${p.label} probe recovered`, target: p.id } });
+    anomalies.set(p.id, {
+      id: p.id,
+      status: 'crit',
+      until,
+      recover: { source: 'uptime-kuma', text: `${p.label} probe recovered`, target: p.id },
+    });
     return { source: 'uptime-kuma', level: 'crit', text: `${p.label} probe failing (timeout)`, target: p.id };
   };
 

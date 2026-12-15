@@ -82,7 +82,17 @@ export class FrameMeter {
     const q = (p: number) => s[Math.min(n - 1, Math.floor(n * p))];
     const avg = sum / n;
     if (n >= 30 || Number.isFinite(this.thresholdMs)) this.thresholdMs = Math.max(25, q(0.5) * 1.5);
-    return { n, fps: 1000 / avg, avg, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: s[n - 1], hitches: this.hitches, total: this.n };
+    return {
+      n,
+      fps: 1000 / avg,
+      avg,
+      p50: q(0.5),
+      p95: q(0.95),
+      p99: q(0.99),
+      max: s[n - 1],
+      hitches: this.hitches,
+      total: this.n,
+    };
   }
 }
 

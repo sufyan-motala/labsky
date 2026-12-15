@@ -7,7 +7,8 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, fmtBytes, getJson, request } from './util.ts';
 
-export const servicesEnabled = (c: Config['services']): boolean => !!(c.ollamaUrl || c.honchoUrl || c.cloudflaredMetricsUrl);
+export const servicesEnabled = (c: Config['services']): boolean =>
+  !!(c.ollamaUrl || c.honchoUrl || c.cloudflaredMetricsUrl);
 
 export interface OllamaModel {
   name?: string;
@@ -19,7 +20,11 @@ export interface OllamaPs {
   models?: OllamaModel[];
 }
 
-const svc = (name: string, category: Category, rest: Pick<Entity, 'status' | 'detail'> & { metrics?: Entity['metrics'] }): Entity => ({
+const svc = (
+  name: string,
+  category: Category,
+  rest: Pick<Entity, 'status' | 'detail'> & { metrics?: Entity['metrics'] },
+): Entity => ({
   id: `services:${name}`,
   kind: 'service',
   label: name,
@@ -30,7 +35,8 @@ const svc = (name: string, category: Category, rest: Pick<Entity, 'status' | 'de
   ...rest,
 });
 
-const down = (name: string, category: Category): Entity => svc(name, category, { status: 'down', detail: 'unreachable' });
+const down = (name: string, category: Category): Entity =>
+  svc(name, category, { status: 'down', detail: 'unreachable' });
 
 const modelName = (m: OllamaModel) => m.name ?? m.model ?? 'model';
 
@@ -43,7 +49,10 @@ export function mapOllama(ps: OllamaPs, version?: string): Entity {
 }
 
 /** Lines for models that appeared/disappeared in /api/ps. `prev` undefined = first poll: say nothing. */
-export function ollamaEvents(prev: Set<string> | undefined, models: OllamaModel[] = []): { events: NewEvent[]; names: Set<string> } {
+export function ollamaEvents(
+  prev: Set<string> | undefined,
+  models: OllamaModel[] = [],
+): { events: NewEvent[]; names: Set<string> } {
   const names = new Set(models.map(modelName));
   const events: NewEvent[] = [];
   if (prev) {
@@ -56,7 +65,13 @@ export function ollamaEvents(prev: Set<string> | undefined, models: OllamaModel[
 
 export function mapHoncho(health: { status?: string }): Entity {
   const ok = health.status === undefined || /^(ok|healthy|up)$/i.test(health.status);
-  return svc('honcho', 'ai', ok ? { status: 'ok', detail: 'healthy' } : { status: 'warn', detail: `health: ${String(health.status).slice(0, 30)}` });
+  return svc(
+    'honcho',
+    'ai',
+    ok
+      ? { status: 'ok', detail: 'healthy' }
+      : { status: 'warn', detail: `health: ${String(health.status).slice(0, 30)}` },
+  );
 }
 
 /** Sums of the cloudflared series we care about (labelled series are summed). */
@@ -116,7 +131,8 @@ export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev): Entit
     // a restarted cloudflared resets its counters: a negative delta is "unknown", shown as 0, never negative
     reqDelta = Math.max(0, cur.requests - prev.sample.requests);
     metrics.reqPerSec = Math.round((reqDelta / ((now - prev.at) / 1000)) * 100) / 100;
-    errDelta = Math.max(0, (cur.errors ?? 0) - (prev.sample.errors ?? 0)) + Math.max(0, cur.fiveXx - prev.sample.fiveXx);
+    errDelta =
+      Math.max(0, (cur.errors ?? 0) - (prev.sample.errors ?? 0)) + Math.max(0, cur.fiveXx - prev.sample.fiveXx);
   }
   let status: Entity['status'] = 'ok';
   let detail = `${ha} connection${ha === 1 ? '' : 's'}`;
@@ -134,10 +150,19 @@ export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev): Entit
 /** Lines when edge connections drop or recover. `prevHa` undefined = first poll. */
 export function cloudflaredEvents(prevHa: number | undefined, ha: number): NewEvent[] {
   if (prevHa === undefined || prevHa === ha) return [];
-  const mk = (level: 'info' | 'warn', text: string): NewEvent => ({ source: 'services', level, text, target: 'services:cloudflared' });
+  const mk = (level: 'info' | 'warn', text: string): NewEvent => ({
+    source: 'services',
+    level,
+    text,
+    target: 'services:cloudflared',
+  });
   if (ha === 0) return [mk('warn', 'tunnel down: no edge connections')];
   if (prevHa === 0) return [mk('info', `tunnel recovered: ${ha} edge connections`)];
-  return [ha < prevHa ? mk('warn', `tunnel lost an edge connection (${ha} left)`) : mk('info', `tunnel edge connections back to ${ha}`)];
+  return [
+    ha < prevHa
+      ? mk('warn', `tunnel lost an edge connection (${ha} left)`)
+      : mk('info', `tunnel edge connections back to ${ha}`),
+  ];
 }
 
 async function getText(url: string, signal: AbortSignal): Promise<string> {

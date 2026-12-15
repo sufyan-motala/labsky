@@ -59,7 +59,11 @@ export const completedLastHour = (slots: SabHistorySlot[] = [], now = Date.now()
  * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: seed the
  * log with the newest few (real completion times). Items still post-processing are not "seen" until they finish.
  */
-export function historyEvents(seen: Set<string> | undefined, slots: SabHistorySlot[] = [], showNames: boolean): { events: NewEvent[]; seen: Set<string> } {
+export function historyEvents(
+  seen: Set<string> | undefined,
+  slots: SabHistorySlot[] = [],
+  showNames: boolean,
+): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set<string>();
   const events: NewEvent[] = [];
   for (const s of slots) {
@@ -88,7 +92,8 @@ interface SabError {
 }
 
 export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
-  const api = (mode: string) => `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
+  const api = (mode: string) =>
+    `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
   const gate = new HourlyGate();

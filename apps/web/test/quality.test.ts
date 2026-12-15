@@ -1,7 +1,25 @@
 /// <reference types="node" />
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GOV, MAX_TIER, POINT_CAP, RT_BUDGET, TIERS, effective, gainFor, governorStep, guessFromRenderer, newGov, parseChoice, pickTier, pixelRatio, pointBudget, targetBytes, type GovState, type Tier } from '../src/quality.ts';
+import {
+  GOV,
+  MAX_TIER,
+  POINT_CAP,
+  RT_BUDGET,
+  TIERS,
+  effective,
+  gainFor,
+  governorStep,
+  guessFromRenderer,
+  newGov,
+  parseChoice,
+  pickTier,
+  pixelRatio,
+  pointBudget,
+  targetBytes,
+  type GovState,
+  type Tier,
+} from '../src/quality.ts';
 
 /** Feeds `seconds` of frames: interval `iv` ms, cost `cost` ms on every 30th frame. Returns [time, tier] changes. */
 function run(g: GovState, t0: number, seconds: number, iv: number, cost: number): { t: number; tier: number }[] {
@@ -16,12 +34,26 @@ function run(g: GovState, t0: number, seconds: number, iv: number, cost: number)
 
 test('tier 0 is the original cost; tiers only ever add', () => {
   const t0 = TIERS[0];
-  assert.deepEqual([t0.prCap, t0.msaa, t0.bloom, t0.dust, t0.stars, t0.wan, t0.edgeSegs, t0.trailSegs, t0.dtSmooth], [1.5, 0, 0.5, 1, 1, 700, 18, 64, 0]);
+  assert.deepEqual(
+    [t0.prCap, t0.msaa, t0.bloom, t0.dust, t0.stars, t0.wan, t0.edgeSegs, t0.trailSegs, t0.dtSmooth],
+    [1.5, 0, 0.5, 1, 1, 700, 18, 64, 0],
+  );
   assert.deepEqual([t0.sun, t0.ring, t0.downloads, t0.packets], [[32, 16], 128, 220, 900]);
   assert.equal(TIERS.length, 5);
   assert.equal(MAX_TIER, 4);
   for (let i = 1; i < TIERS.length; i++) {
-    for (const k of ['msaa', 'bloom', 'dust', 'stars', 'wan', 'edgeSegs', 'trailSegs', 'ring', 'downloads', 'packets'] as const)
+    for (const k of [
+      'msaa',
+      'bloom',
+      'dust',
+      'stars',
+      'wan',
+      'edgeSegs',
+      'trailSegs',
+      'ring',
+      'downloads',
+      'packets',
+    ] as const)
       assert.ok(TIERS[i][k] >= TIERS[i - 1][k], `${k} not monotonic at tier ${i}`);
   }
 });
@@ -38,8 +70,25 @@ test('pixel ratio: tier 0 keeps min(dpr, 1.5); high tiers cap at 2 and supersamp
 
 test('tier 1 is unchanged and tier 2 stays argus-safe: no MSAA, no supersampling, cheap detail only', () => {
   const t1 = TIERS[1];
-  assert.deepEqual([t1.prCap, t1.prMin, t1.msaa, t1.bloom, t1.dust, t1.stars, t1.wan, t1.edgeSegs, t1.trailSegs, t1.sun, t1.ring, t1.downloads, t1.packets, t1.dtSmooth],
-    [1.5, 0, 0, 0.5, 1.5, 1.5, 1000, 24, 96, [48, 24], 160, 300, 1200, 0]);
+  assert.deepEqual(
+    [
+      t1.prCap,
+      t1.prMin,
+      t1.msaa,
+      t1.bloom,
+      t1.dust,
+      t1.stars,
+      t1.wan,
+      t1.edgeSegs,
+      t1.trailSegs,
+      t1.sun,
+      t1.ring,
+      t1.downloads,
+      t1.packets,
+      t1.dtSmooth,
+    ],
+    [1.5, 0, 0, 0.5, 1.5, 1.5, 1000, 24, 96, [48, 24], 160, 300, 1200, 0],
+  );
   assert.equal(TIERS[2].msaa, 0);
   assert.equal(TIERS[2].prMin, 0);
   assert.ok(TIERS[2].prCap <= 1.5);
@@ -57,18 +106,32 @@ test('exposure: denser points are dimmer, tiers 0 and 1 keep their original brig
 test('GPU budget: <= 150k points in the worst case, render targets within budget at 4K and 1080p', () => {
   for (const t of TIERS) assert.ok(pointBudget(t, 200) <= POINT_CAP, `points ${pointBudget(t, 200)}`);
   assert.ok(pointBudget(TIERS[2]) > pointBudget(TIERS[1]));
-  for (const [w, h, dpr] of [[3840, 2160, 1], [1920, 1080, 1], [1920, 1080, 2], [1440, 900, 2], [2560, 1440, 1]] as const)
+  for (const [w, h, dpr] of [
+    [3840, 2160, 1],
+    [1920, 1080, 1],
+    [1920, 1080, 2],
+    [1440, 900, 2],
+    [2560, 1440, 1],
+  ] as const)
     for (let t = 1 as Tier; t <= MAX_TIER; t++) {
       const e = effective(t, w, h, dpr);
       const floor = targetBytes(w, h, Math.min(TIERS[t].prCap, Math.max(dpr, 1)), 0, 0.5);
-      assert.ok(e.bytes <= RT_BUDGET || e.bytes <= floor + 1, `${t} ${w}x${h}@${dpr}: ${(e.bytes / 1e6).toFixed(0)} MB`);
+      assert.ok(
+        e.bytes <= RT_BUDGET || e.bytes <= floor + 1,
+        `${t} ${w}x${h}@${dpr}: ${(e.bytes / 1e6).toFixed(0)} MB`,
+      );
       assert.ok(e.pr >= 1 && e.pr <= TIERS[t].prCap);
     }
   // A 1080p screen holds tier 3 as specified and tier 4 only slightly degraded; 4K at 1x falls back to no MSAA.
   const e3 = effective(3, 1920, 1080, 1);
   assert.deepEqual([e3.pr, e3.msaa, e3.bloom], [1, 2, 0.75]);
   assert.equal(effective(4, 3840, 2160, 1).msaa, 0);
-  assert.deepEqual(effective(0, 3840, 2160, 1), { pr: 1, msaa: 0, bloom: 0.5, bytes: targetBytes(3840, 2160, 1, 0, 0.5) });
+  assert.deepEqual(effective(0, 3840, 2160, 1), {
+    pr: 1,
+    msaa: 0,
+    bloom: 0.5,
+    bytes: targetBytes(3840, 2160, 1, 0, 0.5),
+  });
 });
 
 test('capability picker: the reference kiosk GPU is tier 0, software is tier 0, strong GPUs go higher', () => {
@@ -123,7 +186,10 @@ test('?q / ?qmax / stored tier', () => {
 test('governor: steps up one tier per >= 10 s while there is headroom, stops at max', () => {
   const g = newGov(0, 2, 0);
   const ch = run(g, 0, 60, 16.7, 6);
-  assert.deepEqual(ch.map((c) => c.tier), [1, 2]);
+  assert.deepEqual(
+    ch.map((c) => c.tier),
+    [1, 2],
+  );
   assert.ok(ch[0].t >= GOV.upMinGapMs && ch[1].t - ch[0].t >= GOV.upMinGapMs);
   assert.equal(g.tier, 2);
 });
@@ -194,10 +260,16 @@ test('governor: respects retry cooldown after a down and ignores hidden-tab gaps
 test('governor: climbs 0 -> 4 one tier at a time, never above qmax, and stops at the top', () => {
   const g = newGov(0, 4, 0);
   const ch = run(g, 0, 120, 16.7, 5);
-  assert.deepEqual(ch.map((c) => c.tier), [1, 2, 3, 4]);
+  assert.deepEqual(
+    ch.map((c) => c.tier),
+    [1, 2, 3, 4],
+  );
   for (let i = 1; i < ch.length; i++) assert.ok(ch[i].t - ch[i - 1].t >= GOV.upMinGapMs);
   const h = newGov(0, 2, 0);
-  assert.deepEqual(run(h, 0, 120, 16.7, 5).map((c) => c.tier), [1, 2]);
+  assert.deepEqual(
+    run(h, 0, 120, 16.7, 5).map((c) => c.tier),
+    [1, 2],
+  );
 });
 
 test('governor: tier 3 failing twice is banned while tier 2 is kept; downs/bans arrays cover 5 tiers', () => {

@@ -79,7 +79,15 @@ export function focusStep(focus: number, spotting: boolean, phaseT: number, dt: 
  * may take a sliver), clear of the side edges. Cores (the galaxy centres) additionally keep `margin` clear of the HUD,
  * and in landscape a core level with the terminal must sit right of it.
  */
-export function frameBox(out: Float64Array, W: number, H: number, lay: Layout, core: boolean, margin: number, y: number): void {
+export function frameBox(
+  out: Float64Array,
+  W: number,
+  H: number,
+  lay: Layout,
+  core: boolean,
+  margin: number,
+  y: number,
+): void {
   const pad = Math.min(W, H) * 0.035;
   const T = lay.term;
   let L = pad;
@@ -378,7 +386,10 @@ export class Director {
   private ring(c: Vector3, a: Vector3, b: Vector3, r: number, n: number): void {
     for (let k = 0; k < n; k++) {
       const ang = (k / n) * Math.PI * 2;
-      this.tmp.copy(c).addScaledVector(a, Math.cos(ang) * r).addScaledVector(b, Math.sin(ang) * r);
+      this.tmp
+        .copy(c)
+        .addScaledVector(a, Math.cos(ang) * r)
+        .addScaledVector(b, Math.sin(ang) * r);
       this.project(this.tmp, false, 0);
     }
   }

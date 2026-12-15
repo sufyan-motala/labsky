@@ -23,7 +23,10 @@ export function logSize(bytes: number | undefined, unit: number, base: number, s
 /** Quadratic Bezier control point: the chord midpoint lifted by 16% of the chord length, so links arc upward. */
 export function ctrl(a: Vector3, b: Vector3, out: Vector3): void {
   const d = a.distanceTo(b);
-  out.addVectors(a, b).multiplyScalar(0.5).addScaledVector(UP, d * 0.16);
+  out
+    .addVectors(a, b)
+    .multiplyScalar(0.5)
+    .addScaledVector(UP, d * 0.16);
 }
 
 /** Point at u (0..1) on the quadratic Bezier a -> c -> b, written into `out`. */

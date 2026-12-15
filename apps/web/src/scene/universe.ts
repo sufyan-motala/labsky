@@ -109,7 +109,6 @@ export class Universe implements UniverseState {
 
   // ---------------------------------------------------------------- build
 
-
   /** Applies the adaptive dust level without a rebuild: draw a prefix (points are randomly ordered). */
   setDust(f: number): void {
     for (const geo of this.dustGeos) {
@@ -132,7 +131,16 @@ export class Universe implements UniverseState {
     // A crit event that points at a body is a supernova unless the source asked for something else.
     const fx: Fx | undefined = ev.fx ?? (ev.level === 'crit' ? 'nova' : undefined);
     // Severity colours only for real severity; agent actions wear the agent's accent; the rest is neutral light.
-    const col = fx === 'deploy' && ev.level !== 'crit' ? DEPLOY_C : ev.level === 'crit' ? STATUS.crit : ev.level === 'warn' ? STATUS.warn : agent ? AGENT_C : NEUTRAL;
+    const col =
+      fx === 'deploy' && ev.level !== 'crit'
+        ? DEPLOY_C
+        : ev.level === 'crit'
+          ? STATUS.crit
+          : ev.level === 'warn'
+            ? STATUS.warn
+            : agent
+              ? AGENT_C
+              : NEUTRAL;
     const c = launch(this, from, to, col, true);
     if (c && fx) {
       c.fx = fx;

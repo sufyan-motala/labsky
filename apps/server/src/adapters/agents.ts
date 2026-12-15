@@ -22,7 +22,9 @@ export const DEFAULT_TTL_S = 300;
 
 /** "host:build" -> "key:host:build"; entity ids, `key:` and `~` references pass through. */
 function normaliseParent(parent: string): string {
-  return parent && !parent.startsWith('~') && !parent.startsWith('key:') && KEY_NS.test(parent) ? `key:${parent}` : parent;
+  return parent && !parent.startsWith('~') && !parent.startsWith('key:') && KEY_NS.test(parent)
+    ? `key:${parent}`
+    : parent;
 }
 
 /** "jarvis@~hermes,ci@host:build" -> specs. Bad entries are skipped (with a warning), not fatal. */
@@ -73,7 +75,8 @@ export class AgentRegistry {
     if (this.fixed.some((f) => f.name.toLowerCase() === key)) return { ok: true, name }; // already permanent
     let parent: string | undefined;
     if (input.parent !== undefined) {
-      if (typeof input.parent !== 'string' || input.parent.length > 200) return { ok: false, error: 'parent must be a string of at most 200 characters' };
+      if (typeof input.parent !== 'string' || input.parent.length > 200)
+        return { ok: false, error: 'parent must be a string of at most 200 characters' };
       parent = normaliseParent(input.parent.replace(LABEL_CONTROL, ' ').trim()) || undefined;
     }
     let label: string | undefined;
@@ -83,11 +86,13 @@ export class AgentRegistry {
     }
     let ttl = DEFAULT_TTL_S;
     if (input.ttl !== undefined) {
-      if (typeof input.ttl !== 'number' || !Number.isFinite(input.ttl)) return { ok: false, error: 'ttl must be a number of seconds' };
+      if (typeof input.ttl !== 'number' || !Number.isFinite(input.ttl))
+        return { ok: false, error: 'ttl must be a number of seconds' };
       ttl = Math.min(3600, Math.max(3, input.ttl));
     }
     this.prune();
-    if (!this.dyn.has(key) && this.dyn.size >= MAX_DYNAMIC_AGENTS) return { ok: false, error: `at most ${MAX_DYNAMIC_AGENTS} short-lived agents at once` };
+    if (!this.dyn.has(key) && this.dyn.size >= MAX_DYNAMIC_AGENTS)
+      return { ok: false, error: `at most ${MAX_DYNAMIC_AGENTS} short-lived agents at once` };
     this.dyn.set(key, { ...(parent ? { parent } : {}), ...(label ? { label } : {}), expires: this.now() + ttl * 1000 });
     return { ok: true, name };
   }
@@ -103,7 +108,11 @@ export class AgentRegistry {
 
   specs(): AgentSpec[] {
     this.prune();
-    const live: AgentSpec[] = [...this.dyn].map(([k, v]) => ({ name: k, ...(v.parent ? { parent: v.parent } : {}), ...(v.label ? { label: v.label } : {}) }));
+    const live: AgentSpec[] = [...this.dyn].map(([k, v]) => ({
+      name: k,
+      ...(v.parent ? { parent: v.parent } : {}),
+      ...(v.label ? { label: v.label } : {}),
+    }));
     return [...this.fixed, ...live];
   }
 }

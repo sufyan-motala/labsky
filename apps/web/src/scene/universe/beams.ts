@@ -11,7 +11,11 @@ const tmpD = new Vector3();
 /** A free beam; failing that the oldest one (the thread nearest to fading anyway). */
 export function pickBeam(beams: Beam[]): Beam | undefined {
   let b: Beam | undefined;
-  for (const x of beams) if (!x.on) { b = x; break; }
+  for (const x of beams)
+    if (!x.on) {
+      b = x;
+      break;
+    }
   if (!b) for (const x of beams) if (!b || x.age > b.age) b = x;
   return b;
 }

@@ -2,7 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { type SeriesState, createQueriesAdapter, fmtValue, mapRule, mapRuleSeries, parseRules, ruleEvents, statusFor } from '../src/adapters/prometheus-queries.ts';
+import {
+  type SeriesState,
+  createQueriesAdapter,
+  fmtValue,
+  mapRule,
+  mapRuleSeries,
+  parseRules,
+  ruleEvents,
+  statusFor,
+} from '../src/adapters/prometheus-queries.ts';
 
 const quiet = () => {};
 const ser = (metric: Record<string, string>, v: string) => ({ metric, value: [0, v] as [number, string] });
@@ -42,7 +51,10 @@ test('fmtValue: three significant digits', () => {
 });
 
 test('statusFor: crit beats warn, both directions', () => {
-  const [r] = parseRules(JSON.stringify([{ name: 'b', query: 'q', warnBelow: 30, critBelow: 10, warnAbove: 90, critAbove: 99 }]), quiet);
+  const [r] = parseRules(
+    JSON.stringify([{ name: 'b', query: 'q', warnBelow: 30, critBelow: 10, warnAbove: 90, critAbove: 99 }]),
+    quiet,
+  );
   assert.equal(statusFor(r, 50), 'ok');
   assert.equal(statusFor(r, 25), 'warn');
   assert.equal(statusFor(r, 5), 'crit');
@@ -68,7 +80,11 @@ test('mapRule: templates, scale, keys, parent; missing labels drop the field; no
     ]),
     quiet,
   );
-  const es = mapRule(r, [ser({ ups: 'Cyber', host: 'Oracle', __name__: 'x' }, '150'), ser({ ups: 'bad' }, 'NaN'), ser({ ups: 'Cyber2' }, '10')]);
+  const es = mapRule(r, [
+    ser({ ups: 'Cyber', host: 'Oracle', __name__: 'x' }, '150'),
+    ser({ ups: 'bad' }, 'NaN'),
+    ser({ ups: 'Cyber2' }, '10'),
+  ]);
   assert.equal(es.length, 2);
   const [a, b] = es; // sorted by value desc
   assert.equal(a.id, 'promq:ups/oracle-cyber');
@@ -89,7 +105,8 @@ test('mapRule: series that slug alike still get distinct ids; max caps the list'
 });
 
 const rule1 = (o: object) => parseRules(JSON.stringify([{ name: 'r', query: 'q', ...o }]), quiet)[0];
-const items = (r: ReturnType<typeof rule1>, v: string, metric: Record<string, string> = {}) => mapRuleSeries(r, [ser(metric, v)]);
+const items = (r: ReturnType<typeof rule1>, v: string, metric: Record<string, string> = {}) =>
+  mapRuleSeries(r, [ser(metric, v)]);
 
 test('ruleEvents: baseline is silent; entering and leaving crit print lines', () => {
   const r = rule1({ label: 'battery', critBelow: 10 });
@@ -133,7 +150,13 @@ test('ruleEvents: default step text; bodies:false targets the parent instead of 
 });
 
 test('parseRules: step must be positive; bodies defaults to true', () => {
-  const [a, b] = parseRules(JSON.stringify([{ name: 'a', query: 'q', step: -3 }, { name: 'b', query: 'q', step: 5, bodies: false }]), quiet);
+  const [a, b] = parseRules(
+    JSON.stringify([
+      { name: 'a', query: 'q', step: -3 },
+      { name: 'b', query: 'q', step: 5, bodies: false },
+    ]),
+    quiet,
+  );
   assert.equal(a.step, undefined);
   assert.equal(a.bodies, true);
   assert.equal(b.step, 5);
@@ -148,15 +171,33 @@ test('adapter: queries each rule, a rejected rule keeps its last bodies, unreach
     req.on('end', () => {
       const q = new URLSearchParams(body).get('query');
       if (mode === 'down') return res.writeHead(502).end('bad gateway');
-      if (mode === 'reject' && q === 'bad_q') return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'error', error: 'parse error' }));
+      if (mode === 'reject' && q === 'bad_q')
+        return res
+          .writeHead(400, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ status: 'error', error: 'parse error' }));
       const val = q === 'good_q' ? '42' : '7';
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result: [{ metric: { n: 'x' }, value: [0, val] }] } }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          status: 'success',
+          data: { resultType: 'vector', result: [{ metric: { n: 'x' }, value: [0, val] }] },
+        }),
+      );
     });
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   try {
-    const rules = parseRules(JSON.stringify([{ name: 'good', query: 'good_q', metric: 'power' }, { name: 'bad', query: 'bad_q' }]), quiet);
-    const a = createQueriesAdapter({ url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`, intervalMs: 1, rules });
+    const rules = parseRules(
+      JSON.stringify([
+        { name: 'good', query: 'good_q', metric: 'power' },
+        { name: 'bad', query: 'bad_q' },
+      ]),
+      quiet,
+    );
+    const a = createQueriesAdapter({
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
+      intervalMs: 1,
+      rules,
+    });
     const first = await a.poll(AbortSignal.timeout(2000));
     assert.equal(first.entities.length, 2);
     mode = 'reject';
@@ -175,14 +216,21 @@ test('adapter: event-only rules draw nothing but print lines; first poll is sile
     req.resume();
     req.on('end', () => {
       const result = Array.from({ length: 10 }, (_, i) => ({ metric: { n: String(i) }, value: [0, val] }));
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
     });
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   try {
     const rules = parseRules(JSON.stringify([{ name: 'ev', query: 'q', step: 5, bodies: false, max: 10 }]), quiet);
     let clock = 0;
-    const a = createQueriesAdapter({ url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`, intervalMs: 1, rules, now: () => clock });
+    const a = createQueriesAdapter({
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
+      intervalMs: 1,
+      rules,
+      now: () => clock,
+    });
     const lines: string[] = [];
     a.start?.((e) => lines.push(e.text));
     const first = await a.poll(AbortSignal.timeout(2000));

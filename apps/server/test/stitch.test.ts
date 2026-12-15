@@ -103,9 +103,15 @@ test('status precedence: worst wins, but weak down/unknown never override non-we
 
 test('parent: first member whose parent resolves; unresolvable parent = root', () => {
   const v = stitch([
-    src('a', [e({ id: 'a:host', source: 'a', kind: 'host' }), e({ id: 'a:svc', source: 'a', keys: ['k'], parent: 'key:nope' })]),
+    src('a', [
+      e({ id: 'a:host', source: 'a', kind: 'host' }),
+      e({ id: 'a:svc', source: 'a', keys: ['k'], parent: 'key:nope' }),
+    ]),
     src('b', [e({ id: 'b:svc', source: 'b', keys: ['k'], parent: 'a:host' })]),
-    src('c', [e({ id: 'c:lost', source: 'c', parent: '~does-not-exist' }), e({ id: 'c:lost2', source: 'c', parent: 'gone:id' })]),
+    src('c', [
+      e({ id: 'c:lost', source: 'c', parent: '~does-not-exist' }),
+      e({ id: 'c:lost2', source: 'c', parent: 'gone:id' }),
+    ]),
   ]);
   const m = byId(v.entities);
   assert.equal(m.get('a:svc')!.parent, 'a:host', "primary's parent fails, the next member's is used");
@@ -154,11 +160,15 @@ test('an entity never orbits itself or its own merged group; cycles are broken',
 test('edges: ends resolved, unresolvable or self edges dropped, deduped by id', () => {
   const v = stitch([
     src('docker', [dockerHost]),
-    src('prometheus', [promHost, e({ id: 'prometheus:core', source: 'prometheus', kind: 'core', keys: ['core'] })], [
-      { id: 'n1', from: 'docker:Vega', to: 'key:core', kind: 'net', rate: 5 },
-      { id: 'n2', from: 'docker:Vega', to: 'nowhere', kind: 'net' },
-      { id: 'n3', from: 'docker:Vega', to: 'prometheus:vega', kind: 'link' },
-    ]),
+    src(
+      'prometheus',
+      [promHost, e({ id: 'prometheus:core', source: 'prometheus', kind: 'core', keys: ['core'] })],
+      [
+        { id: 'n1', from: 'docker:Vega', to: 'key:core', kind: 'net', rate: 5 },
+        { id: 'n2', from: 'docker:Vega', to: 'nowhere', kind: 'net' },
+        { id: 'n3', from: 'docker:Vega', to: 'prometheus:vega', kind: 'link' },
+      ],
+    ),
     src('c', [], [{ id: 'n1', from: 'x', to: 'y', kind: 'flow' }]),
   ]);
   assert.deepEqual(v.edges, [{ id: 'n1', from: 'prometheus:vega', to: 'prometheus:core', kind: 'net', rate: 5 }]);
@@ -182,7 +192,8 @@ test('entities without keys pass through untouched (apart from dropping weak)', 
 
 test('hundreds of entities stitch quickly', () => {
   const many: Entity[] = [];
-  for (let i = 0; i < 600; i++) many.push(e({ id: `a:${i}`, source: 'a', keys: [`svc:${i}`], parent: `~host${i % 7}` }));
+  for (let i = 0; i < 600; i++)
+    many.push(e({ id: `a:${i}`, source: 'a', keys: [`svc:${i}`], parent: `~host${i % 7}` }));
   const other: Entity[] = [];
   for (let i = 0; i < 300; i++) other.push(e({ id: `b:${i}`, source: 'b', keys: [`svc:${i}`], weak: true }));
   for (let i = 0; i < 7; i++) other.push(e({ id: `b:h${i}`, source: 'b', kind: 'host', label: `host${i}` }));

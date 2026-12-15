@@ -28,7 +28,11 @@ test('store: events keep real timestamps, sit in time order, and anything older 
   assert.ok(!texts.includes('two days ago'));
   const fut = s.snapshot().events.find((e) => e.text === 'future')!;
   assert.ok(fut.ts <= Date.now(), 'never in the future');
-  assert.deepEqual(d.events!.map((e) => e.ts), [...d.events!.map((e) => e.ts)].sort((a, b) => a - b), 'deltas are time-ordered too');
+  assert.deepEqual(
+    d.events!.map((e) => e.ts),
+    [...d.events!.map((e) => e.ts)].sort((a, b) => a - b),
+    'deltas are time-ordered too',
+  );
   assert.ok(!d.events!.some((e) => e.text === 'two days ago'), 'dropped events are never sent');
 });
 
@@ -37,16 +41,41 @@ test('store: a late-arriving seed is not shown twice to a client that connects b
   s.addEvent({ source: 't', text: 'a' });
   s.flush();
   s.addEvent({ source: 't', text: 'seed', ts: Date.now() - 3600e3 });
-  assert.deepEqual(s.snapshot().events.map((e) => e.text), ['a']);
-  assert.deepEqual(s.flush()!.events!.map((e) => e.text), ['seed']);
-  assert.deepEqual(s.snapshot().events.map((e) => e.text), ['seed', 'a']);
+  assert.deepEqual(
+    s.snapshot().events.map((e) => e.text),
+    ['a'],
+  );
+  assert.deepEqual(
+    s.flush()!.events!.map((e) => e.text),
+    ['seed'],
+  );
+  assert.deepEqual(
+    s.snapshot().events.map((e) => e.text),
+    ['seed', 'a'],
+  );
 });
 
 // ---- digest helpers -----------------------------------------------------------------------------------------------
 test('digest: newestOf returns the newest N oldest-first; text only for non-zero counts; gate fires hourly', () => {
-  assert.deepEqual(newestOf([{ ts: 5 }, { ts: 9 }, { ts: 1 }, { ts: 7 }, {}], 3).map((x) => x.ts), [5, 7, 9]);
-  assert.equal(digestText('sonarr', [[0, 'imported'], [0, 'grabbed']]), null);
-  assert.equal(digestText('sonarr', [[1, 'imported'], [0, 'x'], [2, 'grabbed']]), 'sonarr: 1 imported, 2 grabbed in the last hour');
+  assert.deepEqual(
+    newestOf([{ ts: 5 }, { ts: 9 }, { ts: 1 }, { ts: 7 }, {}], 3).map((x) => x.ts),
+    [5, 7, 9],
+  );
+  assert.equal(
+    digestText('sonarr', [
+      [0, 'imported'],
+      [0, 'grabbed'],
+    ]),
+    null,
+  );
+  assert.equal(
+    digestText('sonarr', [
+      [1, 'imported'],
+      [0, 'x'],
+      [2, 'grabbed'],
+    ]),
+    'sonarr: 1 imported, 2 grabbed in the last hour',
+  );
   const g = new HourlyGate(1000);
   assert.equal(g.due(1000 + 59 * 60e3), false);
   assert.equal(g.due(1000 + 61 * 60e3), true);
@@ -58,10 +87,17 @@ test('digest: newestOf returns the newest N oldest-first; text only for non-zero
 
 // ---- *arr / seerr / bazarr -------------------------------------------------------------------------------------------
 test('arr: radarr first poll seeds at most 3 narrated rows with real dates, then only newer ids', () => {
-  const rows = [5, 4, 3, 2, 1].map((id) => ({ id, eventType: id === 3 ? 'movieFileDeleted' : 'grabbed', date: iso(id * 10) }));
+  const rows = [5, 4, 3, 2, 1].map((id) => ({
+    id,
+    eventType: id === 3 ? 'movieFileDeleted' : 'grabbed',
+    date: iso(id * 10),
+  }));
   const seed = historyEvents('radarr', undefined, rows, false);
   assert.equal(seed.length, 3);
-  assert.deepEqual(seed.map((e) => e.ts), [...seed.map((e) => e.ts!)].sort((a, b) => a - b));
+  assert.deepEqual(
+    seed.map((e) => e.ts),
+    [...seed.map((e) => e.ts!)].sort((a, b) => a - b),
+  );
   assert.ok(Math.abs(seed.at(-1)!.ts! - (Date.now() - 10 * 60000)) < 5000, 'newest seed carries its real time');
   assert.deepEqual(historyEvents('radarr', 5, rows, false), [], 'since = max id: the seed never repeats');
 });
@@ -100,7 +136,12 @@ test('arr: bazarr seeds with local-time stamps, once; seerr seeds with createdAt
 // ---- sabnzbd / tautulli ------------------------------------------------------------------------------------------------
 test('sabnzbd: seed is capped at 3, and the digest counts completions in the last hour', () => {
   const now = Math.floor(Date.now() / 1000);
-  const slots = [1, 2, 3, 4, 5].map((i) => ({ nzo_id: `n${i}`, status: 'Completed', bytes: 1e9, completed: now - i * 1200 }));
+  const slots = [1, 2, 3, 4, 5].map((i) => ({
+    nzo_id: `n${i}`,
+    status: 'Completed',
+    bytes: 1e9,
+    completed: now - i * 1200,
+  }));
   const r = sabHistory(undefined, slots, false);
   assert.equal(r.events.length, 3);
   assert.equal(r.events[0].ts, (now - 3 * 1200) * 1000);
@@ -110,18 +151,36 @@ test('sabnzbd: seed is capped at 3, and the digest counts completions in the las
 });
 
 test('tautulli: seeds finished streams with stop times; titles only when allowed; no usernames in the row type', () => {
-  const rows = [{ stopped: 1000, full_title: 'A' }, { stopped: 3000, full_title: 'B' }, { stopped: 2000, full_title: 'C' }, { stopped: 4000, full_title: 'D' }];
+  const rows = [
+    { stopped: 1000, full_title: 'A' },
+    { stopped: 3000, full_title: 'B' },
+    { stopped: 2000, full_title: 'C' },
+    { stopped: 4000, full_title: 'D' },
+  ];
   const seed = historySeed(rows, false);
-  assert.deepEqual(seed.map((e) => [e.text, e.ts]), [['stream ended', 2000000], ['stream ended', 3000000], ['stream ended', 4000000]]);
+  assert.deepEqual(
+    seed.map((e) => [e.text, e.ts]),
+    [
+      ['stream ended', 2000000],
+      ['stream ended', 3000000],
+      ['stream ended', 4000000],
+    ],
+  );
   assert.equal(historySeed(rows, true).at(-1)!.text, 'stream ended: D');
 });
 
 // ---- unraid ----------------------------------------------------------------------------------------------------------
-const unraid = (over: { state?: string; running?: boolean; status?: string; temp?: number; dstatus?: string } = {}): UnraidArrayData => ({
+const unraid = (
+  over: { state?: string; running?: boolean; status?: string; temp?: number; dstatus?: string } = {},
+): UnraidArrayData => ({
   server: { name: 'Tower' },
   array: {
     state: over.state ?? 'STARTED',
-    parityCheckStatus: { status: over.status ?? (over.running ? 'RUNNING' : 'COMPLETED'), running: over.running ?? false, errors: 0 },
+    parityCheckStatus: {
+      status: over.status ?? (over.running ? 'RUNNING' : 'COMPLETED'),
+      running: over.running ?? false,
+      errors: 0,
+    },
     disks: [{ name: 'disk1', status: over.dstatus ?? 'DISK_OK', temp: over.temp ?? 35, rotational: true }],
   },
 });
@@ -132,27 +191,51 @@ test('unraid: baseline is silent; array, parity and disk transitions each speak 
   const same = unraidEvents(a.state, unraid());
   assert.deepEqual(same.events, []);
   const stopped = unraidEvents(same.state, unraid({ state: 'STOPPED' }));
-  assert.deepEqual(stopped.events.map((e) => e.text), ['array stopped']);
+  assert.deepEqual(
+    stopped.events.map((e) => e.text),
+    ['array stopped'],
+  );
   const started = unraidEvents(stopped.state, unraid());
-  assert.deepEqual(started.events.map((e) => e.text), ['array started']);
+  assert.deepEqual(
+    started.events.map((e) => e.text),
+    ['array started'],
+  );
   const p1 = unraidEvents(started.state, unraid({ running: true }));
-  assert.deepEqual(p1.events.map((e) => e.text), ['parity check started']);
+  assert.deepEqual(
+    p1.events.map((e) => e.text),
+    ['parity check started'],
+  );
   assert.deepEqual(unraidEvents(p1.state, unraid({ running: true })).events, [], 'running is not re-announced');
   const p2 = unraidEvents(p1.state, unraid());
-  assert.deepEqual(p2.events.map((e) => e.text), ['parity check finished (0 errors)']);
+  assert.deepEqual(
+    p2.events.map((e) => e.text),
+    ['parity check finished (0 errors)'],
+  );
 });
 
 test('unraid: disk temperature has hysteresis; a status change is reported', () => {
   let st = unraidEvents(undefined, unraid({ temp: 45 })).state;
   const hot = unraidEvents(st, unraid({ temp: 51 }));
-  assert.deepEqual(hot.events.map((e) => [e.level, e.text]), [['warn', 'disk disk1 running hot (51°C)']]);
+  assert.deepEqual(
+    hot.events.map((e) => [e.level, e.text]),
+    [['warn', 'disk disk1 running hot (51°C)']],
+  );
   st = hot.state;
   assert.deepEqual(unraidEvents(st, unraid({ temp: 49 })).events, [], '49 is inside the band: still hot, no line');
   const cool = unraidEvents(st, unraid({ temp: 46 }));
-  assert.deepEqual(cool.events.map((e) => e.text), ['disk disk1 cooled down (46°C)']);
+  assert.deepEqual(
+    cool.events.map((e) => e.text),
+    ['disk disk1 cooled down (46°C)'],
+  );
   const bad = unraidEvents(cool.state, unraid({ temp: 46, dstatus: 'DISK_DSBL' }));
-  assert.deepEqual(bad.events.map((e) => [e.level, e.text]), [['crit', 'disk disk1 disabled']]);
-  assert.deepEqual(unraidEvents(bad.state, unraid({ temp: 46 })).events.map((e) => e.text), ['disk disk1 is healthy again']);
+  assert.deepEqual(
+    bad.events.map((e) => [e.level, e.text]),
+    [['crit', 'disk disk1 disabled']],
+  );
+  assert.deepEqual(
+    unraidEvents(bad.state, unraid({ temp: 46 })).events.map((e) => e.text),
+    ['disk disk1 is healthy again'],
+  );
 });
 
 test('unraid: parity history seeds the newest runs stamped when they ended', () => {
@@ -164,13 +247,35 @@ test('unraid: parity history seeds the newest runs stamped when they ended', () 
   ];
   const ev = parityHistoryEvents(rows, 'unraid:host/tower');
   assert.equal(ev.length, 3);
-  assert.deepEqual(ev.map((e) => e.text), ['parity check finished (100m, 2 errors)'.replace('100m', '2m'), 'parity check cancelled', 'parity check finished (7h 47m, 0 errors)']);
+  assert.deepEqual(
+    ev.map((e) => e.text),
+    [
+      'parity check finished (100m, 2 errors)'.replace('100m', '2m'),
+      'parity check cancelled',
+      'parity check finished (7h 47m, 0 errors)',
+    ],
+  );
   assert.equal(ev[1].ts, Date.parse('2026-12-13T09:00:00.000Z') + 384000);
 });
 
 // ---- prometheus signals ------------------------------------------------------------------------------------------------
-const host = (m: Record<string, number>, over: Partial<Entity> = {}): Entity => ({ id: 'prom:host/box', kind: 'host', label: 'box', status: 'ok', source: 'prometheus', metrics: m, ...over });
-const core = (m: Record<string, number>): Entity => ({ id: 'prom:core', kind: 'core', label: 'gw', status: 'ok', source: 'prometheus', metrics: m });
+const host = (m: Record<string, number>, over: Partial<Entity> = {}): Entity => ({
+  id: 'prom:host/box',
+  kind: 'host',
+  label: 'box',
+  status: 'ok',
+  source: 'prometheus',
+  metrics: m,
+  ...over,
+});
+const core = (m: Record<string, number>): Entity => ({
+  id: 'prom:core',
+  kind: 'core',
+  label: 'gw',
+  status: 'ok',
+  source: 'prometheus',
+  metrics: m,
+});
 const MIN = 60000;
 
 test('signals: GPU busy/idle with hysteresis and a cooldown', () => {
@@ -178,25 +283,50 @@ test('signals: GPU busy/idle with hysteresis and a cooldown', () => {
   let t = 1e12;
   assert.deepEqual(signals(st, [host({ gpu: 0.05 })], t), [], 'baseline');
   assert.deepEqual(signals(st, [host({ gpu: 0.25 })], (t += MIN)), [], 'below the busy line');
-  assert.deepEqual(signals(st, [host({ gpu: 0.62 })], (t += MIN)).map((e) => e.text), ['box GPU busy (62%)']);
+  assert.deepEqual(
+    signals(st, [host({ gpu: 0.62 })], (t += MIN)).map((e) => e.text),
+    ['box GPU busy (62%)'],
+  );
   assert.deepEqual(signals(st, [host({ gpu: 0.2 })], (t += MIN)), [], '20% is inside the band: still busy');
-  assert.deepEqual(signals(st, [host({ gpu: 0.1 })], (t += 5 * MIN)).map((e) => e.text), ['box GPU idle again']);
+  assert.deepEqual(
+    signals(st, [host({ gpu: 0.1 })], (t += 5 * MIN)).map((e) => e.text),
+    ['box GPU idle again'],
+  );
   // flapping straight back up inside the cooldown is held back, then said once the cooldown has passed
   assert.deepEqual(signals(st, [host({ gpu: 0.9 })], t + 10000), []);
-  assert.deepEqual(signals(st, [host({ gpu: 0.9 })], t + 3 * MIN).map((e) => e.text), ['box GPU busy (90%)']);
+  assert.deepEqual(
+    signals(st, [host({ gpu: 0.9 })], t + 3 * MIN).map((e) => e.text),
+    ['box GPU busy (90%)'],
+  );
 });
 
 test('signals: host memory and temperature, including a bad state already present at startup', () => {
   const st = newSignalState();
   let t = 1e12;
   const first = signals(st, [host({ mem: 0.9, temp: 40 })], t);
-  assert.deepEqual(first.map((e) => [e.level, e.text]), [['warn', 'box memory high (90%)']]);
+  assert.deepEqual(
+    first.map((e) => [e.level, e.text]),
+    [['warn', 'box memory high (90%)']],
+  );
   assert.deepEqual(signals(st, [host({ mem: 0.82 })], (t += 5 * MIN)), [], 'inside the recovery band');
-  assert.deepEqual(signals(st, [host({ mem: 0.7 })], (t += 5 * MIN)).map((e) => e.text), ['box memory back to normal (70%)']);
-  assert.deepEqual(signals(st, [host({ temp: 83 })], (t += 5 * MIN)).map((e) => e.text), ['box running hot (83°C)']);
+  assert.deepEqual(
+    signals(st, [host({ mem: 0.7 })], (t += 5 * MIN)).map((e) => e.text),
+    ['box memory back to normal (70%)'],
+  );
+  assert.deepEqual(
+    signals(st, [host({ temp: 83 })], (t += 5 * MIN)).map((e) => e.text),
+    ['box running hot (83°C)'],
+  );
   assert.deepEqual(signals(st, [host({ temp: 77 })], (t += 5 * MIN)), []);
-  assert.deepEqual(signals(st, [host({ temp: 70 })], (t += 5 * MIN)).map((e) => e.text), ['box cooled down (70°C)']);
-  assert.deepEqual(signals(newSignalState(), [host({ mem: 0.95 }, { weak: true })], t), [], 'a weak host never speaks for memory');
+  assert.deepEqual(
+    signals(st, [host({ temp: 70 })], (t += 5 * MIN)).map((e) => e.text),
+    ['box cooled down (70°C)'],
+  );
+  assert.deepEqual(
+    signals(newSignalState(), [host({ mem: 0.95 }, { weak: true })], t),
+    [],
+    'a weak host never speaks for memory',
+  );
 });
 
 test('signals: WAN throughput is judged against the recent peak, with a floor', () => {
@@ -205,9 +335,15 @@ test('signals: WAN throughput is judged against the recent peak, with a floor', 
   const MB = 1024 * 1024;
   assert.deepEqual(signals(st, [core({ rx: 100 * 1024 })], t), []);
   assert.deepEqual(signals(st, [core({ rx: 600 * 1024 })], (t += 5 * MIN)), [], 'under the 1 MB/s floor is never busy');
-  assert.deepEqual(signals(st, [core({ rx: 40 * MB })], (t += 5 * MIN)).map((e) => e.text), ['WAN download busy (336 Mb/s)']);
+  assert.deepEqual(
+    signals(st, [core({ rx: 40 * MB })], (t += 5 * MIN)).map((e) => e.text),
+    ['WAN download busy (336 Mb/s)'],
+  );
   assert.deepEqual(signals(st, [core({ rx: 25 * MB })], (t += 5 * MIN)), [], 'still above 25% of the 40 MB/s peak');
-  assert.deepEqual(signals(st, [core({ rx: 2 * MB })], (t += 5 * MIN)).map((e) => e.text), ['WAN download quiet again']);
+  assert.deepEqual(
+    signals(st, [core({ rx: 2 * MB })], (t += 5 * MIN)).map((e) => e.text),
+    ['WAN download quiet again'],
+  );
 });
 
 test('signals: clients leaving say how many are online, at most once per cooldown; joins are not duplicated', () => {
@@ -215,17 +351,37 @@ test('signals: clients leaving say how many are online, at most once per cooldow
   let t = 1e12;
   assert.deepEqual(signals(st, [core({ clients: 12 })], t), []);
   assert.deepEqual(signals(st, [core({ clients: 13 })], (t += MIN)), [], 'joins have their own per-client lines');
-  assert.deepEqual(signals(st, [core({ clients: 11 })], (t += MIN)).map((e) => e.text), ['2 clients left (11 online)']);
+  assert.deepEqual(
+    signals(st, [core({ clients: 11 })], (t += MIN)).map((e) => e.text),
+    ['2 clients left (11 online)'],
+  );
   assert.deepEqual(signals(st, [core({ clients: 10 })], (t += MIN)), [], 'cooldown');
-  assert.deepEqual(signals(st, [core({ clients: 10 })], (t += 4 * MIN)).map((e) => e.text), ['a client left (10 online)']);
+  assert.deepEqual(
+    signals(st, [core({ clients: 10 })], (t += 4 * MIN)).map((e) => e.text),
+    ['a client left (10 online)'],
+  );
 });
 
 // ---- docker ----------------------------------------------------------------------------------------------------------
 test('docker: the history dump seeds the newest 3 notable events with their real times', () => {
   const ev = (action: string, name: string, time: number, extra: Record<string, string> = {}) =>
     JSON.stringify({ Type: 'container', Action: action, time, Actor: { Attributes: { name, ...extra } } });
-  const dump = [ev('start', 'a', 100), ev('die', 'a', 90, { exitCode: '1' }), ev('exec_start', 'a', 110), ev('start', 'b', 120), ev('health_status: unhealthy', 'c', 130), 'garbage', ''].join('\n');
+  const dump = [
+    ev('start', 'a', 100),
+    ev('die', 'a', 90, { exitCode: '1' }),
+    ev('exec_start', 'a', 110),
+    ev('start', 'b', 120),
+    ev('health_status: unhealthy', 'c', 130),
+    'garbage',
+    '',
+  ].join('\n');
   const seed = seedFromEventLines(dump, 'box');
-  assert.deepEqual(seed.map((e) => e.text), ['a started', 'b started', 'c unhealthy']);
-  assert.deepEqual(seed.map((e) => e.ts), [100000, 120000, 130000]);
+  assert.deepEqual(
+    seed.map((e) => e.text),
+    ['a started', 'b started', 'c unhealthy'],
+  );
+  assert.deepEqual(
+    seed.map((e) => e.ts),
+    [100000, 120000, 130000],
+  );
 });

@@ -71,7 +71,15 @@ export function flatMarkup(hosts: Entity[], kids: Map<string, number>): string {
 function bar(name: string, frac: number, text: string): Raw {
   const pct = Math.max(0, Math.min(1, frac)) * 100;
   const sev = CAPACITY.has(name);
-  const hot = !sev ? (name === 'gpu' || name === 'vram' ? ' class="gpu"' : '') : frac >= 0.9 ? ' class="crit"' : frac >= 0.75 ? ' class="warn"' : '';
+  const hot = !sev
+    ? name === 'gpu' || name === 'vram'
+      ? ' class="gpu"'
+      : ''
+    : frac >= 0.9
+      ? ' class="crit"'
+      : frac >= 0.75
+        ? ' class="warn"'
+        : '';
   return html`<i>${name}</i><s><u${raw(hot)} style="width:${pct.toFixed(0)}%"></u></s><b${raw(hot)}>${text}</b>`;
 }
 
@@ -90,7 +98,13 @@ export function metricRows(e: Entity): string {
   if (m.gpuMem != null) add(bar('vram', m.gpuMem, Math.round(m.gpuMem * 100) + '%'));
   if (m.disk != null) add(bar('disk', m.disk, Math.round(m.disk * 100) + '%'));
   if (m.used != null && m.size != null)
-    add(bar('used', m.used > 1 ? m.used / m.size : m.used, fmtBytes(m.used > 1 ? m.used : m.used * m.size) + ' / ' + fmtBytes(m.size)));
+    add(
+      bar(
+        'used',
+        m.used > 1 ? m.used / m.size : m.used,
+        fmtBytes(m.used > 1 ? m.used : m.used * m.size) + ' / ' + fmtBytes(m.size),
+      ),
+    );
   else if (m.size != null) add(row('size', fmtBytes(m.size)));
   if (m.rx != null || m.tx != null) add(row('net', `↓${fmtBitRate(m.rx || 0)} ↑${fmtBitRate(m.tx || 0)}`));
   if (m.dl != null) add(row('down', fmtRate(m.dl)));

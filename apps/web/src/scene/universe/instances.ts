@@ -19,10 +19,22 @@ export function writeInstances(uni: UniverseState, t: number, dt: number): void 
     const o = b.inst * 16;
     // The agent keeps a minimum on-screen size: it is the one body people look for.
     const s = (b.halo ? Math.max(b.size, AGENT_PX * uni.wpp) : b.size) * (1 + 0.1 * b.think);
-    arr[o] = s; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
-    arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
-    arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = s; arr[o + 11] = 0;
-    arr[o + 12] = b.pos.x; arr[o + 13] = b.pos.y; arr[o + 14] = b.pos.z; arr[o + 15] = 1;
+    arr[o] = s;
+    arr[o + 1] = 0;
+    arr[o + 2] = 0;
+    arr[o + 3] = 0;
+    arr[o + 4] = 0;
+    arr[o + 5] = s;
+    arr[o + 6] = 0;
+    arr[o + 7] = 0;
+    arr[o + 8] = 0;
+    arr[o + 9] = 0;
+    arr[o + 10] = s;
+    arr[o + 11] = 0;
+    arr[o + 12] = b.pos.x;
+    arr[o + 13] = b.pos.y;
+    arr[o + 14] = b.pos.z;
+    arr[o + 15] = 1;
     const f = (b.e.status === 'crit' ? 0.75 + 0.35 * Math.sin(t * 5) : 1) * dimOf(uni, i) * (1 + 0.35 * b.think);
     const co = b.inst * 3;
     carr[co] = (b.color.r + b.flashColor.r * b.flash) * f;

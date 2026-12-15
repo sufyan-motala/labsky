@@ -22,8 +22,9 @@ if (!existsSync(indexHtml) || !existsSync(assets)) {
 
 // The entry is the module script in index.html, e.g. <script type="module" crossorigin src="/assets/index-abc.js">.
 const html = readFileSync(indexHtml, 'utf8');
-const entryMatch = /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/i.exec(html)
-  ?? /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*\btype=["']module["']/i.exec(html);
+const entryMatch =
+  /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["']/i.exec(html) ??
+  /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*\btype=["']module["']/i.exec(html);
 if (!entryMatch) {
   console.error(`size: no <script type="module" src=...> in ${indexHtml}`);
   process.exit(1);

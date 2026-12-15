@@ -6,7 +6,13 @@ import { mapRepo, newGithubEvents, parseRepos, repoCandidates } from '../src/ada
 import type { NewEvent } from '../src/store.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/github/${n}`, import.meta.url), 'utf8'));
-const data = () => ({ repo: fx('repo.json'), runs: fx('runs.json').workflow_runs, openPrs: 1, pulls: fx('pulls.json'), releases: fx('releases.json') });
+const data = () => ({
+  repo: fx('repo.json'),
+  runs: fx('runs.json').workflow_runs,
+  openPrs: 1,
+  pulls: fx('pulls.json'),
+  releases: fx('releases.json'),
+});
 
 test('github: parseRepos accepts owner/repo, urls, dedupes, skips junk', () => {
   assert.deepEqual(parseRepos(' a/b, https://github.com/c/d.git ,a/b,nonsense,/x'), ['a/b', 'c/d']);
@@ -48,9 +54,23 @@ test('github: first poll seeds 3 newest with real ts; later polls only new ones'
   assert.equal(a.events[2].ts, Date.parse('2026-12-13T20:00:00Z'));
   assert.deepEqual(newGithubEvents(a.seen, c).events, []);
   const d = data();
-  d.runs = [{ id: 200, name: 'CI', head_branch: 'main', status: 'completed', conclusion: 'success', workflow_id: 1, updated_at: '2026-12-13T22:00:00Z' }, ...d.runs];
+  d.runs = [
+    {
+      id: 200,
+      name: 'CI',
+      head_branch: 'main',
+      status: 'completed',
+      conclusion: 'success',
+      workflow_id: 1,
+      updated_at: '2026-12-13T22:00:00Z',
+    },
+    ...d.runs,
+  ];
   const b = newGithubEvents(a.seen, repoCandidates(d));
-  assert.deepEqual(b.events.map((e) => e.text), ['widget CI: CI passed on main']);
+  assert.deepEqual(
+    b.events.map((e) => e.text),
+    ['widget CI: CI passed on main'],
+  );
 });
 
 function stubFetch(handler: (url: string, headers: Headers) => Response) {
@@ -63,12 +83,33 @@ function stubFetch(handler: (url: string, headers: Headers) => Response) {
   return { urls, restore: () => (globalThis.fetch = real) };
 }
 
-const json = (body: unknown, extra: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers: { etag: '"v1"', 'x-ratelimit-remaining': '50', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600), ...extra } });
+const json = (body: unknown, extra: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status: 200,
+    headers: {
+      etag: '"v1"',
+      'x-ratelimit-remaining': '50',
+      'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
+      ...extra,
+    },
+  });
 const route = (url: string) =>
-  url.includes('/actions/runs') ? fx('runs.json') : url.includes('state=open') ? [fx('pulls.json')[0]] : url.includes('/pulls') ? fx('pulls.json') : url.includes('/releases') ? fx('releases.json') : fx('repo.json');
+  url.includes('/actions/runs')
+    ? fx('runs.json')
+    : url.includes('state=open')
+      ? [fx('pulls.json')[0]]
+      : url.includes('/pulls')
+        ? fx('pulls.json')
+        : url.includes('/releases')
+          ? fx('releases.json')
+          : fx('repo.json');
 
 test('github: ETag revalidation (304 serves the cache), token sent only as bearer, lines not repeated', async () => {
-  const s = stubFetch((url, h) => (h.get('if-none-match') ? new Response(null, { status: 304, headers: { 'x-ratelimit-remaining': '50' } }) : json(route(url))));
+  const s = stubFetch((url, h) =>
+    h.get('if-none-match')
+      ? new Response(null, { status: 304, headers: { 'x-ratelimit-remaining': '50' } })
+      : json(route(url)),
+  );
   try {
     const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1 });
     const got: NewEvent[] = [];
@@ -86,7 +127,14 @@ test('github: ETag revalidation (304 serves the cache), token sent only as beare
 
 test('github: rate limit keeps last good, backs off without fetching, never throws', async () => {
   let limited = false;
-  const s = stubFetch((url) => (limited ? new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) } }) : json(route(url))));
+  const s = stubFetch((url) =>
+    limited
+      ? new Response('{}', {
+          status: 403,
+          headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600) },
+        })
+      : json(route(url)),
+  );
   try {
     const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1 });
     const r1 = await a.poll(new AbortController().signal);
@@ -117,7 +165,10 @@ test('github: low remaining triggers back off after a successful poll; no-token 
   const s2 = stubFetch(() => new Response('{}', { status: 404 }));
   try {
     const a = githubAdapter({ repos: 'example-owner/gone', token: 'sekrit', intervalMs: 1 });
-    await assert.rejects(a.poll(new AbortController().signal), (e: Error) => /not found/.test(e.message) && !/sekrit/.test(e.message));
+    await assert.rejects(
+      a.poll(new AbortController().signal),
+      (e: Error) => /not found/.test(e.message) && !/sekrit/.test(e.message),
+    );
   } finally {
     s2.restore();
   }

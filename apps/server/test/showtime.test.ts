@@ -6,10 +6,27 @@ import { createApp } from '../src/http.ts';
 import { SCENES, Showtime, buildCast, hash01, profileScene, swarmScene, synthMetrics } from '../src/showtime.ts';
 import { Store } from '../src/store.ts';
 
-const e = (o: Partial<Entity> & Pick<Entity, 'id' | 'kind' | 'label'>): Entity => ({ status: 'ok', source: 'docker', ...o });
+const e = (o: Partial<Entity> & Pick<Entity, 'id' | 'kind' | 'label'>): Entity => ({
+  status: 'ok',
+  source: 'docker',
+  ...o,
+});
 const LAB: Entity[] = [
-  e({ id: 'docker:ark', kind: 'host', label: 'the-ark', keys: ['host:the-ark'], metrics: { cpu: 0.02, rx: 5, tx: 5, gpu: 0, power: 20, mem: 0.5 } }),
-  e({ id: 'docker:ark/plex', kind: 'service', label: 'binhex-plex', parent: 'docker:ark', keys: ['svc:binhex-plex'], metrics: { cpu: 0, mem: 0.01 } }),
+  e({
+    id: 'docker:ark',
+    kind: 'host',
+    label: 'the-ark',
+    keys: ['host:the-ark'],
+    metrics: { cpu: 0.02, rx: 5, tx: 5, gpu: 0, power: 20, mem: 0.5 },
+  }),
+  e({
+    id: 'docker:ark/plex',
+    kind: 'service',
+    label: 'binhex-plex',
+    parent: 'docker:ark',
+    keys: ['svc:binhex-plex'],
+    metrics: { cpu: 0, mem: 0.01 },
+  }),
   e({ id: 'docker:ark/sabnzbd', kind: 'service', label: 'sabnzbd', parent: 'docker:ark', metrics: { cpu: 0 } }),
   e({ id: 'docker:ark/radarr', kind: 'service', label: 'radarr', parent: 'docker:ark' }),
   e({ id: 'docker:ark/sonarr', kind: 'service', label: 'sonarr', parent: 'docker:ark' }),
@@ -48,7 +65,7 @@ test('showtime: the cast finds real bodies by name and ignores its own agents', 
 test('showtime: every scene makes valid lines, with a full cast and with none', () => {
   const rnd = (() => {
     let s = 7;
-    return () => ((s = (s * 48271) % 2147483647) / 2147483647);
+    return () => (s = (s * 48271) % 2147483647) / 2147483647;
   })();
   for (const cast of [buildCast(LAB), {}]) {
     for (const scene of [...SCENES, { name: 'swarm', run: swarmScene }, { name: 'profile', run: profileScene }]) {
@@ -71,16 +88,32 @@ test('showtime: the swarm registers short-lived agents under the main one and ta
   const names = agents.specs().map((a) => a.name);
   for (const n of spawned) assert.ok(names.includes(n));
   assert.equal(agents.specs()[0].parent, 'key:agent:jarvis');
-  assert.ok(beats.some((b) => b.ev.actor?.startsWith('agent:showtime-') && b.ev.target?.startsWith('agent:showtime-')), 'agent to agent');
-  assert.ok(beats.some((b) => b.ev.actor?.startsWith('agent:showtime-') && b.ev.target === 'agent:jarvis'), 'reports back');
-  assert.deepEqual(swarmScene({ cast: {}, rnd: () => 0.5, agents: new AgentRegistry(), spawned: new Set() }), [], 'no main agent, no swarm');
+  assert.ok(
+    beats.some((b) => b.ev.actor?.startsWith('agent:showtime-') && b.ev.target?.startsWith('agent:showtime-')),
+    'agent to agent',
+  );
+  assert.ok(
+    beats.some((b) => b.ev.actor?.startsWith('agent:showtime-') && b.ev.target === 'agent:jarvis'),
+    'reports back',
+  );
+  assert.deepEqual(
+    swarmScene({ cast: {}, rnd: () => 0.5, agents: new AgentRegistry(), spawned: new Set() }),
+    [],
+    'no main agent, no swarm',
+  );
 });
 
 test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves nothing behind', () => {
   let now = 1_000_000;
   const store = new Store('lab', ['showtime', 'docker', 'agents']);
-  store.applyResult('docker', LAB.filter((x) => x.source === 'docker'));
-  store.applyResult('agents', LAB.filter((x) => x.source === 'agents'));
+  store.applyResult(
+    'docker',
+    LAB.filter((x) => x.source === 'docker'),
+  );
+  store.applyResult(
+    'agents',
+    LAB.filter((x) => x.source === 'agents'),
+  );
   const agents = new AgentRegistry([], () => now);
   const st = new Showtime({ store, agents, now: () => now, rnd: Math.random, timer: false });
   assert.deepEqual(st.status(), { active: false });
@@ -103,13 +136,19 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
   assert.ok(overlaid.size > 5, 'cpu moves over time');
   assert.equal(mid.entities.filter((x) => x.id === 'docker:ark').length, 1, 'same body, not a second one');
   assert.ok(mid.entities.find((x) => x.id === 'docker:ark/plex')!.metrics!.streams !== undefined);
-  assert.ok(mid.events.some((x) => x.actor && x.target), 'at least one beam');
+  assert.ok(
+    mid.events.some((x) => x.actor && x.target),
+    'at least one beam',
+  );
 
   now += 60_000;
   st.tick(); // past the end: stops itself
   assert.equal(st.status().active, false);
   const after = store.snapshot();
-  assert.equal(after.sources.some((s) => s.id === 'showtime'), false);
+  assert.equal(
+    after.sources.some((s) => s.id === 'showtime'),
+    false,
+  );
   assert.equal(after.entities.find((x) => x.id === 'docker:ark')!.metrics!.cpu, 0.02, 'real numbers are back');
   assert.equal(after.entities.find((x) => x.id === 'docker:ark/plex')!.metrics!.streams, undefined);
   now += 400_000;
@@ -121,11 +160,26 @@ test('http: agents and showtime need the token; agents come and go; showtime sta
   const agents = new AgentRegistry();
   const showtime = new Showtime({ store, agents, timer: false });
   const woke: string[] = [];
-  const mk = (token: string) => createApp({ store, poller: { wake() {}, wakeOne: (id) => void woke.push(id) }, config: { eventToken: token, webDist: '/nonexistent' }, agents, showtime });
+  const mk = (token: string) =>
+    createApp({
+      store,
+      poller: { wake() {}, wakeOne: (id) => void woke.push(id) },
+      config: { eventToken: token, webDist: '/nonexistent' },
+      agents,
+      showtime,
+    });
   const post = (app: ReturnType<typeof mk>, path: string, body: unknown, auth = 'Bearer tok', method = 'POST') =>
-    app.request(path, { method, headers: { authorization: auth, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    app.request(path, {
+      method,
+      headers: { authorization: auth, 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
 
-  assert.equal((await mk('').request('/api/agents', { method: 'POST', body: '{}' })).status, 404, 'off without a token');
+  assert.equal(
+    (await mk('').request('/api/agents', { method: 'POST', body: '{}' })).status,
+    404,
+    'off without a token',
+  );
   const app = mk('tok');
   assert.equal((await post(app, '/api/agents', { name: 'a' }, 'Bearer wrong')).status, 401);
   assert.equal((await post(app, '/api/agents', { name: 'bad name' })).status, 400);
@@ -136,8 +190,19 @@ test('http: agents and showtime need the token; agents come and go; showtime sta
   assert.equal((await post(app, '/api/agents/sub-1', undefined, 'Bearer tok', 'DELETE')).status, 204);
   assert.equal((await post(app, '/api/agents/sub-1', undefined, 'Bearer tok', 'DELETE')).status, 404);
   assert.equal((await post(app, '/api/showtime', { seconds: 20 })).status, 202);
-  assert.equal(((await (await app.request('/api/showtime', { headers: { authorization: 'Bearer tok' } })).json()) as { active: boolean }).active, true);
-  assert.equal(((await (await post(app, '/api/showtime', undefined, 'Bearer tok', 'DELETE')).json()) as { active: boolean }).active, false);
+  assert.equal(
+    (
+      (await (await app.request('/api/showtime', { headers: { authorization: 'Bearer tok' } })).json()) as {
+        active: boolean;
+      }
+    ).active,
+    true,
+  );
+  assert.equal(
+    ((await (await post(app, '/api/showtime', undefined, 'Bearer tok', 'DELETE')).json()) as { active: boolean })
+      .active,
+    false,
+  );
   assert.equal((await app.request('/api/showtime')).status, 401);
 });
 

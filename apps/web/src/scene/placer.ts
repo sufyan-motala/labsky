@@ -181,4 +181,3 @@ export class LabelPlacer {
     this.addObstacle(l, t, l + this.w[i], t + this.h[i]);
   }
 }
-

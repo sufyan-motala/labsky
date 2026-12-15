@@ -39,9 +39,15 @@ test('ollama: load/unload lines, first poll silent', () => {
   const a = ollamaEvents(undefined, loaded.models);
   assert.deepEqual(a.events, []);
   const b = ollamaEvents(a.names, []);
-  assert.deepEqual(b.events.map((e) => e.text), ['ollama unloaded example-model:8b']);
+  assert.deepEqual(
+    b.events.map((e) => e.text),
+    ['ollama unloaded example-model:8b'],
+  );
   const c = ollamaEvents(b.names, loaded.models);
-  assert.deepEqual(c.events.map((e) => e.text), ['ollama loaded example-model:8b']);
+  assert.deepEqual(
+    c.events.map((e) => e.text),
+    ['ollama loaded example-model:8b'],
+  );
   assert.deepEqual(ollamaEvents(c.names, loaded.models).events, []);
 });
 
@@ -86,10 +92,26 @@ test('adapter: one dead sub-source does not wipe the others; all dead throws', a
     throw new Error('refused');
   }) as typeof fetch;
   try {
-    const a = createServicesAdapter({ ollamaUrl: 'http://ollama.test/', honchoUrl: 'http://honcho.test', cloudflaredMetricsUrl: '', intervalMs: 1 });
+    const a = createServicesAdapter({
+      ollamaUrl: 'http://ollama.test/',
+      honchoUrl: 'http://honcho.test',
+      cloudflaredMetricsUrl: '',
+      intervalMs: 1,
+    });
     const r = await a.poll(new AbortController().signal);
-    assert.deepEqual(r.entities.map((e) => [e.id, e.status]), [['services:ollama', 'ok'], ['services:honcho', 'down']]);
-    const b = createServicesAdapter({ ollamaUrl: '', honchoUrl: 'http://honcho.test', cloudflaredMetricsUrl: '', intervalMs: 1 });
+    assert.deepEqual(
+      r.entities.map((e) => [e.id, e.status]),
+      [
+        ['services:ollama', 'ok'],
+        ['services:honcho', 'down'],
+      ],
+    );
+    const b = createServicesAdapter({
+      ollamaUrl: '',
+      honchoUrl: 'http://honcho.test',
+      cloudflaredMetricsUrl: '',
+      intervalMs: 1,
+    });
     await assert.rejects(b.poll(new AbortController().signal), /honcho: HTTP 500/);
   } finally {
     globalThis.fetch = realFetch;

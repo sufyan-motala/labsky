@@ -51,7 +51,10 @@ test('reconnect snapshot does not replay already printed events; stale deltas ar
       ],
     }),
   );
-  assert.deepEqual(seen[2].events.map((e) => e.id), [3]);
+  assert.deepEqual(
+    seen[2].events.map((e) => e.id),
+    [3],
+  );
   assert.equal(seen[2].topo, false, 'same entity set: no rebuild');
 
   st.applyDelta({ rev: 4, upsert: [{ id: 'z', kind: 'service', label: 'z', status: 'ok', source: 'd' }] });
@@ -64,12 +67,25 @@ test('a restarted server (event ids reset) still prints its events', () => {
   st.on((c) => seen.push(c));
   st.applySnapshot(snap({ events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
   st.applySnapshot(snap({ rev: 1, events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'fresh' }] }));
-  assert.deepEqual(seen[1].events.map((e) => e.text), ['fresh']);
+  assert.deepEqual(
+    seen[1].events.map((e) => e.text),
+    ['fresh'],
+  );
 });
 
 test('recent keeps the newest events for late subscribers (scene replay), capped', () => {
   const st = new Store();
-  st.applySnapshot(snap({ events: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, ts: i, source: 'd', level: 'info' as const, text: 't' + i })) }));
+  st.applySnapshot(
+    snap({
+      events: Array.from({ length: 40 }, (_, i) => ({
+        id: i + 1,
+        ts: i,
+        source: 'd',
+        level: 'info' as const,
+        text: 't' + i,
+      })),
+    }),
+  );
   assert.equal(st.recent.length, 30);
   assert.equal(st.recent[0].id, 11);
   st.applyDelta({ rev: 2, events: [{ id: 41, ts: 41, source: 'd', level: 'warn', text: 'x', target: 'h' }] });
@@ -82,12 +98,47 @@ test('recent keeps the newest events for late subscribers (scene replay), capped
 
 test('applyDelta applies patches: metrics merge, drops, unset, topology on parent change', () => {
   const st = new Store();
-  st.applySnapshot({ rev: 1, site: 'x', entities: [{ id: 'a', kind: 'service', label: 'a', status: 'ok', source: 'd', parent: 'h', detail: 'd', metrics: { cpu: 0.1, qps: 2 } }], edges: [], events: [], sources: [] });
+  st.applySnapshot({
+    rev: 1,
+    site: 'x',
+    entities: [
+      {
+        id: 'a',
+        kind: 'service',
+        label: 'a',
+        status: 'ok',
+        source: 'd',
+        parent: 'h',
+        detail: 'd',
+        metrics: { cpu: 0.1, qps: 2 },
+      },
+    ],
+    edges: [],
+    events: [],
+    sources: [],
+  });
   const seen: boolean[] = [];
   st.on((c) => seen.push(c.topo));
-  st.applyDelta({ rev: 2, patch: [{ id: 'a', status: 'warn', metrics: { cpu: 0.5 }, dropMetrics: ['qps'], unset: ['detail'] }] });
-  assert.deepEqual(st.entities.get('a'), { id: 'a', kind: 'service', label: 'a', status: 'warn', source: 'd', parent: 'h', metrics: { cpu: 0.5 } });
-  st.applyDelta({ rev: 3, patch: [{ id: 'a', parent: 'g' }, { id: 'ghost', status: 'down' }] });
+  st.applyDelta({
+    rev: 2,
+    patch: [{ id: 'a', status: 'warn', metrics: { cpu: 0.5 }, dropMetrics: ['qps'], unset: ['detail'] }],
+  });
+  assert.deepEqual(st.entities.get('a'), {
+    id: 'a',
+    kind: 'service',
+    label: 'a',
+    status: 'warn',
+    source: 'd',
+    parent: 'h',
+    metrics: { cpu: 0.5 },
+  });
+  st.applyDelta({
+    rev: 3,
+    patch: [
+      { id: 'a', parent: 'g' },
+      { id: 'ghost', status: 'down' },
+    ],
+  });
   assert.equal(st.entities.get('a')!.parent, 'g');
   assert.equal(st.entities.has('ghost'), false);
   assert.deepEqual(seen, [false, true]);

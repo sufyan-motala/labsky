@@ -95,8 +95,6 @@ export interface EdgeRec {
   color: Color;
 }
 
-
-
 /** One asteroid-belt arc: the dust points [start, start+count) of a galaxy, tinted by its disk body. */
 export interface BeltSeg {
   disk: number;

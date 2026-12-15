@@ -22,7 +22,10 @@ test('double quotes cannot break out of an attribute', () => {
 
 test('raw() and nested html`` pass through; arrays join; null/false vanish; numbers print', () => {
   const inner = html`<i>${'<'}</i>`;
-  assert.equal(html`${raw('<u>')}${inner}${[1, 'a<', inner]}${null}${false}${undefined}`.s, '<u><i>&lt;</i>1a&lt;<i>&lt;</i>');
+  assert.equal(
+    html`${raw('<u>')}${inner}${[1, 'a<', inner]}${null}${false}${undefined}`.s,
+    '<u><i>&lt;</i>1a&lt;<i>&lt;</i>',
+  );
 });
 
 test('esc matches the old hud escaper (& < > ")', () => {

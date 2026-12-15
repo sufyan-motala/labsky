@@ -10,7 +10,18 @@ import { dimOf } from './focus.ts';
 const tmpCol = new Color();
 const GLOW_ATTRS = ['position', 'color', 'size'];
 
-export function setGlow(uni: UniverseState, k: number, x: number, y: number, z: number, r: number, g: number, b: number, size: number, inten: number): void {
+export function setGlow(
+  uni: UniverseState,
+  k: number,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  g: number,
+  b: number,
+  size: number,
+  inten: number,
+): void {
   const o = k * 3;
   uni.glowPos[o] = x;
   uni.glowPos[o + 1] = y;
@@ -120,7 +131,18 @@ export function writeSunAndGpuGlow(uni: UniverseState, t: number, k: number): nu
     }
     const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
     const inten = 0.28 * gpu * (0.55 + 0.45 * pulse) * dimOf(uni, g.body);
-    setGlow(uni, k++, hb.pos.x, hb.pos.y, hb.pos.z, GPU_C.r, GPU_C.g, GPU_C.b, g.radius * (0.08 + 0.08 * gpu + 0.02 * pulse), inten);
+    setGlow(
+      uni,
+      k++,
+      hb.pos.x,
+      hb.pos.y,
+      hb.pos.z,
+      GPU_C.r,
+      GPU_C.g,
+      GPU_C.b,
+      g.radius * (0.08 + 0.08 * gpu + 0.02 * pulse),
+      inten,
+    );
   }
   return k;
 }

@@ -23,9 +23,11 @@ export function validateEvents(body: unknown): Validated {
   for (let i = 0; i < list.length; i++) {
     const at = Array.isArray(body) ? `[${i}] ` : '';
     const item = list[i];
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false, error: `${at}event must be an object` };
+    if (!item || typeof item !== 'object' || Array.isArray(item))
+      return { ok: false, error: `${at}event must be an object` };
     const o = item as Record<string, unknown>;
-    for (const k of Object.keys(o)) if (!ALLOWED.has(k)) return { ok: false, error: `${at}unknown field "${k.slice(0, 40)}"` };
+    for (const k of Object.keys(o))
+      if (!ALLOWED.has(k)) return { ok: false, error: `${at}unknown field "${k.slice(0, 40)}"` };
 
     if (typeof o.text !== 'string') return { ok: false, error: `${at}text is required` };
     const text = clean(o.text);

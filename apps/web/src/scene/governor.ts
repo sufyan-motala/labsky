@@ -1,12 +1,6 @@
 // Renderer / composer / bloom and the quality-tier glue: picks the starting tier, applies tier changes live, runs the
 // runtime governor and the tier-0 degrade ladder. The decisions themselves are pure and live in quality.ts.
-import {
-  ACESFilmicToneMapping,
-  Color,
-  type Scene,
-  Vector2,
-  WebGLRenderer,
-} from 'three';
+import { ACESFilmicToneMapping, Color, type Scene, Vector2, WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -46,14 +40,23 @@ export interface GovernorOptions {
 /** The tier-dependent knobs the universe builds its geometry from. */
 export function qualityOf(t: Tier): Quality {
   const s = TIERS[t];
-  return { dust: s.dust, edgeSegs: s.edgeSegs, trailSegs: s.trailSegs, sun: s.sun, ring: s.ring, downloads: s.downloads, packets: s.packets };
+  return {
+    dust: s.dust,
+    edgeSegs: s.edgeSegs,
+    trailSegs: s.trailSegs,
+    sun: s.sun,
+    ring: s.ring,
+    downloads: s.downloads,
+    packets: s.packets,
+  };
 }
 
 /** The last stable tier and banned tiers survive reloads within the browser session (no re-climb on every F5). */
 export function readStored(): { tier: Tier | null; banned: boolean[] | undefined } {
   try {
     const v = JSON.parse(sessionStorage.getItem('labsky.q') ?? 'null') as { tier?: number; banned?: boolean[] } | null;
-    if (v && typeof v.tier === 'number') return { tier: clampTier(v.tier), banned: Array.isArray(v.banned) ? v.banned.map(Boolean) : undefined };
+    if (v && typeof v.tier === 'number')
+      return { tier: clampTier(v.tier), banned: Array.isArray(v.banned) ? v.banned.map(Boolean) : undefined };
   } catch {
     /* unavailable */
   }
@@ -126,7 +129,15 @@ export class RenderRig {
   private ns = 0;
   private sampleT = 0;
 
-  constructor(o: GovernorOptions, ctx: SceneCtx, renderer: WebGLRenderer, scene: Scene, pick: TierPick, hooks: RigHooks, container: HTMLElement) {
+  constructor(
+    o: GovernorOptions,
+    ctx: SceneCtx,
+    renderer: WebGLRenderer,
+    scene: Scene,
+    pick: TierPick,
+    hooks: RigHooks,
+    container: HTMLElement,
+  ) {
     this.ctx = ctx;
     this.container = container;
     this.renderer = renderer;
@@ -151,7 +162,8 @@ export class RenderRig {
     // Half-resolution bloom: the pass already blurs at /2 internally; feeding it /2 sizes keeps the
     // whole chain at a quarter of the pixels, which is what makes bloom affordable on an iGPU.
     const bloomSetSize = this.bloom.setSize.bind(this.bloom);
-    this.bloom.setSize = (w: number, h: number) => bloomSetSize(Math.max(1, w * this.bloomK), Math.max(1, h * this.bloomK));
+    this.bloom.setSize = (w: number, h: number) =>
+      bloomSetSize(Math.max(1, w * this.bloomK), Math.max(1, h * this.bloomK));
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
   }

@@ -97,7 +97,11 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
  * Turn one one-shot stats sample into metrics, diffing against the previous sample for rates.
  * cpu is a fraction of the whole host (delta container cpu / delta system cpu, both summed over all cores).
  */
-export function statsToMetrics(raw: DockerStats, prev: StatSample | undefined, now: number): { metrics: Record<string, number>; sample: StatSample } {
+export function statsToMetrics(
+  raw: DockerStats,
+  prev: StatSample | undefined,
+  now: number,
+): { metrics: Record<string, number>; sample: StatSample } {
   const cpu = raw.cpu_stats?.cpu_usage?.total_usage ?? 0;
   const sys = raw.cpu_stats?.system_cpu_usage ?? 0;
   let rx = 0;
@@ -161,7 +165,11 @@ const gb = (b: number) => `${(b / 1024 ** 3).toFixed(b >= 10 * 1024 ** 3 ? 0 : 1
  * One Docker host -> host entity, a stack per compose project, a service per container.
  * Ids use container *names* (not ids) so a recreated container keeps its place in the sky.
  */
-export function mapDocker(info: DockerInfo, containers: DockerContainer[], metrics: Map<string, Record<string, number>>): Entity[] {
+export function mapDocker(
+  info: DockerInfo,
+  containers: DockerContainer[],
+  metrics: Map<string, Record<string, number>>,
+): Entity[] {
   const host = info.Name || 'docker';
   const hid = hostId(host);
   const out: Entity[] = [];
@@ -280,9 +288,20 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
     // A pulled image is a deploy in progress. It has no container to point at, so the comet lands on the host.
     if (ev.Action !== 'pull') return null;
     const img = ev.Actor?.Attributes?.name ?? ev.Actor?.ID ?? '';
-    const short = img.split('@')[0].replace(/^(?:[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/)/i, '').slice(0, 60);
+    const short = img
+      .split('@')[0]
+      .replace(/^(?:[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/)/i, '')
+      .slice(0, 60);
     if (!short) return null;
-    return { source: 'docker', level: 'info', text: `pulled ${short}`, target: `key:${hostKey(host)}`, actor: '~komodo', fx: 'deploy', ...(ev.timeNano ? { ts: Math.round(ev.timeNano / 1e6) } : {}) };
+    return {
+      source: 'docker',
+      level: 'info',
+      text: `pulled ${short}`,
+      target: `key:${hostKey(host)}`,
+      actor: '~komodo',
+      fx: 'deploy',
+      ...(ev.timeNano ? { ts: Math.round(ev.timeNano / 1e6) } : {}),
+    };
   }
   if (ev.Type && ev.Type !== 'container') return null;
   const a = ev.Actor?.Attributes ?? {};
@@ -357,7 +376,11 @@ export class LifecycleTracker {
         this.bad.set(name, list);
         if (list.length >= LifecycleTracker.LOOP_COUNT && base) {
           const who = ev.Actor?.Attributes?.[SERVICE] ?? name;
-          return { ...base, level: 'crit', text: `${who} is in a restart loop (${list.length} in ${Math.round(LifecycleTracker.LOOP_WINDOW_MS / 60000)} min)` };
+          return {
+            ...base,
+            level: 'crit',
+            text: `${who} is in a restart loop (${list.length} in ${Math.round(LifecycleTracker.LOOP_WINDOW_MS / 60000)} min)`,
+          };
         }
       }
       return base;

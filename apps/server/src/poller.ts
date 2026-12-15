@@ -69,6 +69,9 @@ export class Poller {
     }
     if (this.stopped) return;
     const delay = a.intervalMs * (this.store.watchers === 0 ? this.idleFactor : 1);
-    this.timers.set(a.id, setTimeout(() => void this.run(a), delay));
+    this.timers.set(
+      a.id,
+      setTimeout(() => void this.run(a), delay),
+    );
   }
 }

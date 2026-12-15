@@ -24,9 +24,11 @@ export function hash01(s: string): number {
   return ((h >>> 0) % 100000) / 100000;
 }
 
-const wave = (t: number, period: number, phase: number) => 0.5 + 0.5 * Math.sin((2 * Math.PI * t) / period + phase * 2 * Math.PI);
+const wave = (t: number, period: number, phase: number) =>
+  0.5 + 0.5 * Math.sin((2 * Math.PI * t) / period + phase * 2 * Math.PI);
 /** Mostly quiet, sometimes a sharp burst: a container waking up. */
-const burst = (t: number, period: number, phase: number) => Math.pow(Math.max(0, Math.sin((2 * Math.PI * t) / period + phase * 2 * Math.PI)), 5);
+const burst = (t: number, period: number, phase: number) =>
+  Math.pow(Math.max(0, Math.sin((2 * Math.PI * t) / period + phase * 2 * Math.PI)), 5);
 
 const MB = 1e6;
 
@@ -158,12 +160,17 @@ export interface SceneCtx {
 }
 
 const pick = <T>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length) % xs.length];
-const ev = (source: string, text: string, o: Partial<NewEvent> = {}): NewEvent => ({ source, level: 'info', text, ...o });
+const ev = (source: string, text: string, o: Partial<NewEvent> = {}): NewEvent => ({
+  source,
+  level: 'info',
+  text,
+  ...o,
+});
 const num = (rnd: () => number, lo: number, hi: number) => Math.round(lo + rnd() * (hi - lo));
 
 type Scene = (c: SceneCtx) => Beat[];
 
-const MOVIES = ['a new release', 'a 4K remux', 'a director\'s cut', 'a film from the watchlist'];
+const MOVIES = ['a new release', 'a 4K remux', "a director's cut", 'a film from the watchlist'];
 const SHOWS = ['a new episode', 'a season finale', 'a back-catalogue season'];
 
 export const SCENES: { weight: number; name: string; run: Scene }[] = [
@@ -171,10 +178,31 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     name: 'stream',
     weight: 4,
     run: ({ cast, rnd }) => {
-      const how = pick(rnd, ['direct play, 1080p', 'direct play, 4k', 'transcode, 4k → 1080p', 'transcode, 1080p → 720p']);
-      const beats: Beat[] = [{ at: 0, ev: ev('tautulli', `stream started (${how})`, { target: cast.plex, ...(rnd() < 0.4 ? { actor: cast.core } : {}) }) }];
-      if (how.startsWith('transcode') && cast.gpuHost) beats.push({ at: 1800, ev: ev('tautulli', 'hardware transcode on the GPU', { actor: cast.plex, target: cast.gpuHost }) });
-      if (rnd() < 0.5) beats.push({ at: 6000 + num(rnd, 0, 4000), ev: ev('tautulli', pick(rnd, ['stream paused', 'stream resumed', 'stream buffering']), { target: cast.plex }) });
+      const how = pick(rnd, [
+        'direct play, 1080p',
+        'direct play, 4k',
+        'transcode, 4k → 1080p',
+        'transcode, 1080p → 720p',
+      ]);
+      const beats: Beat[] = [
+        {
+          at: 0,
+          ev: ev('tautulli', `stream started (${how})`, {
+            target: cast.plex,
+            ...(rnd() < 0.4 ? { actor: cast.core } : {}),
+          }),
+        },
+      ];
+      if (how.startsWith('transcode') && cast.gpuHost)
+        beats.push({
+          at: 1800,
+          ev: ev('tautulli', 'hardware transcode on the GPU', { actor: cast.plex, target: cast.gpuHost }),
+        });
+      if (rnd() < 0.5)
+        beats.push({
+          at: 6000 + num(rnd, 0, 4000),
+          ev: ev('tautulli', pick(rnd, ['stream paused', 'stream resumed', 'stream buffering']), { target: cast.plex }),
+        });
       beats.push({ at: 14000 + num(rnd, 0, 8000), ev: ev('tautulli', 'stream ended', { target: cast.plex }) });
       return beats;
     },
@@ -186,9 +214,18 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
       { at: 0, ev: ev('seerr', 'new request: movie', { target: cast.seerr }) },
       { at: 1500, ev: ev('radarr', `grabbed ${pick(rnd, MOVIES)}`, { actor: cast.radarr, target: cast.sabnzbd }) },
       { at: 3500, ev: ev('sabnzbd', 'download started', { target: cast.sabnzbd }) },
-      { at: 9000 + num(rnd, 0, 4000), ev: ev('sabnzbd', `download finished (${(1 + rnd() * 18).toFixed(1)} GB)`, { target: cast.sabnzbd }) },
-      { at: 11000 + num(rnd, 0, 4000), ev: ev('radarr', 'imported 1 movie', { actor: cast.sabnzbd, target: cast.radarr }) },
-      { at: 14000 + num(rnd, 0, 4000), ev: ev('tautulli', 'new movie added to Plex', { actor: cast.radarr, target: cast.plex }) },
+      {
+        at: 9000 + num(rnd, 0, 4000),
+        ev: ev('sabnzbd', `download finished (${(1 + rnd() * 18).toFixed(1)} GB)`, { target: cast.sabnzbd }),
+      },
+      {
+        at: 11000 + num(rnd, 0, 4000),
+        ev: ev('radarr', 'imported 1 movie', { actor: cast.sabnzbd, target: cast.radarr }),
+      },
+      {
+        at: 14000 + num(rnd, 0, 4000),
+        ev: ev('tautulli', 'new movie added to Plex', { actor: cast.radarr, target: cast.plex }),
+      },
     ],
   },
   {
@@ -197,9 +234,18 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('sonarr', `grabbed ${pick(rnd, SHOWS)}`, { actor: cast.sonarr, target: cast.sabnzbd }) },
       { at: 2500, ev: ev('sabnzbd', 'download started', { target: cast.sabnzbd }) },
-      { at: 8000 + num(rnd, 0, 3000), ev: ev('sabnzbd', `download finished (${(0.4 + rnd() * 4).toFixed(1)} GB)`, { target: cast.sabnzbd }) },
-      { at: 10000 + num(rnd, 0, 3000), ev: ev('sonarr', 'imported 1 episode', { actor: cast.sabnzbd, target: cast.sonarr }) },
-      { at: 12500 + num(rnd, 0, 3000), ev: ev('tautulli', 'new episode added to Plex', { actor: cast.sonarr, target: cast.plex }) },
+      {
+        at: 8000 + num(rnd, 0, 3000),
+        ev: ev('sabnzbd', `download finished (${(0.4 + rnd() * 4).toFixed(1)} GB)`, { target: cast.sabnzbd }),
+      },
+      {
+        at: 10000 + num(rnd, 0, 3000),
+        ev: ev('sonarr', 'imported 1 episode', { actor: cast.sabnzbd, target: cast.sonarr }),
+      },
+      {
+        at: 12500 + num(rnd, 0, 3000),
+        ev: ev('tautulli', 'new episode added to Plex', { actor: cast.sonarr, target: cast.plex }),
+      },
     ],
   },
   {
@@ -209,7 +255,10 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
       const hi = num(rnd, 220, 780);
       return [
         { at: 0, ev: ev('prometheus-queries', `WAN download ${num(rnd, 2, 40)} → ${hi} Mb/s`, { target: cast.core }) },
-        { at: 9000, ev: ev('prometheus-queries', `WAN download ${hi} → ${num(rnd, 5, 60)} Mb/s`, { target: cast.core }) },
+        {
+          at: 9000,
+          ev: ev('prometheus-queries', `WAN download ${hi} → ${num(rnd, 5, 60)} Mb/s`, { target: cast.core }),
+        },
       ];
     },
   },
@@ -217,23 +266,55 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     name: 'gpu-burst',
     weight: 2,
     run: ({ cast, rnd }) => [
-      { at: 0, ev: ev('prometheus-queries', `GPU busy ${num(rnd, 1, 8)}% → ${num(rnd, 55, 96)}%`, { target: cast.gpuHost }) },
-      { at: 1500, ev: ev('prometheus-queries', `GPU draw ${num(rnd, 18, 30)} W → ${num(rnd, 110, 170)} W`, { target: cast.gpuHost }) },
-      { at: 9000, ev: ev('prometheus-queries', `GPU ${num(rnd, 58, 66)}°C → ${num(rnd, 68, 78)}°C`, { target: cast.gpuHost }) },
+      {
+        at: 0,
+        ev: ev('prometheus-queries', `GPU busy ${num(rnd, 1, 8)}% → ${num(rnd, 55, 96)}%`, { target: cast.gpuHost }),
+      },
+      {
+        at: 1500,
+        ev: ev('prometheus-queries', `GPU draw ${num(rnd, 18, 30)} W → ${num(rnd, 110, 170)} W`, {
+          target: cast.gpuHost,
+        }),
+      },
+      {
+        at: 9000,
+        ev: ev('prometheus-queries', `GPU ${num(rnd, 58, 66)}°C → ${num(rnd, 68, 78)}°C`, { target: cast.gpuHost }),
+      },
     ],
   },
   {
     name: 'dns',
     weight: 2,
-    run: ({ cast, rnd }) => [{ at: 0, ev: ev('prometheus-queries', `DNS load ${num(rnd, 1, 4)} → ${num(rnd, 25, 60)} queries/s`, { target: cast.dns }) }],
+    run: ({ cast, rnd }) => [
+      {
+        at: 0,
+        ev: ev('prometheus-queries', `DNS load ${num(rnd, 1, 4)} → ${num(rnd, 25, 60)} queries/s`, {
+          target: cast.dns,
+        }),
+      },
+    ],
   },
   {
     name: 'deploy',
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) },
-      { at: 3000, ev: ev('docker', `pulled ${pick(rnd, ['linuxserver/sonarr:latest', 'grafana/grafana:latest', 'ghcr.io/home-assistant/home-assistant:stable'])}`, { actor: cast.komodo, target: cast.host, fx: 'deploy' }) },
-      { at: 5500, ev: ev('docker', `${pick(rnd, ['sonarr', 'grafana', 'prowlarr'])} recreated`, { actor: cast.komodo, target: cast[pick(rnd, ['sonarr', 'grafana'] as const)], fx: 'deploy' }) },
+      {
+        at: 3000,
+        ev: ev(
+          'docker',
+          `pulled ${pick(rnd, ['linuxserver/sonarr:latest', 'grafana/grafana:latest', 'ghcr.io/home-assistant/home-assistant:stable'])}`,
+          { actor: cast.komodo, target: cast.host, fx: 'deploy' },
+        ),
+      },
+      {
+        at: 5500,
+        ev: ev('docker', `${pick(rnd, ['sonarr', 'grafana', 'prowlarr'])} recreated`, {
+          actor: cast.komodo,
+          target: cast[pick(rnd, ['sonarr', 'grafana'] as const)],
+          fx: 'deploy',
+        }),
+      },
       { at: 9000, ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }) },
     ],
   },
@@ -243,7 +324,10 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     run: ({ cast, rnd }) => {
       const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'grafana'] as const);
       return [
-        { at: 0, ev: ev('prometheus-queries', `${who} slow: ${num(rnd, 800, 2400)} ms`, { level: 'warn', target: cast[who] }) },
+        {
+          at: 0,
+          ev: ev('prometheus-queries', `${who} slow: ${num(rnd, 800, 2400)} ms`, { level: 'warn', target: cast[who] }),
+        },
         { at: 8000, ev: ev('prometheus-queries', `${who} back to normal`, { target: cast[who] }) },
       ];
     },
@@ -264,8 +348,19 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     name: 'home',
     weight: 1,
     run: ({ cast, rnd }) => [
-      { at: 0, ev: ev('scrypted', pick(rnd, ['motion: driveway', 'motion: front door', 'doorbell pressed']), { target: cast.scrypted }) },
-      { at: 1200, ev: ev('home-assistant', pick(rnd, ['light.porch on', 'light.hallway on', 'binary_sensor.front_door open']), { actor: cast.scrypted, target: cast.homeassistant }) },
+      {
+        at: 0,
+        ev: ev('scrypted', pick(rnd, ['motion: driveway', 'motion: front door', 'doorbell pressed']), {
+          target: cast.scrypted,
+        }),
+      },
+      {
+        at: 1200,
+        ev: ev('home-assistant', pick(rnd, ['light.porch on', 'light.hallway on', 'binary_sensor.front_door open']), {
+          actor: cast.scrypted,
+          target: cast.homeassistant,
+        }),
+      },
     ],
   },
   {
@@ -273,20 +368,30 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('unraid', 'mover started: cache to array', { target: cast.host }) },
-      { at: 12000 + num(rnd, 0, 4000), ev: ev('unraid', `mover finished (${num(rnd, 3, 25)}m)`, { target: cast.host }) },
+      {
+        at: 12000 + num(rnd, 0, 4000),
+        ev: ev('unraid', `mover finished (${num(rnd, 3, 25)}m)`, { target: cast.host }),
+      },
     ],
   },
   {
     name: 'backup',
     weight: 1,
-    run: ({ cast, rnd }) => [{ at: 0, ev: ev('cron', `nightly backup finished (${num(rnd, 12, 70)} GB)`, { target: cast.host }) }],
+    run: ({ cast, rnd }) => [
+      { at: 0, ev: ev('cron', `nightly backup finished (${num(rnd, 12, 70)} GB)`, { target: cast.host }) },
+    ],
   },
   {
     name: 'container-cpu',
     weight: 2,
     run: ({ cast, rnd }) => {
       const who = pick(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'] as const);
-      return [{ at: 0, ev: ev('prometheus-queries', `${who} CPU ${num(rnd, 2, 9)}% → ${num(rnd, 90, 240)}%`, { target: cast[who] }) }];
+      return [
+        {
+          at: 0,
+          ev: ev('prometheus-queries', `${who} CPU ${num(rnd, 2, 9)}% → ${num(rnd, 90, 240)}%`, { target: cast[who] }),
+        },
+      ];
     },
   },
 ];
@@ -315,32 +420,62 @@ export const swarmScene: Scene = ({ cast, rnd, agents, spawned }) => {
   }
   // Bodies need a poll to exist before their first beam: start the choreography a little later.
   const base = 2200;
-  beats.push({ at: base - 200, ev: ev('jarvis', `delegating to ${n} subagents`, { actor: jarvis, target: cast.hermes }) });
-  crew.forEach((name, i) => beats.push({ at: base + i * 700, ev: ev('jarvis', `${name}: ${TASK[name]}`, { actor: jarvis, target: id(name) }) }));
+  beats.push({
+    at: base - 200,
+    ev: ev('jarvis', `delegating to ${n} subagents`, { actor: jarvis, target: cast.hermes }),
+  });
+  crew.forEach((name, i) =>
+    beats.push({ at: base + i * 700, ev: ev('jarvis', `${name}: ${TASK[name]}`, { actor: jarvis, target: id(name) }) }),
+  );
   // Everyone does a little work on real services...
-  const targets = [cast.prometheus, cast.grafana, cast.komodo, cast.plex, cast.sonarr, cast.homeassistant].filter(Boolean) as string[];
+  const targets = [cast.prometheus, cast.grafana, cast.komodo, cast.plex, cast.sonarr, cast.homeassistant].filter(
+    Boolean,
+  ) as string[];
   const verbs = ['queried', 'inspected', 'read the config of', 'checked'];
   for (let round = 0; round < 3; round++) {
     crew.forEach((name, i) => {
       if (!targets.length) return;
-      beats.push({ at: base + 5000 + round * 6500 + i * 900 + num(rnd, 0, 600), ev: ev('jarvis', `${name} ${pick(rnd, verbs)} a service`, { actor: id(name), target: pick(rnd, targets) }) });
+      beats.push({
+        at: base + 5000 + round * 6500 + i * 900 + num(rnd, 0, 600),
+        ev: ev('jarvis', `${name} ${pick(rnd, verbs)} a service`, { actor: id(name), target: pick(rnd, targets) }),
+      });
     });
   }
   // ...and talk to each other: findings go forward along the crew.
   for (let i = 0; i + 1 < crew.length; i++) {
-    beats.push({ at: base + 12000 + i * 3500, ev: ev('jarvis', `${crew[i]} handed findings to ${crew[i + 1]}`, { actor: id(crew[i]), target: id(crew[i + 1]) }) });
+    beats.push({
+      at: base + 12000 + i * 3500,
+      ev: ev('jarvis', `${crew[i]} handed findings to ${crew[i + 1]}`, { actor: id(crew[i]), target: id(crew[i + 1]) }),
+    });
   }
-  if (crew.length >= 3) beats.push({ at: base + 24000, ev: ev('jarvis', `${crew[2]} sent feedback to ${crew[1]}`, { actor: id(crew[2]), target: id(crew[1]) }) });
+  if (crew.length >= 3)
+    beats.push({
+      at: base + 24000,
+      ev: ev('jarvis', `${crew[2]} sent feedback to ${crew[1]}`, { actor: id(crew[2]), target: id(crew[1]) }),
+    });
   // Reports back, one by one.
-  crew.forEach((name, i) => beats.push({ at: base + 30000 + i * 1500, ev: ev('jarvis', `${name} reported back`, { actor: id(name), target: jarvis }) }));
-  beats.push({ at: base + 30000 + crew.length * 1500 + 600, ev: ev('jarvis', 'all subagents finished', { actor: jarvis, target: cast.hermes }) });
+  crew.forEach((name, i) =>
+    beats.push({
+      at: base + 30000 + i * 1500,
+      ev: ev('jarvis', `${name} reported back`, { actor: id(name), target: jarvis }),
+    }),
+  );
+  beats.push({
+    at: base + 30000 + crew.length * 1500 + 600,
+    ev: ev('jarvis', 'all subagents finished', { actor: jarvis, target: cast.hermes }),
+  });
   return beats;
 };
 
 /** Profiles talking: the main agent asks a specialist, who answers. */
 const SPECIALISTS = [
   { name: 'homelab', ask: 'asked homelab to check the stack', answer: 'homelab answered', work: 'komodo' as const },
-  { name: 'coder', ask: 'asked coder to run the test suite', answer: 'coder reported a green build', work: 'hermes' as const },
+  {
+    name: 'coder',
+    ask: 'asked coder to run the test suite',
+    answer: 'coder reported a green build',
+    work: 'hermes' as const,
+  },
   { name: 'career', ask: 'asked career to refresh the shortlist', answer: 'career finished', work: 'honcho' as const },
 ];
 
@@ -360,7 +495,11 @@ export const profileScene: Scene = ({ cast, rnd, agents, spawned }) => {
   ];
 };
 
-const ALL_SCENES = [...SCENES, { name: 'swarm', weight: 3, run: swarmScene }, { name: 'profile', weight: 3, run: profileScene }];
+const ALL_SCENES = [
+  ...SCENES,
+  { name: 'swarm', weight: 3, run: swarmScene },
+  { name: 'profile', weight: 3, run: profileScene },
+];
 
 export function pickScene(rnd: () => number): { name: string; run: Scene } {
   const total = ALL_SCENES.reduce((n, s) => n + s.weight, 0);
@@ -417,7 +556,11 @@ export class Showtime {
 
   status(): ShowtimeStatus {
     if (!this.running) return { active: false };
-    return { active: true, secondsLeft: Math.max(0, Math.round((this.endsAt - this.now()) / 1000)), intensity: this.intensity };
+    return {
+      active: true,
+      secondsLeft: Math.max(0, Math.round((this.endsAt - this.now()) / 1000)),
+      intensity: this.intensity,
+    };
   }
 
   start(seconds = DEFAULT_SECONDS, intensity = 1): ShowtimeStatus {
@@ -487,7 +630,15 @@ export class Showtime {
       if (!metrics) continue;
       // Same id, kind, label and keys as the real body, so the stitcher folds this into it. Registered first, so these
       // numbers win over the real ones; status stays what the real source says (the worst of the two).
-      out.push({ id: e.id, kind: e.kind, label: e.label, status: 'ok', source: SOURCE_ID, ...(e.keys ? { keys: e.keys } : {}), metrics });
+      out.push({
+        id: e.id,
+        kind: e.kind,
+        label: e.label,
+        status: 'ok',
+        source: SOURCE_ID,
+        ...(e.keys ? { keys: e.keys } : {}),
+        metrics,
+      });
     }
     store.applyResult(SOURCE_ID, out, []);
     store.setSource({ id: SOURCE_ID, label: 'Showtime (synthetic data)', ok: true, lastOk: now });

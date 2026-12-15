@@ -41,4 +41,9 @@ export class HourlyGate {
   }
 }
 
-export const digestEvent = (source: string, text: string, target?: string): NewEvent => ({ source, level: 'info', text, ...(target ? { target } : {}) });
+export const digestEvent = (source: string, text: string, target?: string): NewEvent => ({
+  source,
+  level: 'info',
+  text,
+  ...(target ? { target } : {}),
+});

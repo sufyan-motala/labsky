@@ -46,13 +46,26 @@ export interface TautulliHistoryRow {
 export function historySeed(rows: TautulliHistoryRow[] = [], showTitles: boolean): NewEvent[] {
   const lines = rows.map((r): NewEvent & { ts?: number } => {
     const ts = toMs(r.stopped, 's');
-    return { source: 'tautulli', level: 'info', text: showTitles && r.full_title ? `stream ended: ${r.full_title}${r.friendly_name ? ` (${r.friendly_name})` : ''}` : 'stream ended', target: PLEX_ID, ...(ts ? { ts } : {}) };
+    return {
+      source: 'tautulli',
+      level: 'info',
+      text:
+        showTitles && r.full_title
+          ? `stream ended: ${r.full_title}${r.friendly_name ? ` (${r.friendly_name})` : ''}`
+          : 'stream ended',
+      target: PLEX_ID,
+      ...(ts ? { ts } : {}),
+    };
   });
   return newestOf(lines);
 }
 
 export const PLEX_ID = 'tautulli:plex';
-const DECISION: Record<string, string> = { 'direct play': 'direct play', copy: 'direct stream', transcode: 'transcode' };
+const DECISION: Record<string, string> = {
+  'direct play': 'direct play',
+  copy: 'direct stream',
+  transcode: 'transcode',
+};
 
 /** What the terminal may say about one session, worked out once per poll. */
 export interface SessionInfo {
@@ -83,7 +96,10 @@ const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: Entity; sessions: Map<string, SessionInfo>; streams: Entity[]; edges: Edge[] } {
+export function mapTautulli(
+  a: TautulliActivity,
+  opts: MapOpts = {},
+): { entity: Entity; sessions: Map<string, SessionInfo>; streams: Entity[]; edges: Edge[] } {
   const streams = Number(a.stream_count ?? a.sessions?.length ?? 0) || 0;
   const transcodes = Number(a.stream_count_transcode ?? 0) || 0;
   const sessions = new Map<string, SessionInfo>();
@@ -106,7 +122,9 @@ export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: 
       decision,
       state: s.state ?? 'playing',
       wan: s.location === 'wan',
-      hw: decision === 'transcode' && (truthy(s.transcode_hw_decoding) || truthy(s.transcode_hw_encoding) || truthy(s.transcode_hw_full_pipeline)),
+      hw:
+        decision === 'transcode' &&
+        (truthy(s.transcode_hw_decoding) || truthy(s.transcode_hw_encoding) || truthy(s.transcode_hw_full_pipeline)),
       bytesPerSec: Math.round(((Number(s.bandwidth) || 0) * 1000) / 8),
       mediaType: s.media_type ?? '',
     };
@@ -122,7 +140,14 @@ export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: 
         parent: PLEX_ID,
         category: 'media',
         metrics: { tx: info.bytesPerSec },
-        detail: [info.how, info.wan ? 'remote' : 'local', info.state !== 'playing' ? info.state : '', info.hw ? 'GPU' : ''].filter(Boolean).join(' · '),
+        detail: [
+          info.how,
+          info.wan ? 'remote' : 'local',
+          info.state !== 'playing' ? info.state : '',
+          info.hw ? 'GPU' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
       });
     }
   }
@@ -138,10 +163,17 @@ export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: 
     keys,
     weak: true, // a Plex container (if Docker sees one) stays the primary body; this adds streams to it
     category: 'media',
-    metrics: { streams, transcodes, tx: Math.round(((a.total_bandwidth ?? 0) * 1000) / 8), ...(plays !== undefined ? { playsToday: plays } : {}) },
+    metrics: {
+      streams,
+      transcodes,
+      tx: Math.round(((a.total_bandwidth ?? 0) * 1000) / 8),
+      ...(plays !== undefined ? { playsToday: plays } : {}),
+    },
     detail: streams
       ? [plural(streams, 'stream'), transcodes && plural(transcodes, 'transcode')].filter(Boolean).join(' · ')
-      : plays ? `idle · ${plural(plays, 'play')} today` : 'idle',
+      : plays
+        ? `idle · ${plural(plays, 'play')} today`
+        : 'idle',
   };
   if (opts.host) entity.parent = `key:host:${opts.host.toLowerCase()}`;
 
@@ -149,9 +181,22 @@ export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: 
   const edges: Edge[] = [];
   const all = [...sessions.values()];
   const wan = all.filter((i) => i.wan).reduce((n, i) => n + i.bytesPerSec, 0);
-  if (all.some((i) => i.wan)) edges.push({ id: 'tautulli:wan', from: 'key:core', to: PLEX_ID, kind: 'net', rate: wan || Math.round(((a.wan_bandwidth ?? 0) * 1000) / 8) });
+  if (all.some((i) => i.wan))
+    edges.push({
+      id: 'tautulli:wan',
+      from: 'key:core',
+      to: PLEX_ID,
+      kind: 'net',
+      rate: wan || Math.round(((a.wan_bandwidth ?? 0) * 1000) / 8),
+    });
   if (opts.host && all.some((i) => i.hw)) {
-    edges.push({ id: 'tautulli:gpu', from: PLEX_ID, to: `key:host:${opts.host.toLowerCase()}`, kind: 'flow', rate: all.filter((i) => i.hw).reduce((n, i) => n + i.bytesPerSec, 0) });
+    edges.push({
+      id: 'tautulli:gpu',
+      from: PLEX_ID,
+      to: `key:host:${opts.host.toLowerCase()}`,
+      kind: 'flow',
+      rate: all.filter((i) => i.hw).reduce((n, i) => n + i.bytesPerSec, 0),
+    });
   }
   return { entity, sessions, streams: bodies, edges };
 }
@@ -162,15 +207,33 @@ export function mapTautulli(a: TautulliActivity, opts: MapOpts = {}): { entity: 
  * transcode moves onto the GPU (beamed from Plex to the host when `host` is known). A remote viewer's start line is
  * beamed from the gateway, so you see them arrive through the internet.
  */
-export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: Map<string, SessionInfo>, showTitles: boolean, host?: string): NewEvent[] {
+export function sessionEvents(
+  prev: Map<string, SessionInfo> | undefined,
+  next: Map<string, SessionInfo>,
+  showTitles: boolean,
+  host?: string,
+): NewEvent[] {
   if (!prev) return [];
   const out: NewEvent[] = [];
-  const line = (text: string, extra: Partial<NewEvent> = {}): NewEvent => ({ source: 'tautulli', level: 'info', text, target: PLEX_ID, ...extra });
+  const line = (text: string, extra: Partial<NewEvent> = {}): NewEvent => ({
+    source: 'tautulli',
+    level: 'info',
+    text,
+    target: PLEX_ID,
+    ...extra,
+  });
   const who = (s: SessionInfo) => (showTitles && s.title ? ` (${s.title})` : '');
   for (const [k, s] of next) {
     const was = prev.get(k);
     if (!was) {
-      out.push(line(showTitles && s.title ? `stream started: ${s.title} (${s.how})${s.user ? ` · ${s.user}` : ''}` : `stream started (${s.how})`, s.wan ? { actor: 'key:core' } : {}));
+      out.push(
+        line(
+          showTitles && s.title
+            ? `stream started: ${s.title} (${s.how})${s.user ? ` · ${s.user}` : ''}`
+            : `stream started (${s.how})`,
+          s.wan ? { actor: 'key:core' } : {},
+        ),
+      );
       continue;
     }
     if (was.state !== s.state) {
@@ -178,8 +241,10 @@ export function sessionEvents(prev: Map<string, SessionInfo> | undefined, next: 
       else if (s.state === 'paused') out.push(line(`stream paused${who(s)}`));
       else if (s.state === 'playing') out.push(line(`stream resumed${who(s)}`));
     }
-    if (was.decision !== 'transcode' && s.decision === 'transcode') out.push(line(`stream switched to transcode (${s.how})${who(s)}`, { level: 'warn' }));
-    if (!was.hw && s.hw && host) out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:host:${host.toLowerCase()}` }));
+    if (was.decision !== 'transcode' && s.decision === 'transcode')
+      out.push(line(`stream switched to transcode (${s.how})${who(s)}`, { level: 'warn' }));
+    if (!was.hw && s.hw && host)
+      out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:host:${host.toLowerCase()}` }));
   }
   for (const [k, s] of prev) {
     if (next.has(k)) continue;
@@ -196,10 +261,22 @@ export interface RecentItem {
   full_title?: string;
 }
 
-const MEDIA_WORD: Record<string, string> = { movie: 'movie', show: 'show', season: 'season', episode: 'episode', artist: 'artist', album: 'album', track: 'track' };
+const MEDIA_WORD: Record<string, string> = {
+  movie: 'movie',
+  show: 'show',
+  season: 'season',
+  episode: 'episode',
+  artist: 'artist',
+  album: 'album',
+  track: 'track',
+};
 
 /** "new on Plex" lines for items not seen before. First call (prev undefined) is a silent baseline. Returns the new seen-set too. */
-export function recentEvents(prev: Set<string> | undefined, rows: RecentItem[], showTitles: boolean): { seen: Set<string>; events: NewEvent[] } {
+export function recentEvents(
+  prev: Set<string> | undefined,
+  rows: RecentItem[],
+  showTitles: boolean,
+): { seen: Set<string>; events: NewEvent[] } {
   const seen = new Set(rows.map((r) => String(r.rating_key ?? '')).filter(Boolean));
   if (!prev) return { seen, events: [] };
   const events = rows
@@ -208,17 +285,24 @@ export function recentEvents(prev: Set<string> | undefined, rows: RecentItem[], 
     .map((r): NewEvent => {
       const name = r.grandparent_title ? `${r.grandparent_title} · ${r.title ?? ''}` : (r.full_title ?? r.title ?? '');
       const word = MEDIA_WORD[r.media_type ?? ''] ?? 'item';
-      return { source: 'tautulli', level: 'info', text: showTitles && name ? `new on Plex: ${name}` : `new ${word} added to Plex`, target: PLEX_ID };
+      return {
+        source: 'tautulli',
+        level: 'info',
+        text: showTitles && name ? `new on Plex: ${name}` : `new ${word} added to Plex`,
+        target: PLEX_ID,
+      };
     });
   return { seen: new Set([...prev, ...seen]), events };
 }
 
 const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
 const PLAYS_EVERY_MS = 300_000;
-const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const localDay = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
-  const api = (cmd: string, extra = '') => `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=${cmd}${extra}`;
+  const api = (cmd: string, extra = '') =>
+    `${baseUrl(cfg.url)}/api/v2?apikey=${encodeURIComponent(cfg.apiKey)}&cmd=${cmd}${extra}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: Map<string, SessionInfo> | undefined;
   let seen: Set<string> | undefined;
@@ -231,7 +315,8 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       const r = (await getJson<Envelope>(api('get_activity'), signal, 'tautulli')).response;
-      if (r?.result !== 'success' || !r.data) throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
+      if (r?.result !== 'success' || !r.data)
+        throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
       const now = Date.now();
       // Optional extras never fail the poll: a Tautulli that lacks them still shows streams.
       const optional = async <T>(url: string): Promise<T | undefined> => {
@@ -244,17 +329,23 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       };
       if (!prev) {
         // First successful poll: replay the latest finished streams.
-        const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(api('get_history', '&length=5'));
+        const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(
+          api('get_history', '&length=5'),
+        );
         for (const e of historySeed(h?.response?.data?.data, cfg.showTitles)) emit?.(e);
       }
       if (now - playsAt >= PLAYS_EVERY_MS) {
         playsAt = now;
-        const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(api('get_history', `&length=1&after=${localDay()}`));
+        const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(
+          api('get_history', `&length=1&after=${localDay()}`),
+        );
         if (typeof h?.response?.data?.recordsFiltered === 'number') plays = h.response.data.recordsFiltered;
       }
       if (now - recentAt >= RECENT_EVERY_MS) {
         recentAt = now;
-        const ra = await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(api('get_recently_added', '&count=10'));
+        const ra = await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
+          api('get_recently_added', '&count=10'),
+        );
         const rows = ra?.response?.data?.recently_added;
         if (rows) {
           const res = recentEvents(seen, rows, cfg.showTitles);
@@ -262,7 +353,12 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
           for (const e of res.events) emit?.(e);
         }
       }
-      const { entity, sessions, streams, edges } = mapTautulli(r.data, { container: cfg.container, host: cfg.host, showTitles: cfg.showTitles, playsToday: plays });
+      const { entity, sessions, streams, edges } = mapTautulli(r.data, {
+        container: cfg.container,
+        host: cfg.host,
+        showTitles: cfg.showTitles,
+        playsToday: plays,
+      });
       for (const e of sessionEvents(prev, sessions, cfg.showTitles, cfg.host)) emit?.(e);
       prev = sessions;
       return { entities: [entity, ...streams], edges };

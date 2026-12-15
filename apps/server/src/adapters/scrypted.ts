@@ -31,7 +31,11 @@ export interface LoginReply {
  * One JSON request. `rejectUnauthorized: false` is set on this single request when the URL is https: Scrypted's
  * default certificate is self-signed. Error text never includes the URL, headers or body.
  */
-export function requestJson(url: string, signal: AbortSignal, opts: { method?: 'GET' | 'POST'; body?: unknown } = {}): Promise<{ status: number; json: unknown }> {
+export function requestJson(
+  url: string,
+  signal: AbortSignal,
+  opts: { method?: 'GET' | 'POST'; body?: unknown } = {},
+): Promise<{ status: number; json: unknown }> {
   return new Promise((resolve, reject) => {
     let u: URL;
     try {
@@ -47,7 +51,10 @@ export function requestJson(url: string, signal: AbortSignal, opts: { method?: '
       {
         method: opts.method ?? 'GET',
         signal,
-        headers: { accept: 'application/json', ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}) },
+        headers: {
+          accept: 'application/json',
+          ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}),
+        },
         ...(u.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
@@ -67,7 +74,9 @@ export function requestJson(url: string, signal: AbortSignal, opts: { method?: '
         });
       },
     );
-    req.on('error', (err: Error & { code?: string }) => reject(new Error(signal.aborted ? 'scrypted: timed out' : `scrypted: ${err.code ?? err.message}`)));
+    req.on('error', (err: Error & { code?: string }) =>
+      reject(new Error(signal.aborted ? 'scrypted: timed out' : `scrypted: ${err.code ?? err.message}`)),
+    );
     if (payload) req.write(payload);
     req.end();
   });
@@ -103,7 +112,9 @@ export function scryptedAdapter(cfg: Config['scrypted']): Adapter {
     label: 'Scrypted',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
-      const r = canLogin ? await requestJson(`${base}/login`, signal, { method: 'POST', body: { username: cfg.user, password: secret } }) : await requestJson(`${base}/login`, signal);
+      const r = canLogin
+        ? await requestJson(`${base}/login`, signal, { method: 'POST', body: { username: cfg.user, password: secret } })
+        : await requestJson(`${base}/login`, signal);
       if (r.status >= 500) throw new Error(`scrypted: HTTP ${r.status}`);
       if (!r.json || typeof r.json !== 'object') throw new Error('scrypted: unexpected response');
       // the authorization token in a successful reply is dropped here, never kept or logged

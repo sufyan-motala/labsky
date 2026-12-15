@@ -16,9 +16,11 @@ import {
 
 // One real poll against a lab Prometheus (node_exporter x3, cAdvisor, nvidia_gpu_exporter, unpoller, blackbox,
 // Technitium), anonymised: 10.20.0.0/24, locally administered MACs, generic names.
-const load = (): PromData => JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8')) as PromData;
+const load = (): PromData =>
+  JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8')) as PromData;
 const index = (ents: Entity[]) => new Map(ents.map((e) => [e.id, e]));
-const val = (list: PromSeries[] | undefined, pred: (m: Record<string, string>) => boolean) => Number(list!.find((s) => pred(s.metric))!.value[1]);
+const val = (list: PromSeries[] | undefined, pred: (m: Record<string, string>) => boolean) =>
+  Number(list!.find((s) => pred(s.metric))!.value[1]);
 
 test('helpers: ipOf, shortName, clientLabel', () => {
   assert.equal(ipOf('10.0.0.2:9100'), '10.0.0.2');
@@ -44,7 +46,10 @@ test('queries: a fixed handful, host label threaded through, label name sanitise
 test('node_exporter: one host per nodename with merge keys and metrics', () => {
   const { entities } = mapPrometheus(load());
   const hosts = entities.filter((e) => e.kind === 'host');
-  assert.deepEqual(hosts.map((h) => h.id), ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus']);
+  assert.deepEqual(
+    hosts.map((h) => h.id),
+    ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus'],
+  );
   const atlas = index(entities).get('prom:host:atlas')!;
   assert.deepEqual(atlas.keys, ['host:atlas', 'ip:10.20.0.201']);
   assert.equal(atlas.status, 'ok');
@@ -81,7 +86,8 @@ test('nvidia: unlabelled GPU goes to the only host, or is skipped when there are
   const data = load();
   for (const s of data.gpu!) delete s.metric.host;
   const several = index(mapPrometheus(data).entities);
-  for (const id of ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus']) assert.ok(!('gpuTemp' in several.get(id)!.metrics!));
+  for (const id of ['prom:host:atlas', 'prom:host:kiosk', 'prom:host:nimbus'])
+    assert.ok(!('gpuTemp' in several.get(id)!.metrics!));
   data.nodeInfo = data.nodeInfo!.filter((s) => s.metric.nodename === 'kiosk');
   assert.ok('gpuTemp' in index(mapPrometheus(data).entities).get('prom:host:kiosk')!.metrics!);
 });
@@ -147,8 +153,14 @@ test('UniFi: gateway is the core with WAN rates; devices and clients hang off it
   const phone = clients.find((c) => c.label === 'MacBookPro')!;
   assert.equal(phone.parent, ap.id);
   // UniFi's "transmit" is toward the client, i.e. the client's download.
-  assert.equal(phone.metrics!.rx, Math.round(val(data.unifiClients, (m) => m.lsky_m === 'rx' && m.name === 'MacBookPro')));
-  assert.ok(clients.every((c) => !/^([0-9a-f]{2}:){5}/.test(c.label)), 'MAC-named clients get a vendor label');
+  assert.equal(
+    phone.metrics!.rx,
+    Math.round(val(data.unifiClients, (m) => m.lsky_m === 'rx' && m.name === 'MacBookPro')),
+  );
+  assert.ok(
+    clients.every((c) => !/^([0-9a-f]{2}:){5}/.test(c.label)),
+    'MAC-named clients get a vendor label',
+  );
 
   // Two of the clients are our node_exporter hosts: links to them, not duplicate client bodies.
   assert.ok(!clients.some((c) => c.keys!.includes('ip:10.20.0.201') || c.keys!.includes('ip:10.20.0.2')));
@@ -218,7 +230,10 @@ test('transitions: silent baseline, then state changes and new clients, capped p
 
   for (const s of data.probes!) if (s.metric.instance === '1.1.1.1' && s.metric.lsky_m === 'up') s.value[1] = '0';
   data.down = [{ metric: { job: 'node', instance: '10.20.0.2:9100' }, value: [0, '0'] }];
-  data.unifiClients!.push({ metric: { lsky_m: 'rx', mac: '02:00:00:00:99:99', name: 'New-Laptop', ap_name: 'UAP-nanoHD' }, value: [0, '10'] });
+  data.unifiClients!.push({
+    metric: { lsky_m: 'rx', mac: '02:00:00:00:99:99', name: 'New-Laptop', ap_name: 'UAP-nanoHD' },
+    value: [0, '10'],
+  });
   const evs = transitions(st, mapPrometheus(data).entities);
   assert.deepEqual(
     evs.map((e) => [e.level, e.text, e.target]),
@@ -276,7 +291,13 @@ test('cAdvisor: queries exclude nameless and path-like cgroups; containers are c
   assert.match(q, /name!~"\.\*\/\.\*\|\[0-9a-f\]\{64\}"/);
   const data = load();
   data.cadvisor = data.cadvisor!.filter((s) => s.metric.lsky_m === 'cores');
-  for (let i = 0; i < 120; i++) data.cadvisor.push(ser({ lsky_m: 'memBytes', name: `c${String(i).padStart(3, '0')}`, instance: 'x:1', job: 'cadvisor', host: 'atlas' }, 1000 + i));
+  for (let i = 0; i < 120; i++)
+    data.cadvisor.push(
+      ser(
+        { lsky_m: 'memBytes', name: `c${String(i).padStart(3, '0')}`, instance: 'x:1', job: 'cadvisor', host: 'atlas' },
+        1000 + i,
+      ),
+    );
   const svcs = mapPrometheus(data).entities.filter((e) => e.id.startsWith('prom:svc:'));
   assert.equal(svcs.length, 80);
   assert.ok(svcs.some((e) => e.label === 'c119') && !svcs.some((e) => e.label === 'c000'));
@@ -284,7 +305,8 @@ test('cAdvisor: queries exclude nameless and path-like cgroups; containers are c
 
 test('UniFi: clients are anonymous by default, capped busiest-first, still all counted', () => {
   const data = load();
-  const named = data.unifiClients!.find((s) => s.metric.name && !/^([0-9a-f]{2}:){5}/i.test(s.metric.name))!.metric.name;
+  const named = data.unifiClients!.find((s) => s.metric.name && !/^([0-9a-f]{2}:){5}/i.test(s.metric.name))!.metric
+    .name;
   const plain = mapPrometheus(data);
   const labels = plain.entities.filter((e) => e.kind === 'client').map((e) => e.label);
   assert.ok(!labels.includes(named), 'hostname hidden by default');
@@ -294,10 +316,19 @@ test('UniFi: clients are anonymous by default, capped busiest-first, still all c
   const shown = capped.entities.filter((e) => e.kind === 'client');
   assert.equal(shown.length, 2);
   assert.equal(capped.clientIds.length, plain.clientIds.length, 'all clients tracked');
-  assert.equal(capped.entities.find((e) => e.kind === 'core')!.metrics!.clients, plain.entities.find((e) => e.kind === 'core')!.metrics!.clients);
+  assert.equal(
+    capped.entities.find((e) => e.kind === 'core')!.metrics!.clients,
+    plain.entities.find((e) => e.kind === 'core')!.metrics!.clients,
+  );
   const rate = (e: Entity) => (e.metrics!.rx ?? 0) + (e.metrics!.tx ?? 0);
-  const all = plain.entities.filter((e) => e.kind === 'client').map(rate).sort((a, b) => b - a);
-  assert.deepEqual(shown.map(rate).sort((a, b) => b - a), all.slice(0, 2));
+  const all = plain.entities
+    .filter((e) => e.kind === 'client')
+    .map(rate)
+    .sort((a, b) => b - a);
+  assert.deepEqual(
+    shown.map(rate).sort((a, b) => b - a),
+    all.slice(0, 2),
+  );
 });
 
 test('transitions: the client display cap cannot fake a join', () => {
@@ -306,13 +337,17 @@ test('transitions: the client display cap cannot fake a join', () => {
   const first = mapPrometheus(data, { maxClients: 1 });
   transitions(st, first.entities, 5, first.clientIds);
   const second = mapPrometheus(data, { maxClients: 2 }); // one more client now fits on screen
-  assert.deepEqual(transitions(st, second.entities, 5, second.clientIds).filter((e) => /joined/.test(e.text)), []);
+  assert.deepEqual(
+    transitions(st, second.entities, 5, second.clientIds).filter((e) => /joined/.test(e.text)),
+    [],
+  );
 });
 
 test('blackbox: probes are capped, failing ones always kept', () => {
   const data = load();
   data.probes = [];
-  for (let i = 0; i < 100; i++) data.probes.push(ser({ lsky_m: 'up', job: 'ping', instance: `10.9.0.${i}` }, i === 99 ? 0 : 1));
+  for (let i = 0; i < 100; i++)
+    data.probes.push(ser({ lsky_m: 'up', job: 'ping', instance: `10.9.0.${i}` }, i === 99 ? 0 : 1));
   const probes = mapPrometheus(data).entities.filter((e) => e.kind === 'probe');
   assert.equal(probes.length, 60);
   assert.ok(probes.some((e) => e.id === 'prom:probe:ping/10.9.0.99' && e.status === 'crit'));
@@ -321,7 +356,10 @@ test('blackbox: probes are capped, failing ones always kept', () => {
 test('UniFi: devices are capped but the gateway always survives', () => {
   const data = load();
   const base = data.unifiDevices![0].metric;
-  for (let i = 0; i < 60; i++) data.unifiDevices!.push(ser({ ...base, name: `zz-sw-${i}`, mac: `02:aa:00:00:00:${String(i).padStart(2, '0')}`, type: 'usw' }));
+  for (let i = 0; i < 60; i++)
+    data.unifiDevices!.push(
+      ser({ ...base, name: `zz-sw-${i}`, mac: `02:aa:00:00:00:${String(i).padStart(2, '0')}`, type: 'usw' }),
+    );
   const { entities } = mapPrometheus(data);
   assert.equal(entities.filter((e) => e.kind === 'device').length, 40);
   assert.equal(entities.filter((e) => e.kind === 'core').length, 1);
@@ -329,13 +367,22 @@ test('UniFi: devices are capped but the gateway always survives', () => {
 
 test('host temperature prefers CPU chips and only then falls back to the hottest sensor', () => {
   const t = (buildQueries().node as string).split('\n').join(' ');
-  assert.match(t, /node_hwmon_temp_celsius\{chip=~"platform_coretemp\.\*\|\.\*k10temp\.\*\|\.\*cpu_thermal\.\*\|thermal_thermal_zone\.\*"\} > 5 < 120\) or max by/);
+  assert.match(
+    t,
+    /node_hwmon_temp_celsius\{chip=~"platform_coretemp\.\*\|\.\*k10temp\.\*\|\.\*cpu_thermal\.\*\|thermal_thermal_zone\.\*"\} > 5 < 120\) or max by/,
+  );
 });
 
-test('UniFi: live SNMP WAN counters (snmp-exporter) win over unpoller\'s 20 s controller rate', () => {
-  assert.match(buildQueries().unifi, /rate\(ifHCInOctets\[15s\]\) and on \(ifDescr\) label_replace\(unpoller_device_wan_receive_rate_bytes/);
+test("UniFi: live SNMP WAN counters (snmp-exporter) win over unpoller's 20 s controller rate", () => {
+  assert.match(
+    buildQueries().unifi,
+    /rate\(ifHCInOctets\[15s\]\) and on \(ifDescr\) label_replace\(unpoller_device_wan_receive_rate_bytes/,
+  );
   const data = load();
-  data.unifi!.push({ metric: { lsky_m: 'snmpWanRx' }, value: [1797126508.9, '123456.4'] }, { metric: { lsky_m: 'snmpWanTx' }, value: [1797126508.9, '789.6'] });
+  data.unifi!.push(
+    { metric: { lsky_m: 'snmpWanRx' }, value: [1797126508.9, '123456.4'] },
+    { metric: { lsky_m: 'snmpWanTx' }, value: [1797126508.9, '789.6'] },
+  );
   const core = index(mapPrometheus(data, { clientNames: true }).entities).get('prom:core')!;
   assert.equal(core.metrics!.rx, 123456);
   assert.equal(core.metrics!.tx, 790);
@@ -346,7 +393,10 @@ test('UniFi: SNMP cpu and temperature (matched by device name) win over unpoller
   const base = mapPrometheus(load(), { clientNames: true }).entities;
   const data = load();
   const gw = data.unifiDevices!.find((s) => /^(udm|ugw|usg|uxg|ucg|udr|uck)/i.test(s.metric.type ?? ''))!.metric.name;
-  data.unifi!.push({ metric: { lsky_m: 'snmpCpu', name: gw }, value: [1797126508.9, '0.4321'] }, { metric: { lsky_m: 'snmpTemp', name: gw }, value: [1797126508.9, '61.25'] });
+  data.unifi!.push(
+    { metric: { lsky_m: 'snmpCpu', name: gw }, value: [1797126508.9, '0.4321'] },
+    { metric: { lsky_m: 'snmpTemp', name: gw }, value: [1797126508.9, '61.25'] },
+  );
   const core = index(mapPrometheus(data, { clientNames: true }).entities).get('prom:core')!;
   assert.equal(core.metrics!.cpu, 0.432);
   assert.equal(core.metrics!.temp, 61.3);

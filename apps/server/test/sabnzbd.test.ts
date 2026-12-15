@@ -30,19 +30,33 @@ test('sabnzbd: downloading queue -> dl bytes/s and a short detail', () => {
 
 test('sabnzbd: finished downloads become events, no names by default', () => {
   const first = historyEvents(undefined, history.slots, false);
-  assert.deepEqual(first.events.map((e) => e.text), ['download failed (700 MB)', 'download finished (4.2 GB)'], 'first poll seeds, oldest first');
-  assert.deepEqual(first.events.map((e) => e.ts), [1765570000000, 1765580000000], 'with their real completion times');
+  assert.deepEqual(
+    first.events.map((e) => e.text),
+    ['download failed (700 MB)', 'download finished (4.2 GB)'],
+    'first poll seeds, oldest first',
+  );
+  assert.deepEqual(
+    first.events.map((e) => e.ts),
+    [1765570000000, 1765580000000],
+    'with their real completion times',
+  );
   assert.deepEqual(historyEvents(first.seen, history.slots, false).events, [], 'seeded items never repeat');
   const { events, seen } = historyEvents(new Set(), history.slots, false);
-  assert.deepEqual(events.map((e) => [e.level, e.text, e.target]), [
-    ['info', 'download finished (4.2 GB)', 'sabnzbd:sabnzbd'],
-    ['warn', 'download failed (700 MB)', 'sabnzbd:sabnzbd'],
-  ]);
+  assert.deepEqual(
+    events.map((e) => [e.level, e.text, e.target]),
+    [
+      ['info', 'download finished (4.2 GB)', 'sabnzbd:sabnzbd'],
+      ['warn', 'download failed (700 MB)', 'sabnzbd:sabnzbd'],
+    ],
+  );
   for (const e of events) assert.doesNotMatch(e.text, /Example|ISO/);
   assert.equal(seen.size, 2, 'still extracting: not final yet');
   assert.deepEqual(historyEvents(seen, history.slots, false).events, [], 'each item once');
   const done = history.slots!.map((s) => (s.status === 'Extracting' ? { ...s, status: 'Completed' } : s));
-  assert.deepEqual(historyEvents(seen, done, false).events.map((e) => e.text), ['download finished (1.0 GB)']);
+  assert.deepEqual(
+    historyEvents(seen, done, false).events.map((e) => e.text),
+    ['download finished (1.0 GB)'],
+  );
   assert.deepEqual(historyEvents(new Set(), empty.slots, false).events, []);
 });
 

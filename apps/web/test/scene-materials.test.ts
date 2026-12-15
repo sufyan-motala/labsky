@@ -5,7 +5,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AdditiveBlending, BackSide, Color, DoubleSide, MeshBasicMaterial, ShaderMaterial, Texture } from 'three';
 import {
-  U, bodyMaterial, edgeMaterial, glowMaterial, haloMaterial, orbitDustMaterial, rippleMaterial, skyMaterial, starMaterial, sunMaterial, wanMaterial,
+  U,
+  bodyMaterial,
+  edgeMaterial,
+  glowMaterial,
+  haloMaterial,
+  orbitDustMaterial,
+  rippleMaterial,
+  skyMaterial,
+  starMaterial,
+  sunMaterial,
+  wanMaterial,
 } from '../src/scene/materials.ts';
 
 const keys = (m: ShaderMaterial) => Object.keys(m.uniforms).sort();
@@ -25,9 +35,15 @@ function declared(m: ShaderMaterial): Set<string> {
 }
 
 const all: Array<[string, () => ShaderMaterial]> = [
-  ['orbitDust', orbitDustMaterial], ['glow', () => glowMaterial()], ['star', starMaterial], ['wan', wanMaterial],
-  ['body', bodyMaterial], ['ripple', () => rippleMaterial()], ['halo', () => haloMaterial(new Color('#fff'), 3, 1, 1.2)],
-  ['sun', sunMaterial], ['edge', edgeMaterial],
+  ['orbitDust', orbitDustMaterial],
+  ['glow', () => glowMaterial()],
+  ['star', starMaterial],
+  ['wan', wanMaterial],
+  ['body', bodyMaterial],
+  ['ripple', () => rippleMaterial()],
+  ['halo', () => haloMaterial(new Color('#fff'), 3, 1, 1.2)],
+  ['sun', sunMaterial],
+  ['edge', edgeMaterial],
 ];
 
 test('every shader material has a main() in both stages and the colour-space tail', () => {
@@ -50,13 +66,21 @@ test('every uniform a shader declares has a value, and every non-shared uniform 
     // Built-ins three injects (modelViewMatrix, ...) are not `uniform` lines in our source, so the sets compare directly.
     for (const d of decl) assert.ok(d in m.uniforms, `${name}: declares ${d} but provides no value`);
     // The shared set U is spread into most materials; not every shader reads every shared uniform.
-    for (const k of Object.keys(m.uniforms)) assert.ok(decl.has(k) || k in U, `${name}: provides ${k} but no shader declares it`);
+    for (const k of Object.keys(m.uniforms))
+      assert.ok(decl.has(k) || k in U, `${name}: provides ${k} but no shader declares it`);
   }
 });
 
 test('shared uniforms U: one object per key, reused (not copied) by the point/sprite materials', () => {
   assert.deepEqual(Object.keys(U).sort(), SHARED);
-  for (const make of [orbitDustMaterial, () => glowMaterial(), starMaterial, wanMaterial, bodyMaterial, () => rippleMaterial()]) {
+  for (const make of [
+    orbitDustMaterial,
+    () => glowMaterial(),
+    starMaterial,
+    wanMaterial,
+    bodyMaterial,
+    () => rippleMaterial(),
+  ]) {
     const m = make();
     for (const k of SHARED) assert.equal(m.uniforms[k], U[k as keyof typeof U], k);
   }

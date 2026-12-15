@@ -34,11 +34,15 @@ export function updateLinks(uni: UniverseState): void {
       const z = a.z * w0 + cz * w1 + b.z * w2;
       if (sgi > 0) {
         const o = base + (sgi - 1) * 6 + 3;
-        lp[o] = x; lp[o + 1] = y; lp[o + 2] = z;
+        lp[o] = x;
+        lp[o + 1] = y;
+        lp[o + 2] = z;
       }
       if (sgi < segs) {
         const o = base + sgi * 6;
-        lp[o] = x; lp[o + 1] = y; lp[o + 2] = z;
+        lp[o] = x;
+        lp[o + 1] = y;
+        lp[o + 2] = z;
       }
     }
   }

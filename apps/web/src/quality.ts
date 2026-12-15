@@ -36,11 +36,91 @@ export interface TierSpec {
 }
 
 export const TIERS: readonly TierSpec[] = [
-  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, glow: 0.7, dust: 1, stars: 1, wan: 700, edgeSegs: 18, trailSegs: 64, sun: [32, 16], ring: 128, downloads: 220, packets: 900, dtSmooth: 0 },
-  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.5, glow: 0.7, dust: 1.5, stars: 1.5, wan: 1000, edgeSegs: 24, trailSegs: 96, sun: [48, 24], ring: 160, downloads: 300, packets: 1200, dtSmooth: 0 },
-  { prCap: 1.5, prMin: 0, msaa: 0, bloom: 0.6, glow: 0.7, dust: 1.75, stars: 1.75, wan: 1200, edgeSegs: 32, trailSegs: 128, sun: [64, 32], ring: 192, downloads: 300, packets: 1200, dtSmooth: 0.7 },
-  { prCap: 2, prMin: 1, msaa: 2, bloom: 0.75, glow: 0.7, dust: 2.5, stars: 2.5, wan: 1700, edgeSegs: 40, trailSegs: 144, sun: [80, 40], ring: 224, downloads: 460, packets: 1900, dtSmooth: 0.75 },
-  { prCap: 2, prMin: 1.5, msaa: 4, bloom: 1, glow: 0.78, dust: 3.75, stars: 3.5, wan: 2600, edgeSegs: 56, trailSegs: 192, sun: [128, 64], ring: 320, downloads: 600, packets: 2600, dtSmooth: 0.85 },
+  {
+    prCap: 1.5,
+    prMin: 0,
+    msaa: 0,
+    bloom: 0.5,
+    glow: 0.7,
+    dust: 1,
+    stars: 1,
+    wan: 700,
+    edgeSegs: 18,
+    trailSegs: 64,
+    sun: [32, 16],
+    ring: 128,
+    downloads: 220,
+    packets: 900,
+    dtSmooth: 0,
+  },
+  {
+    prCap: 1.5,
+    prMin: 0,
+    msaa: 0,
+    bloom: 0.5,
+    glow: 0.7,
+    dust: 1.5,
+    stars: 1.5,
+    wan: 1000,
+    edgeSegs: 24,
+    trailSegs: 96,
+    sun: [48, 24],
+    ring: 160,
+    downloads: 300,
+    packets: 1200,
+    dtSmooth: 0,
+  },
+  {
+    prCap: 1.5,
+    prMin: 0,
+    msaa: 0,
+    bloom: 0.6,
+    glow: 0.7,
+    dust: 1.75,
+    stars: 1.75,
+    wan: 1200,
+    edgeSegs: 32,
+    trailSegs: 128,
+    sun: [64, 32],
+    ring: 192,
+    downloads: 300,
+    packets: 1200,
+    dtSmooth: 0.7,
+  },
+  {
+    prCap: 2,
+    prMin: 1,
+    msaa: 2,
+    bloom: 0.75,
+    glow: 0.7,
+    dust: 2.5,
+    stars: 2.5,
+    wan: 1700,
+    edgeSegs: 40,
+    trailSegs: 144,
+    sun: [80, 40],
+    ring: 224,
+    downloads: 460,
+    packets: 1900,
+    dtSmooth: 0.75,
+  },
+  {
+    prCap: 2,
+    prMin: 1.5,
+    msaa: 4,
+    bloom: 1,
+    glow: 0.78,
+    dust: 3.75,
+    stars: 3.5,
+    wan: 2600,
+    edgeSegs: 56,
+    trailSegs: 192,
+    sun: [128, 64],
+    ring: 320,
+    downloads: 600,
+    packets: 2600,
+    dtSmooth: 0.85,
+  },
 ];
 
 /**
@@ -61,7 +141,9 @@ export const POINT_CAP = 150000;
 export const BELT_CAP = 20000; // total asteroid-belt points across all disks
 export function pointBudget(t: TierSpec, disks = 60): number {
   const belt = Math.min(Math.round(160 * t.dust) * disks, BELT_CAP);
-  return Math.round(13000 * t.dust + belt + 2720 * t.dust + 2600 * 1.6 * t.stars + t.wan + t.packets + t.downloads + 2500);
+  return Math.round(
+    13000 * t.dust + belt + 2720 * t.dust + 2600 * 1.6 * t.stars + t.wan + t.packets + t.downloads + 2500,
+  );
 }
 
 export interface Effective {
@@ -169,7 +251,8 @@ export interface Choice {
 /** Parses ?q= (0..4 | auto) and ?qmax= (0..4). A fixed ?q disables the governor. */
 export function parseChoice(q: string | null, qmax: string | null, picked: Tier, stored: Tier | null): Choice {
   const max = qmax !== null && /^[0-4]$/.test(qmax) ? (Number(qmax) as Tier) : MAX_TIER;
-  if (q !== null && /^[0-4]$/.test(q)) return { tier: Math.min(Number(q), MAX_TIER) as Tier, auto: false, max: MAX_TIER };
+  if (q !== null && /^[0-4]$/.test(q))
+    return { tier: Math.min(Number(q), MAX_TIER) as Tier, auto: false, max: MAX_TIER };
   const start = stored ?? picked;
   return { tier: clampTier(Math.min(start, max)), auto: true, max };
 }
@@ -238,7 +321,13 @@ export function stats(g: GovState, now: number, windowMs: number): Stats {
   const iv = g.intervals.filter((x) => x[0] >= from).map((x) => x[1]);
   const cs = g.costs.filter((x) => x[0] >= from).map((x) => x[1]);
   const mean = iv.length ? iv.reduce((a, b) => a + b, 0) / iv.length : 0;
-  return { frames: iv.length, fps: mean ? 1000 / mean : 0, p95: percentile(iv, 0.95), costP95: percentile(cs, 0.95), costs: cs.length };
+  return {
+    frames: iv.length,
+    fps: mean ? 1000 / mean : 0,
+    p95: percentile(iv, 0.95),
+    costP95: percentile(cs, 0.95),
+    costs: cs.length,
+  };
 }
 
 /**
@@ -270,7 +359,14 @@ export function governorStep(g: GovState, now: number, interval: number, cost?: 
   if (next <= g.max && next <= MAX_TIER && now - g.since >= GOV.upMinGapMs && spanMs >= GOV.windowMs - 250) {
     if (g.banned[next] || now < g.retryAt[next]) return null;
     const s = stats(g, now, GOV.windowMs);
-    if (s.frames >= GOV.minFrames && s.costs >= GOV.minCostSamples && s.costP95 < GOV.upCostP95 && s.p95 <= 18.5 && s.fps >= 57 && slowFrac(g, now) < GOV.upSlowFrac)
+    if (
+      s.frames >= GOV.minFrames &&
+      s.costs >= GOV.minCostSamples &&
+      s.costP95 < GOV.upCostP95 &&
+      s.p95 <= 18.5 &&
+      s.fps >= 57 &&
+      slowFrac(g, now) < GOV.upSlowFrac
+    )
       return move(g, now, next as Tier, false);
   }
   return null;
@@ -339,7 +435,14 @@ export function ladderPixelRatio(pr: number): number {
  * Whether the legacy ladder samples this frame. It also counts start-up hitches (shader compile, first rebuild); under the
  * governor those are not a verdict, so it waits out a warm-up first (a fixed ?q=0 keeps the original behaviour byte for byte).
  */
-export function ladderSamples(adaptive: boolean, tier: Tier, dtMs: number, auto: boolean, sinceStart: number, sinceTier: number): boolean {
+export function ladderSamples(
+  adaptive: boolean,
+  tier: Tier,
+  dtMs: number,
+  auto: boolean,
+  sinceStart: number,
+  sinceTier: number,
+): boolean {
   return adaptive && tier === 0 && dtMs < 1000 && (!auto || (sinceStart > 20000 && sinceTier > 8000));
 }
 

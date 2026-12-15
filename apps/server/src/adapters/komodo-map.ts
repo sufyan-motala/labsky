@@ -116,7 +116,8 @@ export function openAlertLevels(alerts: KomodoAlertItem[]): Map<string, 'warn' |
   return out;
 }
 
-const frac = (v: number | undefined, total: number | undefined) => (v !== undefined && total ? Math.min(1, Math.max(0, v / total)) : undefined);
+const frac = (v: number | undefined, total: number | undefined) =>
+  v !== undefined && total ? Math.min(1, Math.max(0, v / total)) : undefined;
 
 export function mapServers(servers: KomodoServerItem[], alerts: Map<string, 'warn' | 'crit'> = new Map()): Entity[] {
   return servers.map((s) => {
@@ -176,7 +177,16 @@ export interface UpdateLine extends NewEvent {
   updateId: string;
 }
 
-const PAST: Record<string, string> = { deploy: 'deployed', destroy: 'destroyed', pull: 'pulled', restart: 'restarted', start: 'started', stop: 'stopped', pause: 'paused', unpause: 'unpaused' };
+const PAST: Record<string, string> = {
+  deploy: 'deployed',
+  destroy: 'destroyed',
+  pull: 'pulled',
+  restart: 'restarted',
+  start: 'started',
+  stop: 'stopped',
+  pause: 'paused',
+  unpause: 'unpaused',
+};
 
 function lineFor(u: KomodoUpdateItem, name: string, phase: 'started' | 'done'): UpdateLine | undefined {
   const verb = opVerb(u.operation);
@@ -184,7 +194,8 @@ function lineFor(u: KomodoUpdateItem, name: string, phase: 'started' | 'done'): 
   const base = { source: 'komodo', target: stackId(name), ts: u.start_ts, updateId: u.id };
   if (phase === 'started') return { ...base, level: 'info', text: `${name}: ${verb} started` };
   // A deploy that lands is a golden comet from Komodo to the stack; one that fails is a supernova on it.
-  if (u.success === false) return { ...base, level: verb === 'deploy' ? 'crit' : 'warn', text: `${name}: ${verb} failed` };
+  if (u.success === false)
+    return { ...base, level: verb === 'deploy' ? 'crit' : 'warn', text: `${name}: ${verb} failed` };
   return verb === 'deploy'
     ? { ...base, level: 'info', text: `${name}: ${PAST[verb]}`, actor: '~komodo', fx: 'deploy' }
     : { ...base, level: 'info', text: `${name}: ${PAST[verb]}` };
@@ -218,7 +229,12 @@ export function procedureEvents(
     if (prev === 'done' || (prev === 'running' && !complete)) continue;
     const base = { source: 'komodo', target: '~komodo', ts: u.start_ts };
     if (!complete) events.push({ ...base, level: 'info', text: `${name}: started` });
-    else events.push(u.success === false ? { ...base, level: 'warn', text: `${name}: failed` } : { ...base, level: 'info', text: `${name}: finished` });
+    else
+      events.push(
+        u.success === false
+          ? { ...base, level: 'warn', text: `${name}: failed` }
+          : { ...base, level: 'info', text: `${name}: finished` },
+      );
   }
   if (!seen) events.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).splice(seed);
   events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
@@ -256,7 +272,10 @@ export function updateEvents(
 }
 
 /** Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. */
-export function updateAvailableEvents(prev: Set<string> | undefined, stacks: KomodoStackItem[]): { events: NewEvent[]; keys: Set<string> } {
+export function updateAvailableEvents(
+  prev: Set<string> | undefined,
+  stacks: KomodoStackItem[],
+): { events: NewEvent[]; keys: Set<string> } {
   const keys = new Set<string>();
   const events: NewEvent[] = [];
   for (const s of stacks) {
@@ -264,7 +283,13 @@ export function updateAvailableEvents(prev: Set<string> | undefined, stacks: Kom
     for (const svc of hit) {
       const k = `${s.name}/${svc}`;
       keys.add(k);
-      if (prev && !prev.has(k)) events.push({ source: 'komodo', level: 'info', text: `${s.name}: update available for ${svc}`, target: stackId(s.name) });
+      if (prev && !prev.has(k))
+        events.push({
+          source: 'komodo',
+          level: 'info',
+          text: `${s.name}: update available for ${svc}`,
+          target: stackId(s.name),
+        });
     }
   }
   return { events, keys };
@@ -273,7 +298,10 @@ export function updateAvailableEvents(prev: Set<string> | undefined, stacks: Kom
 const ALERT_LEVEL: Record<string, Level> = { WARNING: 'warn', CRITICAL: 'crit' };
 
 /** Lines for alerts opened since the previous poll. `seen` undefined = first poll: say nothing (the status already shows it). */
-export function alertEvents(seen: Set<string> | undefined, alerts: KomodoAlertItem[]): { events: NewEvent[]; seen: Set<string> } {
+export function alertEvents(
+  seen: Set<string> | undefined,
+  alerts: KomodoAlertItem[],
+): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set<string>();
   const events: NewEvent[] = [];
   for (const a of alerts) {
@@ -284,7 +312,10 @@ export function alertEvents(seen: Set<string> | undefined, alerts: KomodoAlertIt
     if (!seen || seen.has(id) || !level || a.target?.type !== 'Server') continue;
     const name = a.data?.data?.name;
     if (!name) continue;
-    const what = (a.data?.type ?? 'alert').replace(/^Server/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    const what = (a.data?.type ?? 'alert')
+      .replace(/^Server/, '')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .toLowerCase();
     events.push({ source: 'komodo', level, text: `${name}: ${what} alert`, target: serverId(name), ts: a.ts });
   }
   return { events, seen: next };

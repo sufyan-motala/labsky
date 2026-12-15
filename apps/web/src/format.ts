@@ -48,7 +48,8 @@ export function formats(tz: string): void {
 export const hms = (t: number) => fmtSec!.format(t);
 export const hm = (t: number) => fmtMin!.format(t);
 formats('');
-export const zoneAbbr = (t: number) => fmtZone!.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'local';
+export const zoneAbbr = (t: number) =>
+  fmtZone!.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'local';
 
 export function fmtWatts(w: number): string {
   return w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 0 : 1) + ' kW' : Math.round(w) + ' W';

@@ -33,7 +33,17 @@ export interface QueryRule {
 }
 
 const KINDS: readonly Kind[] = ['probe', 'service', 'device', 'host', 'stack', 'disk'];
-const CATEGORIES: readonly Category[] = ['media', 'ai', 'network', 'monitor', 'storage', 'home', 'web', 'data', 'infra'];
+const CATEGORIES: readonly Category[] = [
+  'media',
+  'ai',
+  'network',
+  'monitor',
+  'storage',
+  'home',
+  'web',
+  'data',
+  'infra',
+];
 const NAME = /^[a-z0-9][a-z0-9._-]{0,39}$/;
 const MAX_RULES = 20;
 const MAX_SERIES = 100;
@@ -61,7 +71,8 @@ export function parseRules(json: string, warn: (m: string) => void = console.war
     const bad = (why: string) => warn(`labsky: prometheus queries: skipping rule "${name.slice(0, 40)}" (${why})`);
     if (!NAME.test(name)) bad('name must be 1-40 chars of a-z 0-9 . _ -');
     else if (seen.has(name)) bad('duplicate name');
-    else if (typeof r.query !== 'string' || !r.query.trim() || r.query.length > MAX_QUERY_CHARS) bad('query missing or too long');
+    else if (typeof r.query !== 'string' || !r.query.trim() || r.query.length > MAX_QUERY_CHARS)
+      bad('query missing or too long');
     else if (r.kind !== undefined && !KINDS.includes(r.kind as Kind)) bad(`kind must be one of ${KINDS.join(', ')}`);
     else if (r.category !== undefined && !CATEGORIES.includes(r.category as Category)) bad('unknown category');
     else if (out.length >= MAX_RULES) bad(`at most ${MAX_RULES} rules`);
@@ -78,7 +89,12 @@ export function parseRules(json: string, warn: (m: string) => void = console.war
         scale: num(r.scale) ?? 1,
         unit: typeof r.unit === 'string' ? r.unit.slice(0, 12) : '',
         parent: str(r.parent),
-        keys: Array.isArray(r.keys) ? r.keys.map(str).filter((k): k is string => !!k).slice(0, 4) : undefined,
+        keys: Array.isArray(r.keys)
+          ? r.keys
+              .map(str)
+              .filter((k): k is string => !!k)
+              .slice(0, 4)
+          : undefined,
         detail: str(r.detail),
         category: r.category as Category | undefined,
         weak: r.weak === true,
@@ -114,11 +130,18 @@ function fill(tpl: string, labels: Record<string, string>, value: string, prev?:
   return missing ? undefined : s;
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
 
 export function statusFor(rule: QueryRule, v: number): Status {
-  if ((rule.critAbove !== undefined && v >= rule.critAbove) || (rule.critBelow !== undefined && v <= rule.critBelow)) return 'crit';
-  if ((rule.warnAbove !== undefined && v >= rule.warnAbove) || (rule.warnBelow !== undefined && v <= rule.warnBelow)) return 'warn';
+  if ((rule.critAbove !== undefined && v >= rule.critAbove) || (rule.critBelow !== undefined && v <= rule.critBelow))
+    return 'crit';
+  if ((rule.warnAbove !== undefined && v >= rule.warnAbove) || (rule.warnBelow !== undefined && v <= rule.warnBelow))
+    return 'warn';
   return 'ok';
 }
 
@@ -169,7 +192,8 @@ export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
   return out;
 }
 
-export const mapRule = (rule: QueryRule, series: PromSeries[]): Entity[] => mapRuleSeries(rule, series).map((m) => m.entity);
+export const mapRule = (rule: QueryRule, series: PromSeries[]): Entity[] =>
+  mapRuleSeries(rule, series).map((m) => m.entity);
 
 /** What the adapter remembers per entity between polls, to word transitions and judge "moved far enough". */
 export interface SeriesState {
@@ -187,13 +211,20 @@ export const STEP_GAP_MS = 60_000; // a noisy series never prints more than one 
  *  - with `step`, an info line when the value has moved that far (at most one a minute per series).
  * With `bodies: false` the beam targets the rule's `parent`, because the entity itself is not drawn.
  */
-export function ruleEvents(rule: QueryRule, state: Map<string, SeriesState>, items: Mapped[], now: number, primed: boolean): NewEvent[] {
+export function ruleEvents(
+  rule: QueryRule,
+  state: Map<string, SeriesState>,
+  items: Mapped[],
+  now: number,
+  primed: boolean,
+): NewEvent[] {
   const out: NewEvent[] = [];
   for (const { entity: e, labels } of items) {
     const v = e.metrics?.[rule.metric] ?? 0;
     const prev = state.get(e.id);
     const target = rule.bodies ? e.id : e.parent;
-    const ev = (level: NewEvent['level'], text: string) => out.push({ source: 'prometheus-queries', level, text, ...(target ? { target } : {}) });
+    const ev = (level: NewEvent['level'], text: string) =>
+      out.push({ source: 'prometheus-queries', level, text, ...(target ? { target } : {}) });
     if (!prev) {
       state.set(e.id, { status: e.status, emitted: v, at: now });
       if (primed && (e.status === 'warn' || e.status === 'crit')) ev(e.status, e.detail ?? e.label);
@@ -206,7 +237,12 @@ export function ruleEvents(rule: QueryRule, state: Map<string, SeriesState>, ite
       prev.emitted = v;
       prev.at = now;
     } else if (rule.step !== undefined && Math.abs(v - prev.emitted) >= rule.step && now - prev.at >= STEP_GAP_MS) {
-      const text = fill(rule.eventText ?? '{label}: {prev}{unit} → {value}{unit}', { ...labels, label: e.label, unit: rule.unit }, fmtValue(v), fmtValue(prev.emitted));
+      const text = fill(
+        rule.eventText ?? '{label}: {prev}{unit} → {value}{unit}',
+        { ...labels, label: e.label, unit: rule.unit },
+        fmtValue(v),
+        fmtValue(prev.emitted),
+      );
       ev('info', text ?? `${e.label}: ${fmtValue(prev.emitted)}${rule.unit} → ${fmtValue(v)}${rule.unit}`);
       prev.emitted = v;
       prev.at = now;
@@ -215,7 +251,12 @@ export function ruleEvents(rule: QueryRule, state: Map<string, SeriesState>, ite
   return out;
 }
 
-export function createQueriesAdapter(opts: { url: string; intervalMs: number; rules: QueryRule[]; now?: () => number }): Adapter {
+export function createQueriesAdapter(opts: {
+  url: string;
+  intervalMs: number;
+  rules: QueryRule[];
+  now?: () => number;
+}): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`);
   const now = opts.now ?? Date.now;
   const lastGood = new Map<string, Mapped[]>(); // per rule: a rejected query keeps its previous bodies
@@ -238,7 +279,8 @@ export function createQueriesAdapter(opts: { url: string; intervalMs: number; ru
         state.set(rule.name, st);
         lines.push(...ruleEvents(rule, st, items, now(), primed));
         for (const id of st.keys()) if (!items.some((m) => m.entity.id === id)) st.delete(id); // series that vanished
-      } else if (r.reason instanceof QueryError) rejected++; // this rule sits the poll out; its last bodies stay
+      } else if (r.reason instanceof QueryError)
+        rejected++; // this rule sits the poll out; its last bodies stay
       else throw r.reason; // unreachable / timed out: the poller keeps the last good picture
       if (rule.bodies) entities.push(...(lastGood.get(rule.name) ?? []).map((m) => m.entity));
     }

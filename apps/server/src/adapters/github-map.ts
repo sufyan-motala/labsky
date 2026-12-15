@@ -48,7 +48,11 @@ export interface RepoData {
 export function parseRepos(list: string): string[] {
   const out: string[] = [];
   for (const raw of list.split(',')) {
-    const r = raw.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    const r = raw
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/, '')
+      .replace(/\/+$/, '');
     if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) && !out.includes(r)) out.push(r);
   }
   return out;
@@ -109,23 +113,35 @@ export function repoCandidates(d: RepoData): Candidate[] {
   const name = d.repo.name;
   const out: Candidate[] = [];
   const add = (key: string, ts: number, level: 'info' | 'warn', text: string) => {
-    if (Number.isFinite(ts)) out.push({ key: `${d.repo.full_name}:${key}`, ev: { source: 'github', level, text, target: id, ts } });
+    if (Number.isFinite(ts))
+      out.push({ key: `${d.repo.full_name}:${key}`, ev: { source: 'github', level, text, target: id, ts } });
   };
   for (const r of d.runs) {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     const ok = r.conclusion === 'success';
-    add(`run:${r.id}`, ms(r.updated_at), ok ? 'info' : 'warn', `${name} CI: ${r.name ?? 'workflow'} ${ok ? 'passed' : 'failed'} on ${clip(r.head_branch ?? '?', 24)}`);
+    add(
+      `run:${r.id}`,
+      ms(r.updated_at),
+      ok ? 'info' : 'warn',
+      `${name} CI: ${r.name ?? 'workflow'} ${ok ? 'passed' : 'failed'} on ${clip(r.head_branch ?? '?', 24)}`,
+    );
   }
   // PR titles only for public repos: a private repo's titles can say more than a wall screen should
   const title = (p: GhPull) => (d.repo.private || !p.title ? '' : `: ${clip(p.title, 60)}`);
   for (const p of d.pulls) {
     if (p.merged_at) add(`pr:${p.number}:merged`, ms(p.merged_at), 'info', `${name} PR #${p.number} merged${title(p)}`);
-    else if (p.state === 'closed') add(`pr:${p.number}:closed`, ms(p.closed_at), 'info', `${name} PR #${p.number} closed${title(p)}`);
+    else if (p.state === 'closed')
+      add(`pr:${p.number}:closed`, ms(p.closed_at), 'info', `${name} PR #${p.number} closed${title(p)}`);
     else add(`pr:${p.number}:opened`, ms(p.created_at), 'info', `${name} PR #${p.number} opened${title(p)}`);
   }
   for (const r of d.releases) {
     if (r.draft) continue;
-    add(`rel:${r.id}`, ms(r.published_at), 'info', `${name} ${r.prerelease ? 'pre-release' : 'release'} ${clip(r.tag_name ?? r.name ?? '', 30)} published`);
+    add(
+      `rel:${r.id}`,
+      ms(r.published_at),
+      'info',
+      `${name} ${r.prerelease ? 'pre-release' : 'release'} ${clip(r.tag_name ?? r.name ?? '', 30)} published`,
+    );
   }
   return out;
 }
@@ -134,9 +150,15 @@ export function repoCandidates(d: RepoData): Candidate[] {
  * New lines out of every repo's candidates. `seen` = keys already reported; undefined = first poll, which seeds only
  * the `seed` most recent candidates overall (everything else is marked seen so it never shows up later).
  */
-export function newGithubEvents(seen: Set<string> | undefined, cands: Candidate[], seed = 3): { events: NewEvent[]; seen: Set<string> } {
+export function newGithubEvents(
+  seen: Set<string> | undefined,
+  cands: Candidate[],
+  seed = 3,
+): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set(cands.map((c) => c.key));
-  const fresh = (seen ? cands.filter((c) => !seen.has(c.key)) : [...cands]).sort((a, b) => (b.ev.ts ?? 0) - (a.ev.ts ?? 0));
+  const fresh = (seen ? cands.filter((c) => !seen.has(c.key)) : [...cands]).sort(
+    (a, b) => (b.ev.ts ?? 0) - (a.ev.ts ?? 0),
+  );
   if (!seen) fresh.splice(seed);
   return { events: fresh.map((c) => c.ev).sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0)), seen: next };
 }

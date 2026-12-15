@@ -24,11 +24,39 @@ export const COOLDOWN_MS = 60_000;
 
 /** Domains that change constantly or describe plumbing, not the home: never counted, never evented. */
 const NOISY = new Set([
-  'sun', 'weather', 'update', 'zone', 'tts', 'stt', 'conversation', 'event', 'button', 'input_button', 'ai_task',
-  'todo', 'calendar', 'persistent_notification', 'notify', 'number', 'select', 'text', 'time', 'date', 'datetime',
+  'sun',
+  'weather',
+  'update',
+  'zone',
+  'tts',
+  'stt',
+  'conversation',
+  'event',
+  'button',
+  'input_button',
+  'ai_task',
+  'todo',
+  'calendar',
+  'persistent_notification',
+  'notify',
+  'number',
+  'select',
+  'text',
+  'time',
+  'date',
+  'datetime',
 ]);
 /** Entities whose changes are plumbing, never worth a line. Everything else is activity. */
-const EVENT_SKIP = new Set(['tts', 'stt', 'conversation', 'ai_task', 'time', 'date', 'datetime', 'persistent_notification']);
+const EVENT_SKIP = new Set([
+  'tts',
+  'stt',
+  'conversation',
+  'ai_task',
+  'time',
+  'date',
+  'datetime',
+  'persistent_notification',
+]);
 /** Numeric sensors only speak on a real move (10%, at least 1 unit... or 0.5 for small values) and at most every 5 min. */
 export const NUMERIC_COOLDOWN_MS = 5 * 60_000;
 export const MAX_LINES_PER_POLL = 8;
@@ -48,7 +76,10 @@ const num = (v: string): number | undefined => {
 /** Valid states only: HA can answer with junk while starting. */
 export const cleanStates = (raw: unknown): HaState[] =>
   Array.isArray(raw)
-    ? raw.filter((s): s is HaState => !!s && typeof s.entity_id === 'string' && s.entity_id.includes('.') && typeof s.state === 'string')
+    ? raw.filter(
+        (s): s is HaState =>
+          !!s && typeof s.entity_id === 'string' && s.entity_id.includes('.') && typeof s.state === 'string',
+      )
     : [];
 
 export function parseAllowlist(list: string): { ids: Set<string>; domains: Set<string> } {
@@ -84,11 +115,13 @@ const label = (s: HaState, n: number, showNames: boolean): string =>
   showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : genericLabel(s, n);
 
 /** Ids that never contain the entity's name unless names are enabled elsewhere: a short hash keeps them stable. */
-export const bodyId = (entityId: string): string => `homeassistant:e/${createHash('sha1').update(entityId).digest('hex').slice(0, 10)}`;
+export const bodyId = (entityId: string): string =>
+  `homeassistant:e/${createHash('sha1').update(entityId).digest('hex').slice(0, 10)}`;
 
 function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
   const d = domainOf(s.entity_id);
-  const unit = typeof s.attributes?.unit_of_measurement === 'string' ? (s.attributes.unit_of_measurement as string) : '';
+  const unit =
+    typeof s.attributes?.unit_of_measurement === 'string' ? (s.attributes.unit_of_measurement as string) : '';
   const v = isGone(s) ? undefined : num(s.state);
   const metrics: Record<string, number> = {};
   if (v !== undefined) {
@@ -191,7 +224,13 @@ export class HaTracker {
   private lastNumeric = new Map<string, number>();
 
   /** One line for any entity whose state changed, or undefined when it is not worth saying. */
-  private generic(s: HaState, from: string, to: string, who: string, now: number): { level: 'info' | 'warn'; text: string } | undefined {
+  private generic(
+    s: HaState,
+    from: string,
+    to: string,
+    who: string,
+    now: number,
+  ): { level: 'info' | 'warn'; text: string } | undefined {
     const bad = (v: string) => v === 'unavailable' || v === 'unknown';
     if (bad(to)) return bad(from) ? undefined : { level: 'warn', text: `${who} went ${to}` };
     if (bad(from)) return { level: 'info', text: `${who} is back (${to})` };
@@ -226,7 +265,8 @@ export class HaTracker {
     const push = (key: string, level: 'info' | 'warn', text: string) => {
       if (this.ready(key, now)) out.push({ source: 'homeassistant', level, text, target: SUMMARY_REF });
     };
-    const name = (s: HaState, fallback: string) => (opts.showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : fallback);
+    const name = (s: HaState, fallback: string) =>
+      opts.showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : fallback;
     const usable = (v: string) => v !== 'unavailable' && v !== 'unknown';
 
     const lines: { level: 'info' | 'warn'; text: string }[] = [];
@@ -258,14 +298,18 @@ export class HaTracker {
     // Everything else that changed: not suppressed by the per-entity cooldown (a light flicked on then off must show
     // both), but capped per poll so a scene change or an HA restart cannot flood the log.
     // A bulk outage (HA restarting, an integration dropping) is one digest line below, not one line per entity.
-    if (newlyGone >= 3) for (let i = lines.length - 1; i >= 0; i--) if (lines[i].text.endsWith('went unavailable')) lines.splice(i, 1);
-    for (const l of lines.slice(0, MAX_LINES_PER_POLL)) out.push({ source: 'homeassistant', level: l.level, text: l.text, target: SUMMARY_REF });
-    if (lines.length > MAX_LINES_PER_POLL) push('digest:more', 'info', `${lines.length - MAX_LINES_PER_POLL} more changes in the house`);
+    if (newlyGone >= 3)
+      for (let i = lines.length - 1; i >= 0; i--) if (lines[i].text.endsWith('went unavailable')) lines.splice(i, 1);
+    for (const l of lines.slice(0, MAX_LINES_PER_POLL))
+      out.push({ source: 'homeassistant', level: l.level, text: l.text, target: SUMMARY_REF });
+    if (lines.length > MAX_LINES_PER_POLL)
+      push('digest:more', 'info', `${lines.length - MAX_LINES_PER_POLL} more changes in the house`);
 
     // Bulk lines: one per kind, named only for a handful and only when names are on.
     if (added > 0) {
       const names = [...cur.keys()].filter((id) => !prev.has(id));
-      const shown = opts.showNames && added <= 3 ? `: ${names.map((id) => name(states.get(id) as HaState, id)).join(', ')}` : '';
+      const shown =
+        opts.showNames && added <= 3 ? `: ${names.map((id) => name(states.get(id) as HaState, id)).join(', ')}` : '';
       push('digest:new', 'info', `${added} new ${added === 1 ? 'entity' : 'entities'} appeared${shown}`);
     }
     if (newlyGone >= 3) push('digest:gone', 'warn', `${newlyGone} entities went unavailable`);

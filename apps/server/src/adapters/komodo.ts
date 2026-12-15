@@ -74,14 +74,32 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
       ]);
       // Updates and alerts are garnish: if they fail the bodies still show, and the next poll catches up
       const [updates, alerts] = await Promise.all([
-        read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Stack' } }, signal).then((r) => r.updates, () => undefined),
-        read<{ alerts?: KomodoAlertItem[] }>('ListAlerts', { query: { resolved: false } }, signal).then((r) => r.alerts, () => undefined),
+        read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Stack' } }, signal).then(
+          (r) => r.updates,
+          () => undefined,
+        ),
+        read<{ alerts?: KomodoAlertItem[] }>('ListAlerts', { query: { resolved: false } }, signal).then(
+          (r) => r.alerts,
+          () => undefined,
+        ),
       ]);
 
       // Procedures (backup, cleanup, key rotation) are garnish too; the poll-* plumbing is excluded in the query.
       const procs = await read<KomodoProcedureItem[]>('ListProcedures', {}, signal).catch(() => undefined);
       const procUpdates = procs
-        ? await read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Procedure', 'target.id': { $nin: procs.filter((p) => /^poll-/i.test(p.name)).map((p) => p.id) } } }, signal).then((r) => r.updates, () => undefined)
+        ? await read<{ updates?: KomodoUpdateItem[] }>(
+            'ListUpdates',
+            {
+              query: {
+                'target.type': 'Procedure',
+                'target.id': { $nin: procs.filter((p) => /^poll-/i.test(p.name)).map((p) => p.id) },
+              },
+            },
+            signal,
+          ).then(
+            (r) => r.updates,
+            () => undefined,
+          )
         : undefined;
 
       const out: NewEvent[] = [];
@@ -105,7 +123,12 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
       }
       for (const ev of out) emit?.(ev);
 
-      return { entities: applyHostAliases([...mapServers(servers, openAlertLevels(alerts ?? [])), ...mapStacks(stacks)], aliases) };
+      return {
+        entities: applyHostAliases(
+          [...mapServers(servers, openAlertLevels(alerts ?? [])), ...mapStacks(stacks)],
+          aliases,
+        ),
+      };
     },
     start(e) {
       emit = e;

@@ -57,7 +57,8 @@ export const appId = (app: ArrApp) => `arr:${app}`;
 const num = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
 
 /** Health rows that deserve attention (notices are informational). */
-export const healthIssues = (h: HealthItem[] = []): number => h.filter((x) => x.type === 'warning' || x.type === 'error').length;
+export const healthIssues = (h: HealthItem[] = []): number =>
+  h.filter((x) => x.type === 'warning' || x.type === 'error').length;
 
 function entity(app: ArrApp, status: Status, metrics: Record<string, number>, detail: string): Entity {
   return {
@@ -92,10 +93,17 @@ export function mapRadarrSonarr(app: 'radarr' | 'sonarr', i: RadarrSonarrIn): En
   return entity(app, issues ? 'warn' : 'ok', metrics, parts.join(' · '));
 }
 
-export function mapProwlarr(indexers: IndexerRow[], statuses: IndexerStatusRow[], health: HealthItem[], now = Date.now()): Entity {
+export function mapProwlarr(
+  indexers: IndexerRow[],
+  statuses: IndexerStatusRow[],
+  health: HealthItem[],
+  now = Date.now(),
+): Entity {
   const enabled = new Set(indexers.filter((x) => x.enable !== false).map((x) => x.id));
   const down = new Set(
-    statuses.filter((s) => enabled.has(s.indexerId) && (!s.disabledTill || Date.parse(s.disabledTill) > now)).map((s) => s.indexerId),
+    statuses
+      .filter((s) => enabled.has(s.indexerId) && (!s.disabledTill || Date.parse(s.disabledTill) > now))
+      .map((s) => s.indexerId),
   );
   const total = enabled.size;
   const indexersDown = down.size;
@@ -103,7 +111,12 @@ export function mapProwlarr(indexers: IndexerRow[], statuses: IndexerStatusRow[]
   const allDown = total > 0 && indexersDown >= total;
   const parts = [`${total - indexersDown}/${total} indexers healthy`];
   if (issues) parts.push(plural(issues, issues === 1 ? 'health issue' : 'health issues'));
-  return entity('prowlarr', allDown || issues ? 'warn' : 'ok', { indexers: total, indexersDown, health: issues }, parts.join(' · '));
+  return entity(
+    'prowlarr',
+    allDown || issues ? 'warn' : 'ok',
+    { indexers: total, indexersDown, health: issues },
+    parts.join(' · '),
+  );
 }
 
 export function mapBazarr(badges: { episodes?: number; movies?: number; status?: number }): Entity {
@@ -134,7 +147,10 @@ function historyLine(app: 'radarr' | 'sonarr', r: HistoryRecord, showTitles: boo
   let name = '';
   if (showTitles) {
     const t = app === 'radarr' ? r.movie?.title : r.series?.title;
-    const ep = EPISODE(r) && r.episode?.episodeNumber !== undefined ? ` S${String(r.episode.seasonNumber ?? 0).padStart(2, '0')}E${String(r.episode.episodeNumber).padStart(2, '0')}` : '';
+    const ep =
+      EPISODE(r) && r.episode?.episodeNumber !== undefined
+        ? ` S${String(r.episode.seasonNumber ?? 0).padStart(2, '0')}E${String(r.episode.episodeNumber).padStart(2, '0')}`
+        : '';
     const n = t ? `${t}${ep}` : r.sourceTitle;
     if (n) name = `: ${n}`;
   }
@@ -146,7 +162,12 @@ function historyLine(app: 'radarr' | 'sonarr', r: HistoryRecord, showTitles: boo
  * Radarr/Sonarr history -> lines for records newer than `since`. since === undefined (first poll): seed the log with
  * the newest few records, carrying their real timestamps (the store drops anything older than a day).
  */
-export function historyEvents(app: 'radarr' | 'sonarr', since: number | undefined, rows: HistoryRecord[], showTitles: boolean): NewEvent[] {
+export function historyEvents(
+  app: 'radarr' | 'sonarr',
+  since: number | undefined,
+  rows: HistoryRecord[],
+  showTitles: boolean,
+): NewEvent[] {
   if (since === undefined) {
     const lines = rows.map((r) => historyLine(app, r, showTitles)).filter((e): e is NewEvent => e !== null);
     return newestOf(lines);
@@ -184,13 +205,23 @@ export function bazarrTs(r: BazarrHistoryRow): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
-export function bazarrEvents(seen: Set<string> | undefined, rows: BazarrHistoryRow[], showTitles: boolean): { events: NewEvent[]; seen: Set<string> } {
+export function bazarrEvents(
+  seen: Set<string> | undefined,
+  rows: BazarrHistoryRow[],
+  showTitles: boolean,
+): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set<string>(seen);
   const fresh: NewEvent[] = [];
   const line = (r: BazarrHistoryRow): NewEvent => {
     const name = showTitles && (r.title ?? r.seriesTitle) ? `: ${r.title ?? r.seriesTitle}` : '';
     const ts = bazarrTs(r);
-    return { source: 'arr', level: 'info', text: `subtitle ${r.action === 3 ? 'upgraded' : 'downloaded'}${name}`, target: appId('bazarr'), ...(ts ? { ts } : {}) };
+    return {
+      source: 'arr',
+      level: 'info',
+      text: `subtitle ${r.action === 3 ? 'upgraded' : 'downloaded'}${name}`,
+      target: appId('bazarr'),
+      ...(ts ? { ts } : {}),
+    };
   };
   for (const r of rows) {
     if (r.action !== 1 && r.action !== 3) continue;

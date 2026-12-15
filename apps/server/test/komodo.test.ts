@@ -2,7 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { komodoAdapter } from '../src/adapters/komodo.ts';
-import { alertEvents, mapServers, mapStacks, openAlertLevels, stackStatus, updateAvailableEvents, updateEvents } from '../src/adapters/komodo-map.ts';
+import {
+  alertEvents,
+  mapServers,
+  mapStacks,
+  openAlertLevels,
+  stackStatus,
+  updateAvailableEvents,
+  updateEvents,
+} from '../src/adapters/komodo-map.ts';
 import type { NewEvent } from '../src/store.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/komodo/${n}`, import.meta.url), 'utf8'));
@@ -49,7 +57,11 @@ test('komodo: servers are weak hosts with fractions; unreachable warns; open ale
 test('komodo: first poll seeds the 3 newest stack lines with real timestamps, never names who', () => {
   const r = updateEvents(undefined, updates, names);
   assert.equal(r.events.length, 3);
-  assert.deepEqual(r.events.map((e) => e.text).sort(), ['media: deploy started', 'media: restarted', 'ops: deploy failed']);
+  assert.deepEqual(r.events.map((e) => e.text).sort(), [
+    'media: deploy started',
+    'media: restarted',
+    'ops: deploy failed',
+  ]);
   const byText = Object.fromEntries(r.events.map((e) => [e.text, e]));
   assert.equal(byText['ops: deploy failed'].level, 'crit', 'a failed deploy is critical: it gets a supernova');
   assert.equal(byText['ops: deploy failed'].ts, 1797213900000);
@@ -64,12 +76,29 @@ test('komodo: lines never repeat; started then finished', () => {
   assert.deepEqual(again.events, []);
   const done = updates.map((u: { id: string }) => (u.id === 'u5' ? { ...u, status: 'Complete', success: true } : u));
   const fin = updateEvents(again.seen, done, names);
-  assert.deepEqual(fin.events.map((e) => e.text), ['media: deployed']);
+  assert.deepEqual(
+    fin.events.map((e) => e.text),
+    ['media: deployed'],
+  );
   assert.deepEqual(updateEvents(fin.seen, done, names).events, []);
 });
 
 test('komodo: config edits and unknown stacks are not news', () => {
-  const r = updateEvents(undefined, [{ id: 'x', operation: 'UpdateStack', start_ts: 1, status: 'Complete', success: true, target: { type: 'Stack', id: 'stack-id-1' } }, { id: 'y', operation: 'DeployStack', start_ts: 1, status: 'Complete', target: { type: 'Stack', id: 'nope' } }], names);
+  const r = updateEvents(
+    undefined,
+    [
+      {
+        id: 'x',
+        operation: 'UpdateStack',
+        start_ts: 1,
+        status: 'Complete',
+        success: true,
+        target: { type: 'Stack', id: 'stack-id-1' },
+      },
+      { id: 'y', operation: 'DeployStack', start_ts: 1, status: 'Complete', target: { type: 'Stack', id: 'nope' } },
+    ],
+    names,
+  );
   assert.deepEqual(r.events, []);
 });
 
@@ -80,12 +109,18 @@ test('komodo: update-available and alert lines only on change', () => {
   const clean = stacks.map((s: { info: { services: object[] } }) => ({ ...s, info: { ...s.info, services: [] } }));
   const b = updateAvailableEvents(a.keys, clean);
   assert.deepEqual(b.events, []);
-  assert.deepEqual(updateAvailableEvents(b.keys, stacks).events.map((e) => e.text), ['media: update available for indexer']);
+  assert.deepEqual(
+    updateAvailableEvents(b.keys, stacks).events.map((e) => e.text),
+    ['media: update available for indexer'],
+  );
 
   const s0 = alertEvents(undefined, []);
   assert.deepEqual(s0.events, []);
   const s1 = alertEvents(s0.seen, alerts);
-  assert.deepEqual(s1.events.map((e) => e.text), ['Box: mem alert']);
+  assert.deepEqual(
+    s1.events.map((e) => e.text),
+    ['Box: mem alert'],
+  );
   assert.equal(s1.events[0].level, 'warn');
   assert.deepEqual(alertEvents(s1.seen, alerts).events, []);
 });
@@ -109,7 +144,13 @@ test('komodo: adapter reads only /read, sends the key pair, emits seeded lines o
     await a.poll(new AbortController().signal);
     assert.equal(got.length, 3);
     assert.ok(calls.every((c) => c.url === 'http://komodo.test/read' && c.key === 'k'));
-    assert.deepEqual([...new Set(calls.map((c) => c.type))].sort(), ['ListAlerts', 'ListProcedures', 'ListServers', 'ListStacks', 'ListUpdates']);
+    assert.deepEqual([...new Set(calls.map((c) => c.type))].sort(), [
+      'ListAlerts',
+      'ListProcedures',
+      'ListServers',
+      'ListStacks',
+      'ListUpdates',
+    ]);
   } finally {
     globalThis.fetch = real;
   }
@@ -119,8 +160,17 @@ test('komodo: HTTP failure throws without leaking the secret', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (async () => new Response('no', { status: 401 })) as typeof fetch;
   try {
-    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 'topsecret', hosts: '', intervalMs: 1 });
-    await assert.rejects(a.poll(new AbortController().signal), (e: Error) => /401/.test(e.message) && !/topsecret/.test(e.message));
+    const a = komodoAdapter({
+      url: 'http://komodo.test',
+      apiKey: 'k',
+      apiSecret: 'topsecret',
+      hosts: '',
+      intervalMs: 1,
+    });
+    await assert.rejects(
+      a.poll(new AbortController().signal),
+      (e: Error) => /401/.test(e.message) && !/topsecret/.test(e.message),
+    );
   } finally {
     globalThis.fetch = real;
   }
@@ -131,8 +181,25 @@ test('komodo: host aliases point servers and stacks at the real host', async () 
   const a = parseHostAliases('Local=the-ark');
   const out = applyHostAliases(
     [
-      { id: 'komodo:server/Local', kind: 'host', label: 'Local', status: 'ok', source: 'komodo', keys: ['host:local'], weak: true },
-      { id: 'komodo:stack/ops', kind: 'stack', label: 'ops', status: 'ok', source: 'komodo', parent: 'key:host:local', keys: ['stack:ops'], weak: true },
+      {
+        id: 'komodo:server/Local',
+        kind: 'host',
+        label: 'Local',
+        status: 'ok',
+        source: 'komodo',
+        keys: ['host:local'],
+        weak: true,
+      },
+      {
+        id: 'komodo:stack/ops',
+        kind: 'stack',
+        label: 'ops',
+        status: 'ok',
+        source: 'komodo',
+        parent: 'key:host:local',
+        keys: ['stack:ops'],
+        weak: true,
+      },
     ],
     a,
   );

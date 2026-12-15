@@ -28,7 +28,13 @@ export interface UnraidArrayData {
   array?: {
     state?: string;
     capacity?: { kilobytes?: { free?: string; used?: string; total?: string } };
-    parityCheckStatus?: { status?: string; running?: boolean | null; paused?: boolean | null; progress?: number | null; errors?: number | null } | null;
+    parityCheckStatus?: {
+      status?: string;
+      running?: boolean | null;
+      paused?: boolean | null;
+      progress?: number | null;
+      errors?: number | null;
+    } | null;
     parities?: UnraidDisk[];
     disks?: UnraidDisk[];
     caches?: UnraidDisk[];
@@ -61,7 +67,10 @@ export interface UnraidNotification {
 export interface UnraidExtras {
   vars?: { shareMoverActive?: boolean | null } | null;
   shares?: { name?: string; free?: number | null; used?: number | null }[] | null; // KiB; shares on one pool report the pool's numbers
-  notifications?: { overview?: { unread?: { info?: number; warning?: number; alert?: number; total?: number } | null } | null; list?: UnraidNotification[] | null } | null;
+  notifications?: {
+    overview?: { unread?: { info?: number; warning?: number; alert?: number; total?: number } | null } | null;
+    list?: UnraidNotification[] | null;
+  } | null;
 }
 
 const EXTRAS_QUERY = `{ vars { shareMoverActive } shares { name free used }
@@ -154,7 +163,12 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: 
       keys: serial ? [`disk:${serial.toLowerCase()}`] : undefined,
       category: 'storage',
       metrics,
-      detail: [role === 'parity' ? 'parity' : role === 'cache' ? 'cache' : undefined, modelOf(d), d.size ? fmtBytes(d.size * KIB, 1000) : undefined, why]
+      detail: [
+        role === 'parity' ? 'parity' : role === 'cache' ? 'cache' : undefined,
+        modelOf(d),
+        d.size ? fmtBytes(d.size * KIB, 1000) : undefined,
+        why,
+      ]
         .filter(Boolean)
         .join(' · '),
     });
@@ -228,7 +242,16 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: 
   for (const v of vms) {
     if (!v.name) continue;
     const s = (v.state ?? '').toUpperCase();
-    const status: Status = s === 'RUNNING' || s === 'IDLE' ? 'ok' : s === 'CRASHED' ? 'crit' : s === 'PAUSED' || s === 'PMSUSPENDED' ? 'warn' : s === 'SHUTOFF' || s === 'SHUTDOWN' ? 'down' : 'unknown';
+    const status: Status =
+      s === 'RUNNING' || s === 'IDLE'
+        ? 'ok'
+        : s === 'CRASHED'
+          ? 'crit'
+          : s === 'PAUSED' || s === 'PMSUSPENDED'
+            ? 'warn'
+            : s === 'SHUTOFF' || s === 'SHUTDOWN'
+              ? 'down'
+              : 'unknown';
     entities.push({
       id: `unraid:vm/${v.id ?? v.name}`,
       kind: 'stack',
@@ -243,13 +266,24 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: 
   // While the mover runs, data flows from the cache pool to the array: a beam from each cache drive to each data drive.
   const edges: Edge[] = [];
   if (extras?.vars?.shareMoverActive) {
-    for (const from of cacheIds) for (const to of dataIds) if (edges.length < 6) edges.push({ id: `unraid:mover/${from}>${to}`, from, to, kind: 'flow' });
+    for (const from of cacheIds)
+      for (const to of dataIds)
+        if (edges.length < 6) edges.push({ id: `unraid:mover/${from}>${to}`, from, to, kind: 'flow' });
   }
   return edges.length ? { entities, edges } : { entities };
 }
 
-const gql = <T>(url: string, key: string, query: string, signal: AbortSignal): Promise<{ data?: T; errors?: { message: string }[] }> =>
-  getJson(url, signal, 'unraid', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key }, body: JSON.stringify({ query }) });
+const gql = <T>(
+  url: string,
+  key: string,
+  query: string,
+  signal: AbortSignal,
+): Promise<{ data?: T; errors?: { message: string }[] }> =>
+  getJson(url, signal, 'unraid', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify({ query }),
+  });
 
 export interface UnraidParityRun {
   date?: string; // when the check started
@@ -260,11 +294,20 @@ export interface UnraidParityRun {
 
 const PARITY_HISTORY_QUERY = '{ parityHistory { date duration speed status errors } }';
 
-const hm = (sec: number) => (sec >= 3600 ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m` : `${Math.max(1, Math.round(sec / 60))}m`);
+const hm = (sec: number) =>
+  sec >= 3600
+    ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m`
+    : `${Math.max(1, Math.round(sec / 60))}m`;
 
-function parityText(status: string | undefined, errors: number | null | undefined, secs?: number): { text: string; level: 'info' | 'warn' | 'crit' } {
+function parityText(
+  status: string | undefined,
+  errors: number | null | undefined,
+  secs?: number,
+): { text: string; level: 'info' | 'warn' | 'crit' } {
   const n = errors ?? 0;
-  const bits = [secs ? hm(secs) : '', n ? `${n} errors` : status === 'COMPLETED' ? '0 errors' : ''].filter(Boolean).join(', ');
+  const bits = [secs ? hm(secs) : '', n ? `${n} errors` : status === 'COMPLETED' ? '0 errors' : '']
+    .filter(Boolean)
+    .join(', ');
   const tail = bits ? ` (${bits})` : '';
   if (status === 'COMPLETED') return { text: `parity check finished${tail}`, level: n ? 'warn' : 'info' };
   if (status === 'FAILED') return { text: `parity check failed${tail}`, level: 'crit' };
@@ -277,7 +320,13 @@ export function parityHistoryEvents(rows: UnraidParityRun[] = [], hostId: string
   const lines = rows.map((r): NewEvent => {
     const start = toMs(r.date);
     const p = parityText(r.status, r.errors, r.duration);
-    return { source: 'unraid', level: p.level, text: p.text, target: hostId, ...(start ? { ts: start + (r.duration ?? 0) * 1000 } : {}) };
+    return {
+      source: 'unraid',
+      level: p.level,
+      text: p.text,
+      target: hostId,
+      ...(start ? { ts: start + (r.duration ?? 0) * 1000 } : {}),
+    };
   });
   return newestOf(lines);
 }
@@ -314,7 +363,12 @@ export function shareGroups(shares: UnraidExtras['shares']): { names: string[]; 
  * State-transition lines: array started/stopped, parity check started/finished, a disk crossing its temperature limit
  * (with hysteresis) or changing status. `prev` undefined = first poll: baseline only. At most a handful per poll.
  */
-export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayData, extras?: UnraidExtras, now = Date.now()): { events: NewEvent[]; state: UnraidState } {
+export function unraidEvents(
+  prev: UnraidState | undefined,
+  data: UnraidArrayData,
+  extras?: UnraidExtras,
+  now = Date.now(),
+): { events: NewEvent[]; state: UnraidState } {
   const arr = data.array;
   const hostId = `unraid:host/${(data.server?.name || data.info?.os?.hostname || '').toLowerCase()}`;
   const pc = arr?.parityCheckStatus;
@@ -329,7 +383,8 @@ export function unraidEvents(prev: UnraidState | undefined, data: UnraidArrayDat
     fullPools: new Map(prev?.fullPools ?? []),
   };
   const out: NewEvent[] = [];
-  const ev = (level: 'info' | 'warn' | 'crit', text: string, target = hostId) => out.push({ source: 'unraid', level, text, target });
+  const ev = (level: 'info' | 'warn' | 'crit', text: string, target = hostId) =>
+    out.push({ source: 'unraid', level, text, target });
   for (const d of [...(arr?.parities ?? []), ...(arr?.disks ?? []), ...(arr?.caches ?? [])]) {
     if (!d.name || d.status === 'DISK_NP') continue;
     const limit = d.rotational === false ? SSD_WARN_C : HDD_WARN_C;
@@ -442,7 +497,12 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
       if (!prev) {
         // Seed the log from the parity-check history once. Optional (older API versions lack it): never fails the poll.
         try {
-          const h = await gql<{ parityHistory?: UnraidParityRun[] | null }>(url, cfg.apiKey, PARITY_HISTORY_QUERY, signal);
+          const h = await gql<{ parityHistory?: UnraidParityRun[] | null }>(
+            url,
+            cfg.apiKey,
+            PARITY_HISTORY_QUERY,
+            signal,
+          );
           for (const e of parityHistoryEvents(h.data?.parityHistory ?? [], mapped.entities[0].id)) emit?.(e);
         } catch {
           if (signal.aborted) throw new Error('unraid: timed out');

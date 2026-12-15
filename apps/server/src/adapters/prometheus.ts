@@ -37,7 +37,13 @@ export async function instantQuery(base: URL, expr: string, signal: AbortSignal)
   return body.data?.resultType === 'vector' ? (body.data.result ?? []) : [];
 }
 
-export function createPrometheusAdapter(opts: { url: string; intervalMs: number; hostLabel?: string; clientNames?: boolean; maxClients?: number }): Adapter {
+export function createPrometheusAdapter(opts: {
+  url: string;
+  intervalMs: number;
+  hostLabel?: string;
+  clientNames?: boolean;
+  maxClients?: number;
+}): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
   const state = newTransitionState();
@@ -51,11 +57,16 @@ export function createPrometheusAdapter(opts: { url: string; intervalMs: number;
     for (let i = 0; i < settled.length; i++) {
       const r = settled[i];
       if (r.status === 'fulfilled') data[queries[i][0]] = r.value;
-      else if (r.reason instanceof QueryError) rejected++; // that preset sits this poll out
+      else if (r.reason instanceof QueryError)
+        rejected++; // that preset sits this poll out
       else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
     }
     if (rejected === queries.length) throw new Error('prometheus rejected every query');
-    const { entities, edges, clientIds } = mapPrometheus(data, { hostLabel: opts.hostLabel, clientNames: opts.clientNames, maxClients: opts.maxClients });
+    const { entities, edges, clientIds } = mapPrometheus(data, {
+      hostLabel: opts.hostLabel,
+      clientNames: opts.clientNames,
+      maxClients: opts.maxClients,
+    });
     for (const e of transitions(state, entities, 5, clientIds)) emit?.(e);
     for (const e of signals(sig, entities)) emit?.(e);
     return { entities, edges };

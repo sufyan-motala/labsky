@@ -5,7 +5,20 @@ import type { Edge, Entity } from '@labsky/model';
 /** 0..1 utilisation fractions: the HUD prints whole percent and draws bars; 0.5% steps are below that. */
 const FRACTIONS = new Set(['cpu', 'mem', 'gpu', 'gpuMem', 'disk', 'blocked']);
 /** Rates and sizes: printed with 3 significant digits at most (fmtRate/fmtBytes), so 3 are kept. */
-const SIG3 = new Set(['rx', 'tx', 'dl', 'qps', 'load', 'power', 'latency', 'memBytes', 'memTotal', 'used', 'size', 'temp']);
+const SIG3 = new Set([
+  'rx',
+  'tx',
+  'dl',
+  'qps',
+  'load',
+  'power',
+  'latency',
+  'memBytes',
+  'memTotal',
+  'used',
+  'size',
+  'temp',
+]);
 
 export function q3(v: number): number {
   return v === 0 || !Number.isFinite(v) ? v : Number(v.toPrecision(3));

@@ -42,7 +42,12 @@ export function parsePeers(body: unknown): WgPeer[] {
   const list = Array.isArray(body) ? body : (body as { clients?: unknown } | null)?.clients;
   if (!Array.isArray(list)) throw new Error('wireguard: unexpected response shape');
   return (list as RawClient[]).map((c, i) => {
-    const hs = c.latestHandshakeAt == null ? undefined : typeof c.latestHandshakeAt === 'number' ? c.latestHandshakeAt : Date.parse(c.latestHandshakeAt);
+    const hs =
+      c.latestHandshakeAt == null
+        ? undefined
+        : typeof c.latestHandshakeAt === 'number'
+          ? c.latestHandshakeAt
+          : Date.parse(c.latestHandshakeAt);
     const name = typeof c.name === 'string' && c.name ? c.name : `peer ${i + 1}`;
     return {
       key: String(c.publicKey ?? c.id ?? name),
@@ -54,7 +59,8 @@ export function parsePeers(body: unknown): WgPeer[] {
   });
 }
 
-export const isConnected = (p: WgPeer, now: number) => p.handshakeAt !== undefined && now - p.handshakeAt < CONNECTED_MS;
+export const isConnected = (p: WgPeer, now: number) =>
+  p.handshakeAt !== undefined && now - p.handshakeAt < CONNECTED_MS;
 
 export interface WgPrev {
   at: number;
@@ -107,7 +113,12 @@ export function mapWireguard(peers: WgPeer[], now: number, prev?: WgPrev): Entit
 }
 
 /** Lines for peers whose connected state flipped. First poll (no `prev`) is silent. Never mentions endpoints. */
-export function wireguardEvents(peers: WgPeer[], now: number, prev: WgPrev | undefined, showNames: boolean): NewEvent[] {
+export function wireguardEvents(
+  peers: WgPeer[],
+  now: number,
+  prev: WgPrev | undefined,
+  showNames: boolean,
+): NewEvent[] {
   if (!prev) return [];
   const out: NewEvent[] = [];
   const mk = (p: WgPeer, what: string): NewEvent => ({

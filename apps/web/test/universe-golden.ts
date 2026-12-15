@@ -6,7 +6,15 @@ import { Store } from '../src/state.ts';
 import { Universe } from '../src/scene/universe.ts';
 import type { Quality } from '../src/scene/universe.ts';
 
-export const QUALITY: Quality = { dust: 1, edgeSegs: 12, trailSegs: 48, sun: [16, 12], ring: 48, downloads: 120, packets: 140 };
+export const QUALITY: Quality = {
+  dust: 1,
+  edgeSegs: 12,
+  trailSegs: 48,
+  sun: [16, 12],
+  ring: 48,
+  downloads: 120,
+  packets: 140,
+};
 
 function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -21,8 +29,20 @@ function seeded(seed: number): () => number {
 
 export function lab(): Store {
   const st = new Store();
-  const E = (id: string, kind: Entity['kind'], parent: string | undefined, status: Entity['status'], metrics: Record<string, number> = {}): Entity => ({
-    id, kind, label: id, status, source: id.startsWith('h2') ? 'src2' : 'src1', parent, metrics,
+  const E = (
+    id: string,
+    kind: Entity['kind'],
+    parent: string | undefined,
+    status: Entity['status'],
+    metrics: Record<string, number> = {},
+  ): Entity => ({
+    id,
+    kind,
+    label: id,
+    status,
+    source: id.startsWith('h2') ? 'src2' : 'src1',
+    parent,
+    metrics,
   });
   const ents: Entity[] = [
     E('core', 'core', undefined, 'ok', { cpu: 0.3, rx: 5e5, tx: 2e5 }),
@@ -33,14 +53,32 @@ export function lab(): Store {
   for (let h = 1; h <= 3; h++) {
     for (let s = 0; s < 3; s++) {
       const sid = `h${h}-st${s}`;
-      ents.push(E(sid, 'stack', `h${h}`, s === 2 && h === 1 ? 'crit' : 'ok', { memBytes: 2 ** (26 + s * 3), cpu: 0.1 * s, streams: s === 1 ? 3 : 0, dl: s === 0 && h === 1 ? 4e5 : 0 }));
+      ents.push(
+        E(sid, 'stack', `h${h}`, s === 2 && h === 1 ? 'crit' : 'ok', {
+          memBytes: 2 ** (26 + s * 3),
+          cpu: 0.1 * s,
+          streams: s === 1 ? 3 : 0,
+          dl: s === 0 && h === 1 ? 4e5 : 0,
+        }),
+      );
       for (let v = 0; v < 6; v++) {
-        ents.push(E(`${sid}-sv${v}`, 'service', sid, v === 4 ? 'down' : 'ok', { memBytes: 2 ** (22 + v), qps: v === 2 ? 40 : 0, blocked: 0.3 }));
+        ents.push(
+          E(`${sid}-sv${v}`, 'service', sid, v === 4 ? 'down' : 'ok', {
+            memBytes: 2 ** (22 + v),
+            qps: v === 2 ? 40 : 0,
+            blocked: 0.3,
+          }),
+        );
       }
     }
     ents.push(E(`h${h}-disk`, 'disk', `h${h}`, h === 3 ? 'warn' : 'ok'));
   }
-  ents.push(E('dev1', 'device', 'core', 'ok'), E('dev2', 'device', 'core', 'ok'), E('cl1', 'client', 'core', 'ok'), E('cl2', 'client', 'core', 'ok'));
+  ents.push(
+    E('dev1', 'device', 'core', 'ok'),
+    E('dev2', 'device', 'core', 'ok'),
+    E('cl1', 'client', 'core', 'ok'),
+    E('cl2', 'client', 'core', 'ok'),
+  );
   ents.push(E('pr1', 'probe', 'core', 'ok'), E('pr2', 'probe', 'core', 'crit'), E('pr3', 'probe', 'core', 'warn'));
   ents.push(E('ag1', 'agent', 'h1-st0', 'ok'), E('ag2', 'agent', 'core', 'ok'));
   st.entities = new Map(ents.map((e) => [e.id, e]));
@@ -48,13 +86,17 @@ export function lab(): Store {
     { id: 'e1', from: 'h1', to: 'h2', kind: 'net', rate: 1e6 },
     { id: 'e2', from: 'h2-st0', to: 'h3-st1', kind: 'flow' },
   ] as Store['edges'];
-  st.sources = [{ id: 'src1', label: 's1', ok: true }, { id: 'src2', label: 's2', ok: false }] as Store['sources'];
+  st.sources = [
+    { id: 'src1', label: 's1', ok: true },
+    { id: 'src2', label: 's2', ok: false },
+  ] as Store['sources'];
   return st;
 }
 
 function digest(parts: ArrayLike<number>[]): string {
   const h = createHash('sha1');
-  for (const p of parts) h.update(Buffer.from((p as Float32Array).buffer, (p as Float32Array).byteOffset, (p as Float32Array).byteLength));
+  for (const p of parts)
+    h.update(Buffer.from((p as Float32Array).buffer, (p as Float32Array).byteOffset, (p as Float32Array).byteLength));
   return h.digest('hex').slice(0, 12);
 }
 
@@ -71,15 +113,40 @@ export function run(): Record<string, string> {
     const out: Record<string, string> = {};
     const snap = (tag: string): void => {
       const bodies = new Float32Array(u.bodies.length * 8);
-      u.bodies.forEach((b, i) => bodies.set([b.pos.x, b.pos.y, b.pos.z, b.theta, b.size, b.flash, b.nova, b.deploy], i * 8));
+      u.bodies.forEach((b, i) =>
+        bodies.set([b.pos.x, b.pos.y, b.pos.z, b.theta, b.size, b.flash, b.nova, b.deploy], i * 8),
+      );
       out[tag] = digest([
-        bodies, P.planets.instanceMatrix.array, P.moons.instanceMatrix.array, P.planets.instanceColor.array, P.moons.instanceColor.array,
-        P.glowPos, P.glowCol, P.glowSize, P.linePos, P.trailPos, P.trailCol, P.ripPos, P.ripCol, P.ripSize, P.ripW,
+        bodies,
+        P.planets.instanceMatrix.array,
+        P.moons.instanceMatrix.array,
+        P.planets.instanceColor.array,
+        P.moons.instanceColor.array,
+        P.glowPos,
+        P.glowCol,
+        P.glowSize,
+        P.linePos,
+        P.trailPos,
+        P.trailCol,
+        P.ripPos,
+        P.ripCol,
+        P.ripSize,
+        P.ripW,
       ]);
     };
     out.layout = digest([
       Float32Array.from(u.bodies.flatMap((b) => [b.r, b.theta, b.omega, b.lift, b.size, b.pos.x, b.pos.y, b.pos.z])),
-      Float32Array.from([u.extent, u.ringR, u.coreR, u.center.x, u.center.y, u.center.z, u.galaxies.length, u.agents.length, u.crits.length]),
+      Float32Array.from([
+        u.extent,
+        u.ringR,
+        u.coreR,
+        u.center.x,
+        u.center.y,
+        u.center.z,
+        u.galaxies.length,
+        u.agents.length,
+        u.crits.length,
+      ]),
     ]);
     let t = 0;
     const frame = (dt: number, motion = 1, focus = 0): void => {
@@ -88,8 +155,13 @@ export function run(): Record<string, string> {
     };
     for (let i = 0; i < 120; i++) frame(1 / 60);
     snap('idle');
-    const ev = (id: number, actor: string | undefined, target: string | undefined, level: LabEvent['level'], fx?: LabEvent['fx']): LabEvent =>
-      ({ id, ts: 0, source: 's', level, text: 't', actor, target, fx });
+    const ev = (
+      id: number,
+      actor: string | undefined,
+      target: string | undefined,
+      level: LabEvent['level'],
+      fx?: LabEvent['fx'],
+    ): LabEvent => ({ id, ts: 0, source: 's', level, text: 't', actor, target, fx });
     u.event(ev(1, 'ag1', 'h2-st1-sv1', 'info'));
     u.event(ev(2, undefined, 'h3', 'crit'));
     u.event(ev(3, 'ag2', 'h1-st2', 'warn', 'deploy'));
@@ -118,9 +190,26 @@ export function run(): Record<string, string> {
     u.refresh();
     out.belt = digest([
       ...u.galaxies.map((g) => g.colors.array as Float32Array),
-      Float32Array.from(u.galaxies.flatMap((g) => [g.mat.uniforms.uTintAmt.value, g.mat.uniforms.uHeat.value, g.mat.userData.bright])),
-      Float32Array.from(u.bodies.flatMap((b) => [b.glow, b.busy, b.targetSize, b.streams, b.dl, b.qps, b.blocked, b.color.r, b.color.g, b.color.b])),
-      Float32Array.from(u.crits), Float32Array.from(P.dlBody), Float32Array.from(P.streamers),
+      Float32Array.from(
+        u.galaxies.flatMap((g) => [g.mat.uniforms.uTintAmt.value, g.mat.uniforms.uHeat.value, g.mat.userData.bright]),
+      ),
+      Float32Array.from(
+        u.bodies.flatMap((b) => [
+          b.glow,
+          b.busy,
+          b.targetSize,
+          b.streams,
+          b.dl,
+          b.qps,
+          b.blocked,
+          b.color.r,
+          b.color.g,
+          b.color.b,
+        ]),
+      ),
+      Float32Array.from(u.crits),
+      Float32Array.from(P.dlBody),
+      Float32Array.from(P.streamers),
     ]);
     u.setDust(0.5);
     out.dust = digest([Float32Array.from(P.dustGeos.map((g: any) => g.drawRange.count))]);

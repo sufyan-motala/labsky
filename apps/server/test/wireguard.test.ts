@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { isConnected, mapWireguard, parsePeers, snapshotOf, wireguardAdapter, wireguardEvents } from '../src/adapters/wireguard.ts';
+import {
+  isConnected,
+  mapWireguard,
+  parsePeers,
+  snapshotOf,
+  wireguardAdapter,
+  wireguardEvents,
+} from '../src/adapters/wireguard.ts';
 import type { NewEvent } from '../src/store.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/wireguard/${n}`, import.meta.url), 'utf8'));
@@ -33,7 +40,9 @@ test('wireguard: entity is weak, keyed, has counts; rates from deltas, never neg
   assert.deepEqual(first.keys, ['app:wg-easy', 'svc:wg-easy']);
   assert.deepEqual(first.metrics, { peers: 3, connected: 1 });
   const prev = snapshotOf(peers, T0);
-  const later = peers.map((p, i) => (i === 0 ? { ...p, rx: p.rx + 2000, tx: p.tx + 10000 } : i === 1 ? { ...p, rx: 5, tx: 5 } : p));
+  const later = peers.map((p, i) =>
+    i === 0 ? { ...p, rx: p.rx + 2000, tx: p.tx + 10000 } : i === 1 ? { ...p, rx: 5, tx: 5 } : p,
+  );
   const e = mapWireguard(later, T0 + 2000, prev);
   assert.equal(e.metrics?.rx, 1000);
   assert.equal(e.metrics?.tx, 5000);
@@ -44,10 +53,16 @@ test('wireguard: events flip connected state, names only with showNames, no endp
   const peers = parsePeers(fx('api-client.json'));
   assert.deepEqual(wireguardEvents(peers, T0, undefined, true), []);
   const prev = snapshotOf(peers, T0);
-  const flipped = peers.map((p, i) => (i === 0 ? { ...p, handshakeAt: T0 - 600_000 } : i === 1 ? { ...p, handshakeAt: T0 - 1000 } : p));
-  const named = wireguardEvents(flipped, T0, prev, true).map((e) => e.text).sort();
+  const flipped = peers.map((p, i) =>
+    i === 0 ? { ...p, handshakeAt: T0 - 600_000 } : i === 1 ? { ...p, handshakeAt: T0 - 1000 } : p,
+  );
+  const named = wireguardEvents(flipped, T0, prev, true)
+    .map((e) => e.text)
+    .sort();
   assert.deepEqual(named, ['example-laptop connected', 'example-phone disconnected']);
-  const anon = wireguardEvents(flipped, T0, prev, false).map((e) => e.text).sort();
+  const anon = wireguardEvents(flipped, T0, prev, false)
+    .map((e) => e.text)
+    .sort();
   assert.deepEqual(anon, ['a peer connected', 'a peer disconnected']);
   for (const e of wireguardEvents(flipped, T0, prev, true)) assert.ok(!/203\.0\.113|10\.8\./.test(e.text));
 });
@@ -57,7 +72,15 @@ async function serve(handler: http.RequestListener) {
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   return { url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, close: () => srv.close() };
 }
-const cfg = (url: string, extra = {}) => ({ url, user: '', password: '', apiKey: '', showNames: false, intervalMs: 1, ...extra });
+const cfg = (url: string, extra = {}) => ({
+  url,
+  user: '',
+  password: '',
+  apiKey: '',
+  showNames: false,
+  intervalMs: 1,
+  ...extra,
+});
 
 test('wireguard: adapter uses Basic on /api/client, never leaks creds in errors', async () => {
   const seen: string[] = [];
@@ -75,7 +98,10 @@ test('wireguard: adapter uses Basic on /api/client, never leaks creds in errors'
     assert.equal(r.entities[0].metrics?.peers, 3);
     assert.match(seen[0], /^\/api\/client Basic /);
     const bad = wireguardAdapter(cfg(s.url, { user: 'u', password: 'wrong-secret' }));
-    await assert.rejects(bad.poll(AbortSignal.timeout(2000)), (e: Error) => /401/.test(e.message) && !/wrong-secret|127\.0\.0\.1/.test(e.message));
+    await assert.rejects(
+      bad.poll(AbortSignal.timeout(2000)),
+      (e: Error) => /401/.test(e.message) && !/wrong-secret|127\.0\.0\.1/.test(e.message),
+    );
   } finally {
     s.close();
   }

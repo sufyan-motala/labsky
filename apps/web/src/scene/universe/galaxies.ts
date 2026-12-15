@@ -55,7 +55,10 @@ function fillDust(
       rr = Math.abs(gauss(r)) * 0.12 * R;
       th = r() * TAU;
       y = gauss(r) * 0.07 * R * (1 - rr / (0.5 * R));
-      tmpCol.copy(WARM).lerp(WHITE, r() * 0.4).multiplyScalar(0.12 + r() * 0.2);
+      tmpCol
+        .copy(WARM)
+        .lerp(WHITE, r() * 0.4)
+        .multiplyScalar(0.12 + r() * 0.2);
       sz = 0.08 + r() * 0.16;
       bulge = 1;
       om = g.spin * 1.8;
@@ -76,7 +79,10 @@ function fillDust(
       if (!spine && r() < 0.14) {
         // Gas: big, faint sprites along the arm give it a continuous glow behind the stars.
         th = (arm / arms) * TAU + t * wind + gauss(r) * 0.09;
-        tmpCol.copy(tint).lerp(PINK, r() * 0.3).multiplyScalar(0.03 + r() * 0.035);
+        tmpCol
+          .copy(tint)
+          .lerp(PINK, r() * 0.3)
+          .multiplyScalar(0.03 + r() * 0.035);
         sz = 0.9 + r() * 1.3;
       }
       if (r() < 0.012) {
@@ -111,9 +117,7 @@ function buildGalaxy(uni: UniverseState, g: Galaxy, wantN: number, scale: number
   const hb = uni.bodies[g.body];
   const r = rng(hash(hb.id) ^ 0x9e3779b9);
   const tint = new Color(GALAXY[hb.tint]);
-  const disks = uni.bodies
-    .map((b, i) => (b.parent === g.body && b.kind === 'disk' ? i : -1))
-    .filter((i) => i >= 0);
+  const disks = uni.bodies.map((b, i) => (b.parent === g.body && b.kind === 'disk' ? i : -1)).filter((i) => i >= 0);
   const nDisksAll = uni.bodies.reduce((n, x) => n + (x.kind === 'disk' ? 1 : 0), 0);
   const perDisk = Math.min(Math.round(160 * q.dust), Math.floor(BELT_CAP / Math.max(1, nDisksAll)));
   const nDust = Math.max(600, Math.round(wantN * scale));
@@ -123,7 +127,8 @@ function buildGalaxy(uni: UniverseState, g: Galaxy, wantN: number, scale: number
   const col = new Float32Array(total * 3);
   const arms = 2 + (hash(hb.id) % 3);
   const wind = 2.4 + r() * 1.8;
-  const R = g.radius;  fillDust(q, g, r, tint, arms, wind, nDust, pos, misc, col);
+  const R = g.radius;
+  fillDust(q, g, r, tint, arms, wind, nDust, pos, misc, col);
   // Asteroid belt: one arc segment per disk, recoloured in place when disk status changes.
   let o = nDust;
   g.belt = [];

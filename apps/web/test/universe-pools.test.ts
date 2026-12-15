@@ -15,10 +15,28 @@ import { Universe } from '../src/scene/universe.ts';
 import { QUALITY, lab } from './universe-golden.ts';
 
 const comet = (over: Partial<Comet> = {}): Comet => ({
-  on: false, from: 0, to: 1, t: 0, dur: 2, color: new Color(), size: 1, tail: 7, lift: new Vector3(), event: false, ...over,
+  on: false,
+  from: 0,
+  to: 1,
+  t: 0,
+  dur: 2,
+  color: new Color(),
+  size: 1,
+  tail: 7,
+  lift: new Vector3(),
+  event: false,
+  ...over,
 });
 const beamAt = (over: Partial<Beam> = {}): Beam => ({
-  on: false, from: 0, to: 1, age: 0, travel: 1, dur: 3, color: new Color(), lift: new Vector3(), ...over,
+  on: false,
+  from: 0,
+  to: 1,
+  age: 0,
+  travel: 1,
+  dur: 3,
+  color: new Color(),
+  lift: new Vector3(),
+  ...over,
 });
 
 test('orbitStep: idle bodies move at 0.75x, flat-out at 1.55x, paused motion stands still', () => {
@@ -78,8 +96,11 @@ test('pickBeam: free slot, else the oldest', () => {
 
 function ripplePool(): RipplePool {
   return {
-    ripPos: new Float32Array(MAX_RIPPLES * 3), ripCol: new Float32Array(MAX_RIPPLES * 3),
-    ripSize: new Float32Array(MAX_RIPPLES), ripW: new Float32Array(MAX_RIPPLES), nRip: 0,
+    ripPos: new Float32Array(MAX_RIPPLES * 3),
+    ripCol: new Float32Array(MAX_RIPPLES * 3),
+    ripSize: new Float32Array(MAX_RIPPLES),
+    ripW: new Float32Array(MAX_RIPPLES),
+    nRip: 0,
   };
 }
 
@@ -100,8 +121,11 @@ test('ripple pool: writes position, intensity-scaled colour, size, width; drops 
 
 function sparkPool(): SparkPool {
   return {
-    spBody: new Int16Array(MAX_SPARKS).fill(-1), spAge: new Float32Array(MAX_SPARKS), spDir: new Float32Array(MAX_SPARKS * 3),
-    spRed: new Uint8Array(MAX_SPARKS), spCur: 0,
+    spBody: new Int16Array(MAX_SPARKS).fill(-1),
+    spAge: new Float32Array(MAX_SPARKS),
+    spDir: new Float32Array(MAX_SPARKS * 3),
+    spRed: new Uint8Array(MAX_SPARKS),
+    spCur: 0,
   };
 }
 

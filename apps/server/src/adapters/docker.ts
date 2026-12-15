@@ -31,10 +31,12 @@ interface Target {
 function dockerRaw(t: Target, path: string, signal: AbortSignal, onChunk: (s: string) => void): Promise<void> {
   if (t.url) {
     return (async () => {
-      const res = await fetch(new URL(path, t.url), { signal }).catch((err: Error & { cause?: { code?: string; message?: string } }) => {
-        if (signal.aborted) throw err;
-        throw new Error(`docker ${t.url}: ${err.cause?.code ?? err.cause?.message ?? err.message}`); // "fetch failed" alone says nothing
-      });
+      const res = await fetch(new URL(path, t.url), { signal }).catch(
+        (err: Error & { cause?: { code?: string; message?: string } }) => {
+          if (signal.aborted) throw err;
+          throw new Error(`docker ${t.url}: ${err.cause?.code ?? err.cause?.message ?? err.message}`); // "fetch failed" alone says nothing
+        },
+      );
       if (!res.ok || !res.body) throw new Error(`docker ${path.split('?')[0]}: HTTP ${res.status}`);
       const dec = new TextDecoder();
       for await (const chunk of res.body) onChunk(dec.decode(chunk, { stream: true }));
@@ -126,7 +128,12 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
           const range = `since=${until - 24 * 3600}&until=${until}`;
           let dump = '';
           try {
-            await dockerRaw(target, `/events?${range}&filters=${encodeURIComponent(EVENT_FILTERS)}`, AbortSignal.any([ctl.signal, AbortSignal.timeout(8000)]), (c) => (dump += c));
+            await dockerRaw(
+              target,
+              `/events?${range}&filters=${encodeURIComponent(EVENT_FILTERS)}`,
+              AbortSignal.any([ctl.signal, AbortSignal.timeout(8000)]),
+              (c) => (dump += c),
+            );
           } catch {
             // history is a nicety: live events still follow
           }

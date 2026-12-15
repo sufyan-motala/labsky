@@ -1,5 +1,14 @@
 // Static guides and decorative dust: the host-ring circle, the orbit-trail buffers, and the sun's corona / inter-galactic disc.
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, LineBasicMaterial, LineSegments, Points } from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DynamicDrawUsage,
+  LineBasicMaterial,
+  LineSegments,
+  Points,
+} from 'three';
 import type { Quality, UniverseState } from './types.ts';
 import { GAIN_REF, gainFor } from '../../quality.ts';
 import { orbitDustMaterial } from '../materials.ts';
@@ -28,7 +37,8 @@ export function buildGuides(uni: UniverseState, R: number): void {
   // Trails: planet-like bodies on a host or the core, devices, agents. A host with a crowd of bare
   // services (no stacks) gets none: dozens of rings would be noise.
   const direct = new Map<number, number>();
-  for (const b of uni.bodies) if (b.parent > 0 && b.kind === 'service') direct.set(b.parent, (direct.get(b.parent) || 0) + 1);
+  for (const b of uni.bodies)
+    if (b.parent > 0 && b.kind === 'service') direct.set(b.parent, (direct.get(b.parent) || 0) + 1);
   uni.trailIdx = [];
   for (let i = 0; i < uni.bodies.length && uni.trailIdx.length < MAX_TRAILS; i++) {
     const b = uni.bodies[i];
@@ -52,7 +62,12 @@ export function buildGuides(uni: UniverseState, R: number): void {
   const geo = new BufferGeometry();
   geo.setAttribute('position', new BufferAttribute(new Float32Array(v), 3));
   geo.setAttribute('color', new BufferAttribute(new Float32Array(c), 3));
-  const mat = new LineBasicMaterial({ vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false });
+  const mat = new LineBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
   const ring = new LineSegments(geo, mat);
   const trails = new LineSegments(uni.trailGeo, mat);
   trails.frustumCulled = false;
@@ -81,7 +96,10 @@ export function buildCoreDust(uni: UniverseState, q: Quality, R: number): void {
       rr = 1.1 + Math.pow(r(), 2) * 2.4;
       y = gauss(r) * 0.6 * (1 - (rr - 1.1) / 3);
       om = 0.25 + r() * 0.35;
-      tmpCol.copy(WARM).lerp(ORANGE, r()).multiplyScalar(0.08 + r() * 0.14);
+      tmpCol
+        .copy(WARM)
+        .lerp(ORANGE, r())
+        .multiplyScalar(0.08 + r() * 0.14);
       sz = 0.06 + r() * 0.12;
     } else {
       rr = 5 + Math.pow(r(), 0.7) * (R + 14);

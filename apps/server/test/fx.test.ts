@@ -17,7 +17,14 @@ test('events: fx is optional and only deploy or nova', () => {
   assert.equal('fx' in s.addEvent({ source: 'x', text: 't' }), false);
 });
 
-const upd = (o: Partial<KomodoUpdateItem> & { id: string }): KomodoUpdateItem => ({ operation: 'DeployStack', start_ts: 1000, status: 'Complete', success: true, target: { type: 'Stack', id: 's1' }, ...o });
+const upd = (o: Partial<KomodoUpdateItem> & { id: string }): KomodoUpdateItem => ({
+  operation: 'DeployStack',
+  start_ts: 1000,
+  status: 'Complete',
+  success: true,
+  target: { type: 'Stack', id: 's1' },
+  ...o,
+});
 
 test('komodo: a landed deploy is a comet from komodo; a failed one is critical', () => {
   const names = new Map([['s1', 'ops']]);
@@ -33,20 +40,39 @@ test('komodo: a landed deploy is a comet from komodo; a failed one is critical',
 });
 
 test('komodo: procedures print, the poll-* plumbing does not, first poll seeds the newest', () => {
-  const procs = new Map([['p1', 'docker-cleanup'], ['p2', 'poll-ops-stack'], ['p3', 'Backup Core Database']]);
-  const mk = (id: string, pid: string, o: Partial<KomodoUpdateItem> = {}): KomodoUpdateItem => ({ id, operation: 'RunProcedure', start_ts: Number(id.slice(1)) * 1000, status: 'Complete', success: true, target: { type: 'Procedure', id: pid }, ...o });
+  const procs = new Map([
+    ['p1', 'docker-cleanup'],
+    ['p2', 'poll-ops-stack'],
+    ['p3', 'Backup Core Database'],
+  ]);
+  const mk = (id: string, pid: string, o: Partial<KomodoUpdateItem> = {}): KomodoUpdateItem => ({
+    id,
+    operation: 'RunProcedure',
+    start_ts: Number(id.slice(1)) * 1000,
+    status: 'Complete',
+    success: true,
+    target: { type: 'Procedure', id: pid },
+    ...o,
+  });
   const list = [mk('u1', 'p1'), mk('u2', 'p2'), mk('u3', 'p3'), mk('u4', 'p3'), mk('u5', 'p3'), mk('u6', 'p3')];
   const first = procedureEvents(undefined, list, procs);
   assert.equal(first.events.length, 3, 'seed cap');
   assert.ok(first.events.every((e) => !/poll-/.test(e.text) && e.text.endsWith('finished')));
   assert.deepEqual(procedureEvents(first.seen, list, procs).events, [], 'nothing repeats');
   const failed = procedureEvents(first.seen, [mk('u7', 'p1', { success: false })], procs).events;
-  assert.deepEqual(failed.map((e) => [e.text, e.level]), [['docker-cleanup: failed', 'warn']]);
+  assert.deepEqual(
+    failed.map((e) => [e.text, e.level]),
+    [['docker-cleanup: failed', 'warn']],
+  );
   const live = procedureEvents(new Map(), [mk('u8', 'p1', { status: 'InProgress', success: undefined })], procs).events;
   assert.equal(live[0].text, 'docker-cleanup: started');
 });
 
-const dev = (action: string, name: string, attrs: Record<string, string> = {}, type = 'container') => ({ Type: type, Action: action, Actor: { Attributes: { name, ...attrs } } });
+const dev = (action: string, name: string, attrs: Record<string, string> = {}, type = 'container') => ({
+  Type: type,
+  Action: action,
+  Actor: { Attributes: { name, ...attrs } },
+});
 
 test('docker: create then start is a recreate (a deploy comet); a plain start is not', () => {
   const t = new LifecycleTracker();
@@ -69,14 +95,29 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
   assert.equal(loop.level, 'crit');
   assert.match(loop.text, /restart loop \(3 in 10 min\)/);
   const slow = new LifecycleTracker();
-  for (let i = 0; i < 5; i++) assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'ark', i * 700_000)!.level, 'warn');
+  for (let i = 0; i < 5; i++)
+    assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'ark', i * 700_000)!.level, 'warn');
 });
 
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
-  assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'the-ark'), null, 'no image name, no line');
-  const e = dockerEventToLab({ Type: 'image', Action: 'pull', Actor: { ID: 'sha256:abc', Attributes: { name: 'ghcr.io/sufyan-motala/labsky:latest' } } }, 'the-ark')!;
+  assert.equal(
+    dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'the-ark'),
+    null,
+    'no image name, no line',
+  );
+  const e = dockerEventToLab(
+    {
+      Type: 'image',
+      Action: 'pull',
+      Actor: { ID: 'sha256:abc', Attributes: { name: 'ghcr.io/sufyan-motala/labsky:latest' } },
+    },
+    'the-ark',
+  )!;
   assert.equal(e.text, 'pulled sufyan-motala/labsky:latest');
   assert.equal(e.target, 'key:host:the-ark');
   assert.equal(e.fx, 'deploy');
-  assert.equal(dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'the-ark'), null);
+  assert.equal(
+    dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'the-ark'),
+    null,
+  );
 });

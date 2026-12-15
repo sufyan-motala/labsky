@@ -4,7 +4,14 @@ import type { Delta, Entity } from '@labsky/model';
 import { Store, diffEntity } from '../src/store.ts';
 import { applyPatch } from '../../web/src/state.ts';
 
-const ent = (id: string, cpu = 0.1): Entity => ({ id, kind: 'service', label: id, status: 'ok', source: 'x', metrics: { cpu } });
+const ent = (id: string, cpu = 0.1): Entity => ({
+  id,
+  kind: 'service',
+  label: id,
+  status: 'ok',
+  source: 'x',
+  metrics: { cpu },
+});
 
 test('flush returns null when nothing changed', () => {
   const s = new Store('lab');
@@ -34,7 +41,14 @@ test('entities a source stops reporting are removed', () => {
   const d = s.flush()!;
   assert.deepEqual(d.remove, ['a:2']);
   assert.equal(d.upsert, undefined);
-  assert.deepEqual(s.snapshot().entities.map((e) => e.id).sort(), ['a:1', 'b:1'], 'other sources untouched');
+  assert.deepEqual(
+    s
+      .snapshot()
+      .entities.map((e) => e.id)
+      .sort(),
+    ['a:1', 'b:1'],
+    'other sources untouched',
+  );
 });
 
 test('edges are only sent when they change', () => {
@@ -134,19 +148,40 @@ test('unchanged merged entities produce no upserts even when a raw member change
 
 test('quantised-equal metrics produce no delta', () => {
   const s = new Store('lab');
-  const e = (cpu: number, rx: number, uptime: number): Entity => ({ id: 'a:1', kind: 'host', label: 'h', status: 'ok', source: 'a', metrics: { cpu, rx, uptime } });
+  const e = (cpu: number, rx: number, uptime: number): Entity => ({
+    id: 'a:1',
+    kind: 'host',
+    label: 'h',
+    status: 'ok',
+    source: 'a',
+    metrics: { cpu, rx, uptime },
+  });
   s.applyResult('a', [e(0.401, 123456, 3600)]);
   s.flush();
   s.applyResult('a', [e(0.402, 123400, 3659)]); // same 0.5% step, same 3 sig digits, same minute
   assert.equal(s.flush(), null);
-  assert.deepEqual(s.snapshot().entities[0].metrics, { cpu: 0.4, rx: 123000, uptime: 3600 }, 'snapshot carries the quantised values');
+  assert.deepEqual(
+    s.snapshot().entities[0].metrics,
+    { cpu: 0.4, rx: 123000, uptime: 3600 },
+    'snapshot carries the quantised values',
+  );
   s.applyResult('a', [e(0.43, 123400, 3660)]);
   assert.deepEqual(s.flush()!.patch, [{ id: 'a:1', metrics: { cpu: 0.43, uptime: 3660 } }]);
 });
 
 test('patch carries only changed fields; removals and unsets are explicit', () => {
   const s = new Store('lab');
-  const base: Entity = { id: 'a:1', kind: 'service', label: 'one', status: 'ok', source: 'a', parent: 'a:h', detail: 'x', keys: ['svc:one'], metrics: { cpu: 0.1, qps: 5 } };
+  const base: Entity = {
+    id: 'a:1',
+    kind: 'service',
+    label: 'one',
+    status: 'ok',
+    source: 'a',
+    parent: 'a:h',
+    detail: 'x',
+    keys: ['svc:one'],
+    metrics: { cpu: 0.1, qps: 5 },
+  };
   s.applyResult('a', [base]);
   s.flush();
   s.applyResult('a', [{ ...base, status: 'warn', detail: undefined, metrics: { cpu: 0.1 } }]);
@@ -154,8 +189,25 @@ test('patch carries only changed fields; removals and unsets are explicit', () =
 });
 
 test('diffEntity patches reproduce the target entity', () => {
-  const a: Entity = { id: 'x', kind: 'host', label: 'a', status: 'ok', source: 's', keys: ['k'], metrics: { cpu: 0.1, temp: 40 } };
-  const b: Entity = { id: 'x', kind: 'host', label: 'b', status: 'crit', source: 's', parent: 'p', category: 'infra', metrics: { cpu: 0.2 } };
+  const a: Entity = {
+    id: 'x',
+    kind: 'host',
+    label: 'a',
+    status: 'ok',
+    source: 's',
+    keys: ['k'],
+    metrics: { cpu: 0.1, temp: 40 },
+  };
+  const b: Entity = {
+    id: 'x',
+    kind: 'host',
+    label: 'b',
+    status: 'crit',
+    source: 's',
+    parent: 'p',
+    category: 'infra',
+    metrics: { cpu: 0.2 },
+  };
   assert.equal(diffEntity(a, a), null);
   assert.deepEqual(applyPatch(a, diffEntity(a, b)!), b);
 });
@@ -164,19 +216,32 @@ test('sources not in the registration list are ordered by first report', () => {
   const s = new Store('lab');
   s.applyResult('late', [host('late:vega', 'late')]);
   s.applyResult('later', [host('later:vega', 'later')]);
-  assert.deepEqual(s.snapshot().entities.map((e) => e.id), ['late:vega']);
+  assert.deepEqual(
+    s.snapshot().entities.map((e) => e.id),
+    ['late:vega'],
+  );
 });
 
 test('edges are resolved against the merged view', () => {
   const s = new Store('lab', ['a', 'b']);
-  s.applyResult('a', [host('a:vega', 'a'), { id: 'a:gw', kind: 'core', label: 'gw', status: 'ok', source: 'a', keys: ['core'] }]);
-  s.applyResult('b', [host('b:vega', 'b', { weak: true })], [{ id: 'b:up', from: 'b:vega', to: 'key:core', kind: 'net' }]);
+  s.applyResult('a', [
+    host('a:vega', 'a'),
+    { id: 'a:gw', kind: 'core', label: 'gw', status: 'ok', source: 'a', keys: ['core'] },
+  ]);
+  s.applyResult(
+    'b',
+    [host('b:vega', 'b', { weak: true })],
+    [{ id: 'b:up', from: 'b:vega', to: 'key:core', kind: 'net' }],
+  );
   assert.deepEqual(s.flush()!.edges, [{ id: 'b:up', from: 'a:vega', to: 'a:gw', kind: 'net' }]);
 });
 
 test('event actor/target refs resolve to merged ids; unresolvable ones are dropped', () => {
   const s = new Store('lab', ['a', 'b']);
-  s.applyResult('a', [host('a:vega', 'a'), { id: 'agent:jarvis', kind: 'agent', label: 'jarvis', status: 'ok', source: 'a', keys: ['agent:jarvis'] }]);
+  s.applyResult('a', [
+    host('a:vega', 'a'),
+    { id: 'agent:jarvis', kind: 'agent', label: 'jarvis', status: 'ok', source: 'a', keys: ['agent:jarvis'] },
+  ]);
   s.applyResult('b', [host('b:vega', 'b', { weak: true })]);
   const e1 = s.addEvent({ source: 'x', text: 'a', actor: 'key:agent:jarvis', target: 'b:vega' });
   assert.equal(e1.actor, 'agent:jarvis');

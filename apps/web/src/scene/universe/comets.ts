@@ -11,7 +11,11 @@ const tmpD = new Vector3();
 /** A free comet; failing that (for events) the oldest ambient one, because events beat ambient traffic. */
 export function pickComet(comets: Comet[], event: boolean): Comet | undefined {
   let c: Comet | undefined;
-  for (const x of comets) if (!x.on) { c = x; break; }
+  for (const x of comets)
+    if (!x.on) {
+      c = x;
+      break;
+    }
   if (!c && event) {
     for (const x of comets) if (!x.event && (!c || x.t > c.t)) c = x;
   }
@@ -35,7 +39,10 @@ export function launch(uni: UniverseState, from: number, to: number, col: Color,
   c.size = event ? Math.max(0.55, 16 * uni.wpp) : 0.2;
   c.tail = event ? TAIL : 7;
   const r = Math.random;
-  c.lift.set(r() - 0.5, 0.8 + r() * 0.6, r() - 0.5).normalize().multiplyScalar(d * (event ? 0.36 : 0.18));
+  c.lift
+    .set(r() - 0.5, 0.8 + r() * 0.6, r() - 0.5)
+    .normalize()
+    .multiplyScalar(d * (event ? 0.36 : 0.18));
   return c;
 }
 

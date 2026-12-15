@@ -2,7 +2,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Layout } from '../src/hud.ts';
-import { HOST_TAGS, agentTagOn, agentText, coreTagOn, gatewayDistance, gatewaySlotY, hostTagOn, onScreenNdc } from '../src/scene/labels.ts';
+import {
+  HOST_TAGS,
+  agentTagOn,
+  agentText,
+  coreTagOn,
+  gatewayDistance,
+  gatewaySlotY,
+  hostTagOn,
+  onScreenNdc,
+} from '../src/scene/labels.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 const landscape: Layout = { top: 50, term: { l: 10, t: 400, r: 300, b: 590 }, portrait: false };

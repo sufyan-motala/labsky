@@ -64,11 +64,19 @@ test('defaults: no env, nothing enabled', async () => {
 
 test('DEMO enables demo: 1/true/yes/on in any case, nothing else', async () => {
   for (const v of ['1', 'true', 'TRUE', 'yes', 'On']) assert.equal((await load({ DEMO: v })).demo, true, v);
-  for (const v of ['0', 'false', 'no', 'off', '', '2', 'enabled']) assert.equal((await load({ DEMO: v })).demo, false, v);
+  for (const v of ['0', 'false', 'no', 'off', '', '2', 'enabled'])
+    assert.equal((await load({ DEMO: v })).demo, false, v);
 });
 
 test('core group: port, host, site, token, webDist, tz', async () => {
-  const c = await load({ PORT: '9090', LISTEN_HOST: '127.0.0.1', LABSKY_SITE_NAME: 'basement', LABSKY_EVENT_TOKEN: 'tok', LABSKY_WEB_DIST: '/x/dist', TZ: 'Asia/Tokyo' });
+  const c = await load({
+    PORT: '9090',
+    LISTEN_HOST: '127.0.0.1',
+    LABSKY_SITE_NAME: 'basement',
+    LABSKY_EVENT_TOKEN: 'tok',
+    LABSKY_WEB_DIST: '/x/dist',
+    TZ: 'Asia/Tokyo',
+  });
   assert.equal(c.port, 9090);
   assert.equal(c.host, '127.0.0.1');
   assert.equal(c.site, 'basement');
@@ -133,7 +141,12 @@ test('docker: DOCKER_HOST tcp / unix / socket / LABSKY_DOCKER=0', async () => {
 });
 
 test('prometheus group', async () => {
-  const c = await load({ PROMETHEUS_URL: 'http://p:9090', LABSKY_PROMETHEUS_HOST_LABEL: 'node', LABSKY_PROMETHEUS_CLIENT_NAMES: '1', LABSKY_PROMETHEUS_MAX_CLIENTS: '5' });
+  const c = await load({
+    PROMETHEUS_URL: 'http://p:9090',
+    LABSKY_PROMETHEUS_HOST_LABEL: 'node',
+    LABSKY_PROMETHEUS_CLIENT_NAMES: '1',
+    LABSKY_PROMETHEUS_MAX_CLIENTS: '5',
+  });
   assert.equal(c.prometheus.url, 'http://p:9090');
   assert.equal(c.prometheus.hostLabel, 'node');
   assert.equal(c.prometheus.clientNames, true);
@@ -148,20 +161,35 @@ test('prometheus custom queries: inline, file, interval alias chain', async () =
   assert.equal((await load({ LABSKY_PROMETHEUS_QUERIES: '[1]' })).prometheusQueries.json, '[1]');
   assert.equal((await load({ LABSKY_PROMETHEUS_QUERIES_FILE: file })).prometheusQueries.json, '[{"name":"x"}]');
   // Inline wins over the file.
-  assert.equal((await load({ LABSKY_PROMETHEUS_QUERIES: '[2]', LABSKY_PROMETHEUS_QUERIES_FILE: file })).prometheusQueries.json, '[2]');
+  assert.equal(
+    (await load({ LABSKY_PROMETHEUS_QUERIES: '[2]', LABSKY_PROMETHEUS_QUERIES_FILE: file })).prometheusQueries.json,
+    '[2]',
+  );
   // Unreadable file: empty, no throw.
   assert.equal((await load({ LABSKY_PROMETHEUS_QUERIES_FILE: join(dir, 'nope.json') })).prometheusQueries.json, '');
   // Interval falls back to the Prometheus interval, and its own value wins.
   assert.equal((await load({ LABSKY_PROMETHEUS_INTERVAL: '7000' })).prometheusQueries.intervalMs, 7000);
-  assert.equal((await load({ LABSKY_PROMETHEUS_INTERVAL: '7000', LABSKY_PROMETHEUS_QUERIES_INTERVAL: '9000' })).prometheusQueries.intervalMs, 9000);
+  assert.equal(
+    (await load({ LABSKY_PROMETHEUS_INTERVAL: '7000', LABSKY_PROMETHEUS_QUERIES_INTERVAL: '9000' })).prometheusQueries
+      .intervalMs,
+    9000,
+  );
 });
 
 test('scrutiny, tautulli (incl. TAUTULLI_CONTAINER / TAUTULLI_HOST), sabnzbd, unraid', async () => {
   const c = await load({
-    SCRUTINY_URL: 'http://s', SCRUTINY_HOST: 'nas',
-    TAUTULLI_URL: 'http://t', TAUTULLI_API_KEY: 'tk', TAUTULLI_SHOW_TITLES: 'true', TAUTULLI_CONTAINER: 'binhex-plex', TAUTULLI_HOST: 'atlas',
-    SABNZBD_URL: 'http://sab', SABNZBD_API_KEY: 'sk', SABNZBD_SHOW_NAMES: '1',
-    UNRAID_URL: 'http://u', UNRAID_API_KEY: 'uk',
+    SCRUTINY_URL: 'http://s',
+    SCRUTINY_HOST: 'nas',
+    TAUTULLI_URL: 'http://t',
+    TAUTULLI_API_KEY: 'tk',
+    TAUTULLI_SHOW_TITLES: 'true',
+    TAUTULLI_CONTAINER: 'binhex-plex',
+    TAUTULLI_HOST: 'atlas',
+    SABNZBD_URL: 'http://sab',
+    SABNZBD_API_KEY: 'sk',
+    SABNZBD_SHOW_NAMES: '1',
+    UNRAID_URL: 'http://u',
+    UNRAID_API_KEY: 'uk',
   });
   assert.deepEqual([c.scrutiny.url, c.scrutiny.host], ['http://s', 'nas']);
   assert.equal(c.tautulli.url, 'http://t');
@@ -172,14 +200,25 @@ test('scrutiny, tautulli (incl. TAUTULLI_CONTAINER / TAUTULLI_HOST), sabnzbd, un
   assert.deepEqual([c.sabnzbd.url, c.sabnzbd.apiKey, c.sabnzbd.showNames], ['http://sab', 'sk', true]);
   assert.deepEqual([c.unraid.url, c.unraid.apiKey], ['http://u', 'uk']);
   const d = await load();
-  assert.deepEqual([d.tautulli.showTitles, d.tautulli.container, d.tautulli.host, d.sabnzbd.showNames], [false, '', '', false]);
+  assert.deepEqual(
+    [d.tautulli.showTitles, d.tautulli.container, d.tautulli.host, d.sabnzbd.showNames],
+    [false, '', '', false],
+  );
 });
 
 test('arr family + show titles', async () => {
   const c = await load({
-    RADARR_URL: 'http://r', RADARR_API_KEY: 'rk', SONARR_URL: 'http://s', SONARR_API_KEY: 'sk',
-    PROWLARR_URL: 'http://p', PROWLARR_API_KEY: 'pk', BAZARR_URL: 'http://b', BAZARR_API_KEY: 'bk',
-    SEERR_URL: 'http://j', SEERR_API_KEY: 'jk', ARR_SHOW_TITLES: 'yes',
+    RADARR_URL: 'http://r',
+    RADARR_API_KEY: 'rk',
+    SONARR_URL: 'http://s',
+    SONARR_API_KEY: 'sk',
+    PROWLARR_URL: 'http://p',
+    PROWLARR_API_KEY: 'pk',
+    BAZARR_URL: 'http://b',
+    BAZARR_API_KEY: 'bk',
+    SEERR_URL: 'http://j',
+    SEERR_API_KEY: 'jk',
+    ARR_SHOW_TITLES: 'yes',
   });
   assert.deepEqual(c.arr.radarr, { url: 'http://r', apiKey: 'rk' });
   assert.deepEqual(c.arr.sonarr, { url: 'http://s', apiKey: 'sk' });
@@ -192,32 +231,84 @@ test('arr family + show titles', async () => {
 
 test('keyless probes and komodo (+ LABSKY_KOMODO_HOSTS), github, agents', async () => {
   const c = await load({
-    OLLAMA_URL: 'http://o', HONCHO_URL: 'http://h', CLOUDFLARED_METRICS_URL: 'http://c',
-    KOMODO_URL: 'http://k', KOMODO_API_KEY: 'kk', KOMODO_API_SECRET: 'ks', LABSKY_KOMODO_HOSTS: 'Local=my-host',
-    LABSKY_GITHUB_REPOS: 'a/b,c/d', LABSKY_GITHUB_TOKEN: 'gt',
+    OLLAMA_URL: 'http://o',
+    HONCHO_URL: 'http://h',
+    CLOUDFLARED_METRICS_URL: 'http://c',
+    KOMODO_URL: 'http://k',
+    KOMODO_API_KEY: 'kk',
+    KOMODO_API_SECRET: 'ks',
+    LABSKY_KOMODO_HOSTS: 'Local=my-host',
+    LABSKY_GITHUB_REPOS: 'a/b,c/d',
+    LABSKY_GITHUB_TOKEN: 'gt',
     LABSKY_AGENTS: 'jarvis@~atlas,ci@host:build',
   });
-  assert.deepEqual([c.services.ollamaUrl, c.services.honchoUrl, c.services.cloudflaredMetricsUrl], ['http://o', 'http://h', 'http://c']);
-  assert.deepEqual(c.komodo, { url: 'http://k', apiKey: 'kk', apiSecret: 'ks', hosts: 'Local=my-host', intervalMs: 15000 });
+  assert.deepEqual(
+    [c.services.ollamaUrl, c.services.honchoUrl, c.services.cloudflaredMetricsUrl],
+    ['http://o', 'http://h', 'http://c'],
+  );
+  assert.deepEqual(c.komodo, {
+    url: 'http://k',
+    apiKey: 'kk',
+    apiSecret: 'ks',
+    hosts: 'Local=my-host',
+    intervalMs: 15000,
+  });
   assert.deepEqual([c.github.repos, c.github.token], ['a/b,c/d', 'gt']);
   assert.equal(c.agents, 'jarvis@~atlas,ci@host:build');
 });
 
 test('wireguard, scrypted, subgen, home assistant', async () => {
   const c = await load({
-    WIREGUARD_URL: 'http://w', WIREGUARD_USER: 'u', WIREGUARD_PASSWORD: 'p', WIREGUARD_API_KEY: 'wk', WIREGUARD_SHOW_NAMES: '1',
-    SCRYPTED_URL: 'http://sc', SCRYPTED_USER: 'su', SCRYPTED_PASSWORD: 'sp', SCRYPTED_TOKEN: 'st', SCRYPTED_SHOW_NAMES: '1',
-    SUBGEN_URL: 'http://sg', SUBGEN_SHOW_NAMES: 'on',
-    HASS_URL: 'http://ha', HASS_TOKEN: 'ht', LABSKY_HA_ENTITIES: 'light.*,binary_sensor.front_door', LABSKY_HA_SHOW_NAMES: 'true',
+    WIREGUARD_URL: 'http://w',
+    WIREGUARD_USER: 'u',
+    WIREGUARD_PASSWORD: 'p',
+    WIREGUARD_API_KEY: 'wk',
+    WIREGUARD_SHOW_NAMES: '1',
+    SCRYPTED_URL: 'http://sc',
+    SCRYPTED_USER: 'su',
+    SCRYPTED_PASSWORD: 'sp',
+    SCRYPTED_TOKEN: 'st',
+    SCRYPTED_SHOW_NAMES: '1',
+    SUBGEN_URL: 'http://sg',
+    SUBGEN_SHOW_NAMES: 'on',
+    HASS_URL: 'http://ha',
+    HASS_TOKEN: 'ht',
+    LABSKY_HA_ENTITIES: 'light.*,binary_sensor.front_door',
+    LABSKY_HA_SHOW_NAMES: 'true',
   });
-  assert.deepEqual(c.wireguard, { url: 'http://w', user: 'u', password: 'p', apiKey: 'wk', showNames: true, intervalMs: 10000 });
-  assert.deepEqual(c.scrypted, { url: 'http://sc', user: 'su', password: 'sp', token: 'st', showNames: true, intervalMs: 10000 });
+  assert.deepEqual(c.wireguard, {
+    url: 'http://w',
+    user: 'u',
+    password: 'p',
+    apiKey: 'wk',
+    showNames: true,
+    intervalMs: 10000,
+  });
+  assert.deepEqual(c.scrypted, {
+    url: 'http://sc',
+    user: 'su',
+    password: 'sp',
+    token: 'st',
+    showNames: true,
+    intervalMs: 10000,
+  });
   assert.deepEqual(c.subgen, { url: 'http://sg', showNames: true, intervalMs: 10000 });
-  assert.deepEqual(c.homeassistant, { url: 'http://ha', token: 'ht', entities: 'light.*,binary_sensor.front_door', showNames: true, intervalMs: 10000 });
+  assert.deepEqual(c.homeassistant, {
+    url: 'http://ha',
+    token: 'ht',
+    entities: 'light.*,binary_sensor.front_door',
+    showNames: true,
+    intervalMs: 10000,
+  });
 });
 
 test('display: fps, quality tier, quality max, debug; invalid values are dropped', async () => {
-  const c = await load({ LABSKY_FPS: '30', LABSKY_QUALITY_TIER: 'AUTO', LABSKY_QUALITY_MAX: '3', LABSKY_DEBUG: 'Verbose' });
+  const c = await load({
+    LABSKY_FPS: '30',
+    LABSKY_QUALITY_TIER: 'AUTO',
+    LABSKY_QUALITY_MAX: '3',
+    LABSKY_DEBUG: 'Verbose',
+  });
   assert.deepEqual(c.display, { fps: 30, q: 'auto', qmax: '3', debug: 'verbose' });
   assert.deepEqual(parseDisplay({ LABSKY_FPS: '9' }), {}); // below the documented minimum of 10
   assert.deepEqual(parseDisplay({ LABSKY_FPS: 'fast' }), {});

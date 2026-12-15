@@ -36,14 +36,27 @@ function freePort(): Promise<number> {
 const port = await freePort();
 const base = `http://127.0.0.1:${port}`;
 const child = spawn(process.execPath, [join(root, 'apps/server/src/main.ts')], {
-  env: { ...process.env, DEMO: '1', PORT: String(port), LISTEN_HOST: '127.0.0.1', LABSKY_WEB_DIST: dist, LABSKY_DOCKER: '0' },
+  env: {
+    ...process.env,
+    DEMO: '1',
+    PORT: String(port),
+    LISTEN_HOST: '127.0.0.1',
+    LABSKY_WEB_DIST: dist,
+    LABSKY_DOCKER: '0',
+  },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '';
-child.stdout.on('data', (d) => { log += d; });
-child.stderr.on('data', (d) => { log += d; });
+child.stdout.on('data', (d) => {
+  log += d;
+});
+child.stderr.on('data', (d) => {
+  log += d;
+});
 let exited = false;
-child.once('exit', () => { exited = true; });
+child.once('exit', () => {
+  exited = true;
+});
 
 function stop(): void {
   // By PID: the server is a direct child, no shell in between.
@@ -54,7 +67,9 @@ async function waitReady(): Promise<boolean> {
   for (let i = 0; i < 100 && !exited; i++) {
     try {
       if ((await fetch(`${base}/healthz`)).ok) return true;
-    } catch { /* not listening yet */ }
+    } catch {
+      /* not listening yet */
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   return false;
@@ -62,14 +77,22 @@ async function waitReady(): Promise<boolean> {
 
 /** Asset URLs (js, css, ...) referenced from a document or script text. */
 function assetUrls(text: string): string[] {
-  return [...new Set([...text.matchAll(/\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|svg|png|webp|json|wasm)/g)].map((m) => m[0]))];
+  return [
+    ...new Set(
+      [...text.matchAll(/\/assets\/[A-Za-z0-9_.-]+\.(?:js|css|woff2?|svg|png|webp|json|wasm)/g)].map((m) => m[0]),
+    ),
+  ];
 }
 
 async function checkAsset(url: string): Promise<string> {
   const r = await fetch(base + url);
   const ct = r.headers.get('content-type') ?? '';
   check(r.status === 200, `${url} 200`, `${url} -> ${r.status}`);
-  check(!/text\/html/i.test(ct) && ct !== '', `${url} content-type ${ct}`, `${url} content-type is "${ct}" (html fallback or missing)`);
+  check(
+    !/text\/html/i.test(ct) && ct !== '',
+    `${url} content-type ${ct}`,
+    `${url} content-type is "${ct}" (html fallback or missing)`,
+  );
   return r.status === 200 ? await r.text() : '';
 }
 
@@ -82,12 +105,24 @@ async function run(): Promise<void> {
 
   const idx = await fetch(`${base}/`);
   const html = await idx.text();
-  check(idx.status === 200 && /text\/html/i.test(idx.headers.get('content-type') ?? ''), 'GET / 200 html', `GET / -> ${idx.status} ${idx.headers.get('content-type')}`);
-  check(!html.includes('<!--labsky:snapshot-->') && html.includes('window.__LABSKY__'), 'snapshot inlined into index', 'snapshot placeholder not replaced in /');
+  check(
+    idx.status === 200 && /text\/html/i.test(idx.headers.get('content-type') ?? ''),
+    'GET / 200 html',
+    `GET / -> ${idx.status} ${idx.headers.get('content-type')}`,
+  );
+  check(
+    !html.includes('<!--labsky:snapshot-->') && html.includes('window.__LABSKY__'),
+    'snapshot inlined into index',
+    'snapshot placeholder not replaced in /',
+  );
 
   // Entry assets from the HTML, then the chunk names the entry JS mentions (lazy imports are plain relative strings).
   const queue = assetUrls(html);
-  check(queue.some((u) => u.endsWith('.js')), 'index references a script', 'index.html references no /assets/*.js');
+  check(
+    queue.some((u) => u.endsWith('.js')),
+    'index references a script',
+    'index.html references no /assets/*.js',
+  );
   const seen = new Set<string>();
   while (queue.length) {
     const url = queue.shift() as string;
@@ -96,12 +131,15 @@ async function run(): Promise<void> {
     const body = await checkAsset(url);
     if (url.endsWith('.js')) {
       // Dynamic imports are emitted as "./name-hash.js" or "/assets/name-hash.js" inside assets/.
-      for (const m of body.matchAll(/["'`](?:\.\/|\/assets\/)([A-Za-z0-9_-]+\.(?:js|css))["'`]/g)) queue.push(`/assets/${m[1]}`);
+      for (const m of body.matchAll(/["'`](?:\.\/|\/assets\/)([A-Za-z0-9_-]+\.(?:js|css))["'`]/g))
+        queue.push(`/assets/${m[1]}`);
     }
     if (url.endsWith('.css')) for (const u of assetUrls(body)) queue.push(u);
   }
   // Cross-check against the files on disk: any built chunk that does not serve is a failure too.
-  const disk = existsSync(join(dist, 'assets')) ? readdirSync(join(dist, 'assets')).filter((f) => /\.(js|css)$/.test(f)) : [];
+  const disk = existsSync(join(dist, 'assets'))
+    ? readdirSync(join(dist, 'assets')).filter((f) => /\.(js|css)$/.test(f))
+    : [];
   for (const f of disk) if (!seen.has(`/assets/${f}`)) await checkAsset(`/assets/${f}`);
   console.log(`  checked ${seen.size} referenced + ${disk.length} on-disk js/css assets`);
 
@@ -109,8 +147,16 @@ async function run(): Promise<void> {
   check(hz.status === 200 && (await hz.text()).trim() === 'ok', '/healthz ok', '/healthz not ok');
 
   const snap = (await (await fetch(`${base}/api/snapshot`)).json()) as { entities?: unknown[]; sources?: unknown[] };
-  check((snap.entities?.length ?? 0) > 0, `/api/snapshot entities=${snap.entities?.length}`, '/api/snapshot has no entities');
-  check((snap.sources?.length ?? 0) > 0, `/api/snapshot sources=${snap.sources?.length}`, '/api/snapshot has no sources');
+  check(
+    (snap.entities?.length ?? 0) > 0,
+    `/api/snapshot entities=${snap.entities?.length}`,
+    '/api/snapshot has no entities',
+  );
+  check(
+    (snap.sources?.length ?? 0) > 0,
+    `/api/snapshot sources=${snap.sources?.length}`,
+    '/api/snapshot has no sources',
+  );
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 5000);

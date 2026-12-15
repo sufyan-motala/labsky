@@ -13,7 +13,9 @@ const adapters = buildAdapters(config, agents);
 // ones on the same body; while it is off it reports nothing.
 const store = new Store(config.site, [SHOWTIME_ID, ...adapters.map((a) => a.id)], config.tz, config.display);
 const poller = new Poller(adapters, store, config.idleFactor);
-const showtime = config.eventToken ? new Showtime({ store, agents, wakeAgents: () => poller.wakeOne('agents') }) : undefined;
+const showtime = config.eventToken
+  ? new Showtime({ store, agents, wakeAgents: () => poller.wakeOne('agents') })
+  : undefined;
 poller.start();
 const flusher = setInterval(() => store.flush(), config.flushMs);
 
@@ -22,7 +24,9 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
   const names = adapters.map((a) => a.id).join(', ') || 'none';
   console.log(`labsky listening on http://${info.address}:${info.port} · site "${config.site}" · adapters: ${names}`);
   if (!adapters.length) {
-    console.log('labsky: no data sources enabled. Set DEMO=1 for a demo lab, or mount /var/run/docker.sock (or set DOCKER_HOST).');
+    console.log(
+      'labsky: no data sources enabled. Set DEMO=1 for a demo lab, or mount /var/run/docker.sock (or set DOCKER_HOST).',
+    );
   }
 });
 server.on('error', (err: NodeJS.ErrnoException) => {

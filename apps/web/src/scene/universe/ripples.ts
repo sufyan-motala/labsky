@@ -37,7 +37,14 @@ export function updateRipples(uni: UniverseState, t: number): void {
     const col = tmpCol.copy(b.color).lerp(WHITE, 0.35);
     for (let j = 0; j < n; j++) {
       const ph = (t * 0.16 + j / n + b.phase) % 1;
-      put(uni, b.pos, col, b.size * 2 * (1.5 + 4.5 * ph), 0.05, 0.55 * Math.pow(1 - ph, 1.4) * Math.min(1, ph * 6) * dimOf(uni, bi));
+      put(
+        uni,
+        b.pos,
+        col,
+        b.size * 2 * (1.5 + 4.5 * ph),
+        0.05,
+        0.55 * Math.pow(1 - ph, 1.4) * Math.min(1, ph * 6) * dimOf(uni, bi),
+      );
     }
   }
   // GPU: a thin cool ring breathing around the galaxy bulge, only while the GPU is actually working.
@@ -46,7 +53,14 @@ export function updateRipples(uni: UniverseState, t: number): void {
     const gpu = hb.e.metrics?.gpu;
     if (gpu == null || gpu < GPU_IDLE || hb.e.status === 'down') continue;
     const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
-    put(uni, hb.pos, GPU_C, g.radius * (0.36 + 0.1 * pulse), 0.035, 0.35 * gpu * (0.6 + 0.4 * pulse) * dimOf(uni, g.body));
+    put(
+      uni,
+      hb.pos,
+      GPU_C,
+      g.radius * (0.36 + 0.1 * pulse),
+      0.035,
+      0.35 * gpu * (0.6 + 0.4 * pulse) * dimOf(uni, g.body),
+    );
   }
   // Agents: a slow sonar breath while idle (always alive), a burst of fast rings right after acting.
   for (const bi of uni.agents) {
@@ -83,7 +97,14 @@ export function updateRipples(uni: UniverseState, t: number): void {
     for (let j = 0; j < 3; j++) {
       const p = clamp(ph * 1.5 - j * 0.2, 0, 1);
       if (p <= 0 || p >= 1) continue;
-      put(uni, b.pos, j === 0 ? NOVA_HOT : b.novaColor, base * 2 * (1.5 + 24 * p), 0.1 * (1 - 0.6 * p), 3.6 * Math.pow(1 - p, 1.3) * d);
+      put(
+        uni,
+        b.pos,
+        j === 0 ? NOVA_HOT : b.novaColor,
+        base * 2 * (1.5 + 24 * p),
+        0.1 * (1 - 0.6 * p),
+        3.6 * Math.pow(1 - p, 1.3) * d,
+      );
     }
   }
   // Deploy: two quick gold rings on landing, then a faint halo that settles.
@@ -106,14 +127,28 @@ export function updateRipples(uni: UniverseState, t: number): void {
     const st = b.e.status;
     if (st !== 'crit' && st !== 'warn') continue;
     const crit = st === 'crit';
-    const ph = (((t * (crit ? 6 : 3) + b.phase - Math.PI / 2) / TAU) % 1 + 1) % 1;
+    const ph = ((((t * (crit ? 6 : 3) + b.phase - Math.PI / 2) / TAU) % 1) + 1) % 1;
     const base = Math.max(b.size, 5 * uni.wpp);
-    put(uni, b.pos, crit ? STATUS.crit : STATUS.warn, base * (2 + 6 * ph), 0.08, (crit ? 1.2 : 0.7) * Math.pow(1 - ph, 2) * dimOf(uni, bi));
+    put(
+      uni,
+      b.pos,
+      crit ? STATUS.crit : STATUS.warn,
+      base * (2 + 6 * ph),
+      0.08,
+      (crit ? 1.2 : 0.7) * Math.pow(1 - ph, 2) * dimOf(uni, bi),
+    );
   }
   // Gateway: rings drifting outwards, like something arriving from far away.
   for (let j = 0; j < 3; j++) {
     const ph = (t * 0.09 + j / 3) % 1;
-    put(uni, uni.gateway, DL_C, uni.gwSize * (0.5 + 2.4 * ph), 0.03, 0.15 * Math.pow(1 - ph, 1.5) * Math.min(1, ph * 5));
+    put(
+      uni,
+      uni.gateway,
+      DL_C,
+      uni.gwSize * (0.5 + 2.4 * ph),
+      0.03,
+      0.15 * Math.pow(1 - ph, 1.5) * Math.min(1, ph * 5),
+    );
   }
   const r = uni.nRip;
   for (let i = r; i < MAX_RIPPLES; i++) uni.ripSize[i] = 0;

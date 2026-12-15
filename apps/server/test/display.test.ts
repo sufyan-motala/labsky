@@ -5,7 +5,11 @@ import { Store } from '../src/store.ts';
 
 test('display: env -> render defaults', () => {
   assert.deepEqual(parseDisplay({}), {});
-  assert.deepEqual(parseDisplay({ LABSKY_FPS: '30', LABSKY_QUALITY_TIER: '1', LABSKY_QUALITY_MAX: '2' }), { fps: 30, q: '1', qmax: '2' });
+  assert.deepEqual(parseDisplay({ LABSKY_FPS: '30', LABSKY_QUALITY_TIER: '1', LABSKY_QUALITY_MAX: '2' }), {
+    fps: 30,
+    q: '1',
+    qmax: '2',
+  });
   assert.deepEqual(parseDisplay({ LABSKY_QUALITY_TIER: ' AUTO ' }), { q: 'auto' });
   assert.equal(parseDisplay({ LABSKY_FPS: '29.6' }).fps, 30, 'rounded');
   assert.equal(parseDisplay({ LABSKY_FPS: '9999' }).fps, 240, 'clamped');

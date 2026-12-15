@@ -8,11 +8,20 @@ test('accepts a minimal event with defaults', () => {
 });
 
 test('accepts a full event and arrays', () => {
-  const v = validateEvents([{ text: 'a', source: 'cron', level: 'crit', actor: 'agent', target: 'docker:box/redis' }, { text: 'b' }]);
+  const v = validateEvents([
+    { text: 'a', source: 'cron', level: 'crit', actor: 'agent', target: 'docker:box/redis' },
+    { text: 'b' },
+  ]);
   assert.ok(v.ok);
   if (v.ok) {
     assert.equal(v.events.length, 2);
-    assert.deepEqual(v.events[0], { source: 'cron', level: 'crit', text: 'a', actor: 'agent', target: 'docker:box/redis' });
+    assert.deepEqual(v.events[0], {
+      source: 'cron',
+      level: 'crit',
+      text: 'a',
+      actor: 'agent',
+      target: 'docker:box/redis',
+    });
   }
 });
 

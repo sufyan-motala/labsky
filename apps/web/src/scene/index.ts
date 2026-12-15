@@ -57,7 +57,15 @@ export function start(o: SceneOptions): void {
   const labels = new Labels(ctx, dir);
   // The rig and the loop call into each other (a tier change rebuilds the universe), so the rig gets late-bound hooks.
   let loop: FrameLoop | null = null;
-  const rig = new RenderRig(o, ctx, renderer, scene, pick, { rebuild: () => loop?.rebuild(), onResize: () => dir.applyOffset() }, container);
+  const rig = new RenderRig(
+    o,
+    ctx,
+    renderer,
+    scene,
+    pick,
+    { rebuild: () => loop?.rebuild(), onResize: () => dir.applyOffset() },
+    container,
+  );
   rig.applyDust();
   new ResizeObserver(() => rig.resize()).observe(container);
   rig.resize();

@@ -2,7 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import {
-  KNOWN, OWN_GROUP, bez, ctrl, discRadiusPx, easeInOut, group, logSize, ndcToX, ndcToY, overviewDist, screenRadius,
+  KNOWN,
+  OWN_GROUP,
+  bez,
+  ctrl,
+  discRadiusPx,
+  easeInOut,
+  group,
+  logSize,
+  ndcToX,
+  ndcToY,
+  overviewDist,
+  screenRadius,
 } from '../src/scene/math.ts';
 import { GOLDEN, MAX_TRAILS, NOVA_S, DEPLOY_S, TAU } from '../src/scene/palette.ts';
 
@@ -70,7 +81,17 @@ test('group: own-group kinds rank among themselves, everything else shares "o"',
   for (const k of KNOWN) if (!OWN_GROUP.has(k)) assert.equal(group(k), 'o');
   assert.equal(group('mystery'), 'o');
   assert.deepEqual([...OWN_GROUP].sort(), ['agent', 'client', 'device', 'disk', 'probe']);
-  assert.deepEqual([...KNOWN].sort(), ['agent', 'client', 'core', 'device', 'disk', 'host', 'probe', 'service', 'stack']);
+  assert.deepEqual([...KNOWN].sort(), [
+    'agent',
+    'client',
+    'core',
+    'device',
+    'disk',
+    'host',
+    'probe',
+    'service',
+    'stack',
+  ]);
   for (const k of OWN_GROUP) assert.ok(KNOWN.has(k));
 });
 

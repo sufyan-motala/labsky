@@ -29,7 +29,9 @@ test('subgen: version change line, first poll silent', () => {
 test('subgen: adapter polls /status; HTTP failure throws without the URL', async () => {
   let code = 200;
   const srv = http.createServer((req, res) => {
-    res.writeHead(code, { 'content-type': 'application/json' }).end(req.url === '/status' ? JSON.stringify(status) : '{}');
+    res
+      .writeHead(code, { 'content-type': 'application/json' })
+      .end(req.url === '/status' ? JSON.stringify(status) : '{}');
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
@@ -38,7 +40,10 @@ test('subgen: adapter polls /status; HTTP failure throws without the URL', async
     const r = await a.poll(AbortSignal.timeout(2000));
     assert.equal(r.entities[0].id, 'subgen:subgen');
     code = 503;
-    await assert.rejects(a.poll(AbortSignal.timeout(2000)), (e: Error) => /503/.test(e.message) && !e.message.includes('127.0.0.1'));
+    await assert.rejects(
+      a.poll(AbortSignal.timeout(2000)),
+      (e: Error) => /503/.test(e.message) && !e.message.includes('127.0.0.1'),
+    );
   } finally {
     srv.close();
   }

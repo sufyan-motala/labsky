@@ -4,7 +4,7 @@ import type { Color } from 'three';
 import type { BufferAttribute } from 'three';
 import type { UniverseState } from './types.ts';
 import { AGENT_C, MESH_NONE, MESH_PLANET, WHITE } from '../palette.ts';
-import { STATUS, bodyColor, clamp, } from '../util.ts';
+import { STATUS, bodyColor, clamp } from '../util.ts';
 import { logSize } from '../math.ts';
 import { DOWN_DIM } from './tuning.ts';
 import { assignDownloads } from './downloads.ts';
@@ -39,7 +39,8 @@ export function refreshUniverse(uni: UniverseState): void {
     if (b.kind === 'disk' && b.e.status === 'ok') b.color.set('#8d9cb8');
     if (b.kind === 'client' && !e.category) b.color.set('#a8c8ff');
     // Agents wear one identity colour (the HUD's agent accent) unless something is wrong with them.
-    if (b.kind === 'agent') (e.status === 'ok' && !dim ? b.color.copy(AGENT_C) : b.color).lerp(WHITE, 0.12).multiplyScalar(0.42);
+    if (b.kind === 'agent')
+      (e.status === 'ok' && !dim ? b.color.copy(AGENT_C) : b.color).lerp(WHITE, 0.12).multiplyScalar(0.42);
     if (e.status === 'crit' && b.kind !== 'client') uni.crits.push(bi);
     // Metric-driven visuals exist only when the metric does (no placeholders).
     const alive = e.status !== 'down' && !dim;

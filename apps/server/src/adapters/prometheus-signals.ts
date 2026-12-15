@@ -27,11 +27,23 @@ export interface SignalState {
   primed: boolean;
 }
 
-export const newSignalState = (): SignalState => ({ latched: new Map(), lastEmit: new Map(), wanPeak: { rx: 0, tx: 0 }, lastNow: 0, primed: false });
+export const newSignalState = (): SignalState => ({
+  latched: new Map(),
+  lastEmit: new Map(),
+  wanPeak: { rx: 0, tx: 0 },
+  lastNow: 0,
+  primed: false,
+});
 
 export function signals(st: SignalState, entities: Entity[], now = Date.now()): NewEvent[] {
   const out: NewEvent[] = [];
-  const say = (key: string, level: NewEvent['level'], text: string, target: string, cooldown = COOLDOWN_MS): boolean => {
+  const say = (
+    key: string,
+    level: NewEvent['level'],
+    text: string,
+    target: string,
+    cooldown = COOLDOWN_MS,
+  ): boolean => {
     if (now - (st.lastEmit.get(key) ?? -Infinity) < cooldown) return false;
     st.lastEmit.set(key, now);
     out.push({ source: 'prometheus', level, text, target });
@@ -53,13 +65,29 @@ export function signals(st: SignalState, entities: Entity[], now = Date.now()): 
         const key = `gpu:${e.id}`;
         const [changed, on] = latch(key, m.gpu, GPU_BUSY, GPU_IDLE);
         const pct = Math.round(m.gpu * 100);
-        if (!st.primed) commit(key, on); // already busy at startup: just the baseline
-        else if (changed && say(key, 'info', on ? `${e.label} GPU busy (${pct}%)` : `${e.label} GPU idle again`, e.id)) commit(key, on);
+        if (!st.primed)
+          commit(key, on); // already busy at startup: just the baseline
+        else if (changed && say(key, 'info', on ? `${e.label} GPU busy (${pct}%)` : `${e.label} GPU idle again`, e.id))
+          commit(key, on);
       }
       if (e.weak) continue;
       const checks: [string, number | undefined, number, number, (v: number) => string, (v: number) => string][] = [
-        ['mem', m.mem, MEM_HIGH, MEM_OK, (v) => `${e.label} memory high (${Math.round(v * 100)}%)`, (v) => `${e.label} memory back to normal (${Math.round(v * 100)}%)`],
-        ['temp', m.temp, TEMP_HIGH_C, TEMP_OK_C, (v) => `${e.label} running hot (${Math.round(v)}°C)`, (v) => `${e.label} cooled down (${Math.round(v)}°C)`],
+        [
+          'mem',
+          m.mem,
+          MEM_HIGH,
+          MEM_OK,
+          (v) => `${e.label} memory high (${Math.round(v * 100)}%)`,
+          (v) => `${e.label} memory back to normal (${Math.round(v * 100)}%)`,
+        ],
+        [
+          'temp',
+          m.temp,
+          TEMP_HIGH_C,
+          TEMP_OK_C,
+          (v) => `${e.label} running hot (${Math.round(v)}°C)`,
+          (v) => `${e.label} cooled down (${Math.round(v)}°C)`,
+        ],
       ];
       for (const [name, v, hi, lo, up, down] of checks) {
         const key = `${name}:${e.id}`;
@@ -80,16 +108,30 @@ export function signals(st: SignalState, entities: Entity[], now = Date.now()): 
         const peak = st.wanPeak[dir];
         const key = `wan:${dir}`;
         const was = st.latched.get(key) ?? false;
-        const on = was ? v >= Math.max(WAN_FLOOR / 2, peak * WAN_QUIET_OF_PEAK) : v >= Math.max(WAN_FLOOR, peak * WAN_HIGH_OF_PEAK);
+        const on = was
+          ? v >= Math.max(WAN_FLOOR / 2, peak * WAN_QUIET_OF_PEAK)
+          : v >= Math.max(WAN_FLOOR, peak * WAN_HIGH_OF_PEAK);
         const what = `WAN ${dir === 'rx' ? 'download' : 'upload'}`;
         if (!st.primed) commit(key, on);
-        else if (on !== was && say(key, 'info', on ? `${what} busy (${fmtBitRate(v)})` : `${what} quiet again`, e.id)) commit(key, on);
+        else if (on !== was && say(key, 'info', on ? `${what} busy (${fmtBitRate(v)})` : `${what} quiet again`, e.id))
+          commit(key, on);
       }
       // Joins already have their own per-client lines (prometheus-map transitions); leaves are only visible as a count.
       const n = m.clients;
       if (n !== undefined) {
         if (st.clients === undefined || n > st.clients) st.clients = n;
-        else if (n < st.clients && st.primed && say('clients:leave', 'info', `${st.clients - n === 1 ? 'a client' : `${st.clients - n} clients`} left (${n} online)`, e.id, LEAVE_COOLDOWN_MS)) st.clients = n;
+        else if (
+          n < st.clients &&
+          st.primed &&
+          say(
+            'clients:leave',
+            'info',
+            `${st.clients - n === 1 ? 'a client' : `${st.clients - n} clients`} left (${n} online)`,
+            e.id,
+            LEAVE_COOLDOWN_MS,
+          )
+        )
+          st.clients = n;
         else if (n < st.clients && !st.primed) st.clients = n;
       }
     }

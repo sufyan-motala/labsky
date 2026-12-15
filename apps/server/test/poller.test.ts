@@ -11,7 +11,11 @@ const settle = () => new Promise<void>((r) => setImmediate(r));
 
 /** An adapter whose next poll result is scripted; counts calls and records the signals it was given. */
 function scripted(intervalMs = 1000) {
-  const state = { calls: 0, next: (): Promise<{ entities: Entity[] }> => Promise.resolve({ entities: [ent('a:x')] }), signals: [] as AbortSignal[] };
+  const state = {
+    calls: 0,
+    next: (): Promise<{ entities: Entity[] }> => Promise.resolve({ entities: [ent('a:x')] }),
+    signals: [] as AbortSignal[],
+  };
   const adapter: Adapter = {
     id: 'a',
     label: 'A',
@@ -41,7 +45,10 @@ test('poller: first poll marks the source starting, then ok with the entities', 
     await settle();
     assert.equal(state.calls, 1);
     assert.equal(store.getSource('a')?.ok, true);
-    assert.deepEqual(store.snapshot().entities.map((e) => e.id), ['a:x']);
+    assert.deepEqual(
+      store.snapshot().entities.map((e) => e.id),
+      ['a:x'],
+    );
   } finally {
     done();
   }
@@ -64,7 +71,11 @@ test('poller: a failing poll keeps the last good entities, marks the source fail
     assert.equal(failed.ok, false);
     assert.equal(failed.error, 'boom');
     assert.equal(failed.lastOk, lastOk, 'lastOk survives the failure');
-    assert.deepEqual(store.snapshot().entities.map((e) => e.id), ['a:x'], 'last-good data stays');
+    assert.deepEqual(
+      store.snapshot().entities.map((e) => e.id),
+      ['a:x'],
+      'last-good data stays',
+    );
     assert.equal(warn.mock.callCount(), 1, 'logged once, on the ok -> failed edge');
 
     mock.timers.tick(5000);
@@ -77,7 +88,11 @@ test('poller: a failing poll keeps the last good entities, marks the source fail
     await settle();
     assert.equal(store.getSource('a')!.ok, true);
     assert.equal(store.getSource('a')!.error, undefined);
-    assert.deepEqual(store.snapshot().entities.map((e) => e.id), ['a:y'], 'recovered data replaces the old');
+    assert.deepEqual(
+      store.snapshot().entities.map((e) => e.id),
+      ['a:y'],
+      'recovered data replaces the old',
+    );
   } finally {
     done();
     warn.mock.restore();
@@ -219,11 +234,14 @@ test('poller: each poll gets an abort signal; a poll that outlives it fails as a
     // the second poll starts after ~25 ms; wait for its signal to fire at 25 ms more
     await new Promise<void>((resolve) => {
       const t = setInterval(() => {
-        if (store.getSource('a')!.ok === false) (clearInterval(t), resolve());
+        if (store.getSource('a')!.ok === false) clearInterval(t), resolve();
       }, 5);
     });
     assert.equal(store.getSource('a')!.error, 'a: timed out');
-    assert.deepEqual(store.snapshot().entities.map((e) => e.id), ['a:x']);
+    assert.deepEqual(
+      store.snapshot().entities.map((e) => e.id),
+      ['a:x'],
+    );
     assert.ok(state.signals[1].aborted, 'the signal that was handed out did fire');
   } finally {
     poller.stop();

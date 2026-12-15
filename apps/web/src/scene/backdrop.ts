@@ -155,7 +155,9 @@ export class Backdrop {
       misc[i * 3] = hero ? 3.2 + r() * 1.6 : layer ? 0.7 + big * 0.7 : 0.9 + big * big * big * 2.6;
       misc[i * 3 + 1] = 0.3 + r() * 2;
       misc[i * 3 + 2] = r() * TAU;
-      c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(hero ? 0.9 + r() * 0.3 : layer ? 0.16 + r() * 0.22 : 0.3 + r() * r() * 0.75);
+      c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(
+        hero ? 0.9 + r() * 0.3 : layer ? 0.16 + r() * 0.22 : 0.3 + r() * r() * 0.75,
+      );
       col[i * 3] = c.r * gain;
       col[i * 3 + 1] = c.g * gain;
       col[i * 3 + 2] = c.b * gain;
@@ -172,7 +174,6 @@ export class Backdrop {
     stars.renderOrder = -1;
     this.group.add(stars);
     this.stars = geo;
-
   }
 
   private makeWan(n: number): void {

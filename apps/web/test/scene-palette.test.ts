@@ -18,7 +18,13 @@ test('style.css :root fallbacks equal the palette (first paint unchanged)', () =
 
 test('applyPaletteVars writes every shared var, and none that .tv overrides', () => {
   const set: Record<string, string> = {};
-  applyPaletteVars({ style: { setProperty: (k: string, v: string) => { set[k] = v; } } } as unknown as HTMLElement);
+  applyPaletteVars({
+    style: {
+      setProperty: (k: string, v: string) => {
+        set[k] = v;
+      },
+    },
+  } as unknown as HTMLElement);
   assert.equal(set['--ok'], '#5fe0a8');
   assert.equal(set['--crit'], '#ff4d5e');
   assert.equal(Object.keys(set).length, Object.keys(CSS_COLORS).length);

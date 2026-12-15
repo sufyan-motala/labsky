@@ -69,7 +69,10 @@ test('adapter: unreachable server throws (poller keeps last good data)', async (
   const { url, server } = await fakeProm();
   server.close();
   await new Promise((r) => setTimeout(r, 20));
-  await assert.rejects(createPrometheusAdapter({ url, intervalMs: 1000 }).poll(AbortSignal.timeout(2000)), /prometheus 127\.0\.0\.1/);
+  await assert.rejects(
+    createPrometheusAdapter({ url, intervalMs: 1000 }).poll(AbortSignal.timeout(2000)),
+    /prometheus 127\.0\.0\.1/,
+  );
 });
 
 test('adapter: emits transition events once start() is called', async () => {
@@ -79,7 +82,9 @@ test('adapter: emits transition events once start() is called', async () => {
     const got: string[] = [];
     a.start?.((e) => got.push(e.text));
     await a.poll(AbortSignal.timeout(5000));
-    fixture.probes = fixture.probes!.map((s) => (s.metric.lsky_m === 'up' && s.metric.instance === '8.8.8.8' ? { ...s, value: [s.value[0], '0'] } : s));
+    fixture.probes = fixture.probes!.map((s) =>
+      s.metric.lsky_m === 'up' && s.metric.instance === '8.8.8.8' ? { ...s, value: [s.value[0], '0'] } : s,
+    );
     await a.poll(AbortSignal.timeout(5000));
     a.stop?.();
     assert.deepEqual(got, ['Google probe failing']);

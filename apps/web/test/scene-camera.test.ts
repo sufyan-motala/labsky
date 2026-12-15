@@ -97,9 +97,15 @@ test('frameBox: extents vs cores, landscape terminal and portrait strip', () => 
   const o = new Float64Array(4);
   const pad = 21; // 3.5 % of the short side (600)
   frameBox(o, 1000, 600, landscape, false, 0, 0);
-  near(o[0], pad); near(o[1], 1000 - pad); near(o[2], 50 + pad); near(o[3], 600 - pad);
+  near(o[0], pad);
+  near(o[1], 1000 - pad);
+  near(o[2], 50 + pad);
+  near(o[3], 600 - pad);
   frameBox(o, 1000, 600, landscape, true, 30, 100);
-  near(o[0], pad + 30); near(o[1], 1000 - pad - 30); near(o[2], 50 + 30 + pad); near(o[3], 600 - 30 - pad);
+  near(o[0], pad + 30);
+  near(o[1], 1000 - pad - 30);
+  near(o[2], 50 + 30 + pad);
+  near(o[3], 600 - 30 - pad);
   // A core level with the terminal must sit right of it.
   frameBox(o, 1000, 600, landscape, true, 30, 380);
   near(o[0], 300 + 30 + pad);
