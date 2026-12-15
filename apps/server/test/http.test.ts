@@ -133,6 +133,34 @@ test('POST /api/events rate limit', async () => {
   assert.equal((await req()).status, 429);
 });
 
+test('bad-token flood cannot drain the rate limit for a valid caller', async () => {
+  const { app } = setup({ token: 'tok' });
+  const bad = () =>
+    app.request('/api/events', { method: 'POST', body: '{"text":"x"}', headers: { Authorization: 'Bearer nope' } });
+  const codes = new Set<number>();
+  for (let i = 0; i < 200; i++) codes.add((await bad()).status);
+  assert.deepEqual([...codes].sort(), [401, 429]); // 429 once the bad-auth bucket is spent
+  const ok = await app.request('/api/events', {
+    method: 'POST',
+    body: '{"text":"still works"}',
+    headers: { Authorization: 'Bearer tok' },
+  });
+  assert.equal(ok.status, 202);
+});
+
+test('POST /api/events oversized body is 413 and a 51-event array is 400', async () => {
+  const { app } = setup({ token: 'tok' });
+  const h = { Authorization: 'Bearer tok' };
+  const big = await app.request('/api/events', {
+    method: 'POST',
+    body: JSON.stringify({ text: 'x'.repeat(70000) }),
+    headers: h,
+  });
+  assert.equal(big.status, 413);
+  const many = JSON.stringify(Array.from({ length: 51 }, () => ({ text: 'x' })));
+  assert.equal((await app.request('/api/events', { method: 'POST', body: many, headers: h })).status, 400);
+});
+
 test('SSE: snapshot first, then deltas; unsubscribes on cancel; wakes the poller', async () => {
   const { app, store, wakes } = setup();
   const res = await app.request('/api/stream');
