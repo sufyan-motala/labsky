@@ -161,6 +161,7 @@ export function connect(store: Store, onLink: (up: boolean) => void): void {
   };
   const open = () => {
     es = new EventSource('/api/stream');
+    arm(); // also covers a connect that hangs without ever opening or erroring
     es.addEventListener('open', () => {
       onLink(true);
       arm();
