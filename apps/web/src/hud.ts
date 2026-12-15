@@ -181,6 +181,10 @@ export class Hud {
     if (vis !== g.vis) {
       g.vis = vis;
       g.el.classList.toggle('on', vis);
+      if (vis) {
+        g.dx = P.outX[i]; // appear in the slot, never slide in from the anchor across a neighbour
+        g.dy = P.outY[i];
+      }
     }
     if (!vis) return;
     g.dx += (P.outX[i] - g.dx) * 0.18;
