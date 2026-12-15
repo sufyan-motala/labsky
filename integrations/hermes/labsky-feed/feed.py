@@ -395,6 +395,7 @@ class TargetIndex:
         self.terms: dict[str, tuple[int, str, str]] = {}   # term -> (rank, id, label)
         self.hosts: dict[str, tuple[str, str]] = {}        # term -> (id, label)
         self.ranks: dict[str, int] = {}                     # id -> rank
+        self.labels: dict[str, str] = {}                    # id -> label
         self.regex: Optional[re.Pattern] = None
         for e in entities or []:
             if not isinstance(e, dict):
@@ -404,6 +405,8 @@ class TargetIndex:
                 continue
             rank = TARGET_KINDS.index(kind)
             self.ranks[eid] = rank
+            if isinstance(label, str):
+                self.labels[eid] = label
             terms = set()
             if isinstance(label, str):
                 terms.add(label.strip().lower())
@@ -898,7 +901,7 @@ class Handlers:
         except Exception:
             pass
 
-    def subagent_start(self, child_session_id: Any = None, parent_session_id: Any = None, child_role: Any = None, **_: Any) -> None:
+    def subagent_start(self, child_session_id: Any = None, parent_session_id: Any = None, child_role: Any = None, child_goal: Any = None, **_: Any) -> None:
         # delegate_task already said "spawned N subagents"; remember the child so its own session start/end
         # lines do not flood the wall, and give it a body of its own so the wall shows who is doing what.
         try:
@@ -911,7 +914,8 @@ class Handlers:
             n = self.feed.next_sub()
             name = f"{cfg.source}-sub{n}"
             parent = (self.feed.session_agent.get(parent_session_id) or {}).get("actor") or cfg.actor
-            label = f"sub{n}"
+            taken = {v.get("label") for v in self.feed.session_agent.values() if isinstance(v, dict)}
+            label = subagent_name(child_goal, child_role, self.feed.index, taken, n)
             self.feed.session_agent[child_session_id] = {"name": name, "actor": "agent:" + name.lower(), "parent": parent, "label": label}
             if len(self.feed.session_agent) > 256:
                 self.feed.session_agent.pop(next(iter(self.feed.session_agent)))
@@ -945,6 +949,50 @@ class Handlers:
 
 PROFILE_CALL = re.compile(r"\bhermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})\b")
 ROLE_OK = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
+
+
+NAME_MAX = 9   # the wall's source column is narrow; a name that fits is never cut off
+# Work-type words a goal may start with when it names no known entity ("research ...", "audit ...").
+WORK_WORDS = ("audit", "review", "research", "fix", "debug", "test", "build", "deploy", "scan", "plan", "write", "refactor",
+              "migrate", "monitor", "check", "report", "summarise", "summarize", "search")
+GENERIC_ROLES = {"leaf", "orchestrator", "subagent", "agent", "worker", "child"}
+
+
+def short_name(label: str) -> str:
+    """A label shortened to at most NAME_MAX plain characters: whole when it fits, else its first word, else cut."""
+    base = re.sub(r"[^a-z0-9._-]+", "", label.strip().lower())
+    if len(base) <= NAME_MAX:
+        return base
+    first = next((t for t in re.split(r"[-_./]", base) if len(t) >= 4), "")
+    return (first if first and len(first) <= NAME_MAX else base)[:NAME_MAX]
+
+
+def subagent_name(goal: Any, role: Any, index: "TargetIndex", taken: set[str], n: int) -> str:
+    """A short descriptive name for a subagent: the lab entity its goal mentions, else a work-type word from the start
+    of the goal, else a non-generic role, else sub<n>. The goal is only matched locally; only a labsky label or a
+    whitelisted word can leave. A name already worn by a live subagent gets a number (labsky, labsky2, ...)."""
+    name = ""
+    try:
+        text = goal if isinstance(goal, str) else ""
+        eid = index.match([text[:2000]]) if text and len(index) else None
+        if eid and index.labels.get(eid):
+            name = short_name(index.labels[eid])
+        if not name:
+            m = re.match(r"\W*([a-z]+)", text[:80].lower())
+            if m and m.group(1) in WORK_WORDS:
+                name = m.group(1)
+        if not name:
+            r = safe_role(role)
+            if r and r not in GENERIC_ROLES:
+                name = short_name(r)
+    except Exception:
+        name = ""
+    name = name if name and not looks_secret(name) else f"sub{n}"
+    out, k = name, 1
+    while out in taken:
+        k += 1
+        out = name[: NAME_MAX - len(str(k))] + str(k)
+    return out
 
 
 def safe_role(role: Any) -> Optional[str]:

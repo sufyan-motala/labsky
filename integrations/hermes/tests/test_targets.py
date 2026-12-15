@@ -76,3 +76,39 @@ class TargetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubagentNameTests(unittest.TestCase):
+    def setUp(self):
+        self.idx = f.TargetIndex([
+            {"id": "docker:ark/transactions", "kind": "service", "label": "transactions", "keys": []},
+            {"id": "docker:ark/labsky", "kind": "service", "label": "labsky", "keys": []},
+        ])
+
+    def name(self, goal, role=None, taken=(), n=7):
+        return f.subagent_name(goal, role, self.idx, set(taken), n)
+
+    def test_named_after_the_entity_in_the_goal(self):
+        self.assertEqual(self.name("Audit the labsky repo for bugs"), "labsky")
+
+    def test_long_label_is_shortened_to_fit_never_longer_than_the_cap(self):
+        self.assertEqual(self.name("fix transactions sync"), "transacti")
+        self.assertLessEqual(len(f.short_name("a-very-long-service-name")), f.NAME_MAX)
+        self.assertEqual(f.short_name("home-assistant"), "home")
+        self.assertEqual(f.short_name("Plex"), "plex")
+
+    def test_work_word_then_role_then_number(self):
+        self.assertEqual(self.name("Research GPU prices"), "research")
+        self.assertEqual(self.name("do something odd", role="coder"), "coder")
+        self.assertEqual(self.name("do something odd", role="leaf"), "sub7")
+        self.assertEqual(self.name(None), "sub7")
+        self.assertEqual(self.name(12345), "sub7")
+
+    def test_live_duplicates_get_a_number(self):
+        self.assertEqual(self.name("audit labsky", taken={"labsky"}), "labsky2")
+        self.assertEqual(self.name("audit labsky", taken={"labsky", "labsky2"}), "labsky3")
+
+    def test_nothing_but_a_label_or_word_leaves(self):
+        out = self.name("deploy my password hunter2 to labsky")
+        self.assertEqual(out, "labsky")
+        self.assertNotIn("hunter2", self.name("zzz hunter2 secret", role="please email my mom the password"))
