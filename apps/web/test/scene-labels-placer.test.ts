@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HIDE_AFTER, LabelPlacer, SHOW_AFTER, estimateTagWidth, hostPri } from '../src/scene/labels.ts';
+import { HIDE_AFTER, LabelPlacer, SHOW_AFTER, estimateTagWidth, followOffset, hostPri } from '../src/scene/labels.ts';
 
 // A 1000 x 600 sky, labels 100 x 20. Slot 0 = centred below the anchor.
 function sky(): LabelPlacer {
@@ -132,17 +132,25 @@ test('hysteresis: a placed label keeps its slot after the cause goes away; a hid
   assert.equal(P.ok[a], 1);
 });
 
+// A full-sky label of higher priority: blocks every slot of the others without being a fixed obstacle (those hide at once).
+function blocker(P: LabelPlacer): number {
+  const b = label(P, 0, 500, 50);
+  P.w[b] = 992;
+  P.h[b] = 540;
+  P.ok[b] = 1; // already shown
+  return b;
+}
+
 test('hysteresis: blocked everywhere for fewer than HIDE_AFTER frames keeps it; then hides; comes back after SHOW_AFTER', () => {
   const P = sky();
   const a = label(P, 1, 500, 300);
   run(P, SHOW_AFTER);
-  P.clearObstacles();
-  P.addObstacle(0, 0, 1000, 600);
+  const b = blocker(P);
   run(P, HIDE_AFTER - 1);
   assert.equal(P.ok[a], 1);
   P.step();
   assert.equal(P.ok[a], 0);
-  P.clearObstacles();
+  P.want[b] = 0;
   run(P, SHOW_AFTER - 1);
   assert.equal(P.ok[a], 0);
   P.step();
@@ -153,11 +161,12 @@ test('hysteresis: a brief block resets the counter (no accumulated hiding)', () 
   const P = sky();
   const a = label(P, 1, 500, 300);
   run(P, SHOW_AFTER);
+  const b = blocker(P);
+  P.want[b] = 0;
   for (let r = 0; r < 5; r++) {
-    P.clearObstacles();
-    P.addObstacle(0, 0, 1000, 600);
+    P.want[b] = 1;
     run(P, HIDE_AFTER - 1);
-    P.clearObstacles();
+    P.want[b] = 0;
     P.step();
     assert.equal(P.ok[a], 1);
   }
@@ -203,4 +212,44 @@ test('add refuses past MAX_LABELS; estimateTagWidth scales with chars and font',
   assert.ok(estimateTagWidth(10, 14) > estimateTagWidth(5, 14));
   assert.ok(estimateTagWidth(10, 16) > estimateTagWidth(10, 14));
   assert.ok(hostPri(100) < hostPri(10) && hostPri(0) <= 2 && hostPri(500) > 1);
+});
+
+// Landscape 1920x1080: the terminal box is a fixed obstacle. A label drifting towards it (the camera moves the anchor)
+// used to be "held" in its last slot for HIDE_AFTER frames and slid 2..18 px into the terminal (seen as .tag vs #term overlap).
+test('a held label never overlaps a fixed obstacle while its anchor drifts into it', () => {
+  const P = new LabelPlacer();
+  P.W = 1920;
+  P.minY = 74;
+  P.maxY = 1074;
+  const term = [28, 620, 681, 1052];
+  const step = () => {
+    P.clearObstacles();
+    P.addObstacle(term[0], term[1], term[2], term[3]);
+    P.step();
+  };
+  const a = label(P, 1, 800, 700);
+  P.w[a] = 132;
+  P.h[a] = 37;
+  for (let f = 0; f < SHOW_AFTER; f++) step();
+  assert.equal(P.ok[a], 1);
+  // Walk the anchor left 1 px per frame, deep into the terminal; every candidate slot ends up blocked.
+  for (let x = 800; x > 300; x--) {
+    P.x[a] = x;
+    step();
+    if (!P.ok[a]) continue;
+    const l = P.x[a] + P.outX[a] - P.w[a] / 2;
+    const t = P.y[a] + P.outY[a];
+    const hit = l < term[2] && l + P.w[a] > term[0] && t < term[3] && t + P.h[a] > term[1];
+    assert.equal(hit, false, `overlap at anchor x=${x}: label left ${l}`);
+  }
+});
+
+test('followOffset: eases while the slot stays, jumps when the slot changes', () => {
+  assert.equal(followOffset(0, 100, true), 100);
+  assert.ok(Math.abs(followOffset(0, 100, false) - 18) < 1e-9);
+  assert.equal(followOffset(100, 100, false), 100);
+  // A fixed slot converges, never overshoots.
+  let v = 0;
+  for (let f = 0; f < 60; f++) v = followOffset(v, 100, false);
+  assert.ok(v < 100 && v > 99.9);
 });
