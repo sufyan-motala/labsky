@@ -1,0 +1,48 @@
+// Named colours and tuning constants for the universe. Shared Color instances are read-only by convention:
+// per-frame code copies them into scratch colours, never mutates them.
+import { Color } from 'three';
+
+export const TAU = Math.PI * 2;
+/** Golden angle: spreads belt / disc members evenly without visible spokes. */
+export const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+
+// ---- Instanced mesh slots (Body.mesh)
+export const MESH_PLANET = 0;
+export const MESH_MOON = 1;
+export const MESH_NONE = 2; // drawn by something else (sun, galaxy points, glow only)
+
+// ---- Pool sizes: fixed so steady state allocates nothing
+export const COMETS = 40;
+export const TAIL = 14; // points per comet tail
+export const BEAMS = 8; // persistent light threads for events (agent actions draw these)
+export const BEAM_PTS = 96;
+export const MAX_SPARKS = 160; // DNS query sparks
+export const MAX_RIPPLES = 96;
+export const MAX_TRAILS = 32; // orbit trails
+
+// ---- Timings (seconds) and sun geometry
+export const SPARK_LIFE = 1.5;
+export const NOVA_S = 3.6; // supernova: shock rings + white-hot flash
+export const DEPLOY_S = 2.4; // deploy: double gold ring
+export const SUN_R = 0.6;
+export const CORONA = 8; // corona sprite size; its core fraction is SUN_R / (CORONA / 2)
+
+// ---- Event / effect colours
+export const WARM = new Color('#ffe0b0');
+export const WHITE = new Color(1, 1, 1);
+export const PINK = new Color('#ff7ab0');
+export const AMBIENT = new Color('#7fc8ff');
+export const ORANGE = new Color('#ff8a3d');
+export const NEUTRAL = new Color('#cfe2ff'); // info events: no severity colour
+export const AGENT_C = new Color('#c4b2ff'); // lavender is reserved for agents
+export const DL_C = new Color('#7fe6ff');
+export const GPU_C = new Color('#78ffc0');
+export const DEPLOY_C = new Color('#ffcf6b'); // a deploy: a golden comet
+export const NOVA_HOT = new Color('#fff1e6'); // a supernova's white-hot core
+export const SPARK_C = new Color('#bfe9ff');
+export const COOL = new Color('#b9d4ff');
+export const ORBIT_C = new Color('#8fa8d8');
+export const PROBE_C = new Color('#9fe8d0');
+export const TETHER_C = new Color('#a58cff'); // agent -> workload tethers
+export const LINK_C = new Color('#3fe0ff');
+export const HOT = new Color('#ffb27a');

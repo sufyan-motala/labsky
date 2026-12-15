@@ -31,6 +31,7 @@ import {
 } from '../quality.ts';
 import { Backdrop } from './backdrop.ts';
 import { U } from './materials.ts';
+import { discRadiusPx, ndcToX, ndcToY, overviewDist as overviewDistFor, screenRadius } from './math.ts';
 import { Universe, type Quality } from './universe.ts';
 
 export interface SceneOptions {
@@ -270,11 +271,7 @@ export function start(o: SceneOptions): void {
   let agLabel = '';
   const proj = new Vector3();
 
-  function overviewDist(elev: number): number {
-    const E = uni.extent;
-    const a = Math.max(0.5, camera.aspect);
-    return Math.max(E / (TAN * a), (E * (Math.sin(elev) + 0.3)) / TAN) * 1.04;
-  }
+  const overviewDist = (elev: number) => overviewDistFor(uni.extent, elev, camera.aspect, TAN);
 
   // ------------------------------------------------------------ framing
   // Each frame: project the galaxies (centres = "cores", disc rims = "extents") and solve for the screen
@@ -287,8 +284,8 @@ export function start(o: SceneOptions): void {
   function project(p: Vector3, core: boolean, margin: number): void {
     pt.copy(p).project(camera);
     if (pt.z > 1) return;
-    const x = ((pt.x + 1) / 2) * W;
-    const y = ((1 - pt.y) / 2) * H;
+    const x = ndcToX(pt.x, W);
+    const y = ndcToY(pt.y, H);
     const pad = Math.min(W, H) * 0.035;
     const T = lay.term;
     // Extents: inside the scene box: below the top bar with breathing room, above the portrait terminal
@@ -341,7 +338,7 @@ export function start(o: SceneOptions): void {
       for (const g of uni.galaxies) {
         const hb = B[g.body];
         const R = g.radius * 1.12;
-        project(hb.pos, true, (g.radius * 0.25 * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos))));
+        project(hb.pos, true, discRadiusPx(g.radius * 0.25, H, TAN, camera.position.distanceTo(hb.pos)));
         for (let k = 0; k < 12; k++) {
           const a = (k / 12) * Math.PI * 2;
           tmpR.copy(hb.pos).addScaledVector(hb.ax, Math.cos(a) * R).addScaledVector(hb.bx, Math.sin(a) * R);
@@ -409,13 +406,13 @@ export function start(o: SceneOptions): void {
     for (const g of uni.galaxies) {
       const hb = uni.bodies[g.body];
       pt.copy(hb.pos).project(camera);
-      const x = ((pt.x + 1) / 2) * W;
-      const y = ((1 - pt.y) / 2) * H;
-      const r = (g.radius * H) / (2 * TAN * Math.max(1, camera.position.distanceTo(hb.pos)));
+      const x = ndcToX(pt.x, W);
+      const y = ndcToY(pt.y, H);
+      const r = discRadiusPx(g.radius, H, TAN, camera.position.distanceTo(hb.pos));
       best = Math.min(best, Math.hypot(x - sx, (y - sy) * 1.6) - r * 0.8);
     }
     pt.set(0, 0, 0).project(camera);
-    best = Math.min(best, Math.hypot(((pt.x + 1) / 2) * W - sx, ((1 - pt.y) / 2) * H - sy) - H * 0.12);
+    best = Math.min(best, Math.hypot(ndcToX(pt.x, W) - sx, ndcToY(pt.y, H) - sy) - H * 0.12);
     return best;
   }
   function placeGateway(dt: number, t: number): void {
@@ -584,7 +581,7 @@ export function start(o: SceneOptions): void {
     if (uni.agents.length) {
       const ab = uni.bodies[uni.agents[0]];
       proj.copy(ab.pos).project(camera);
-      const r = (Math.max(ab.size, 14 * uni.wpp) * 2.5 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(ab.pos));
+      const r = screenRadius(Math.max(ab.size, 14 * uni.wpp) * 2.5, U.uScale.value, pr, camera.position.distanceTo(ab.pos));
       const on = !(cardOn && spotIdx === uni.agents[0]) && proj.z < 1 && Math.abs(proj.x) < 0.95 && Math.abs(proj.y) < 0.95;
       // The label text only changes when the agent starts / stops working (no per-frame strings).
       const working = ab.think > 0.02;
@@ -594,15 +591,15 @@ export function start(o: SceneOptions): void {
         agLabel = ab.e.label;
         text = working ? agLabel + ' · working' : agLabel;
       }
-      hud.tag('ag', ((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H + r + 4, on, text, r + 4);
+      hud.tag('ag', ndcToX(proj.x, W), ndcToY(proj.y, H) + r + 4, on, text, r + 4);
     } else hud.tag('ag', 0, 0, false);
     // The sun wears the gateway's name (only when a real core entity exists).
     {
       const cb = uni.bodies[0];
       proj.copy(cb.pos).project(camera);
-      const off = (2.6 * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(cb.pos));
-      const x = ((proj.x + 1) / 2) * W;
-      const y = ((1 - proj.y) / 2) * H + off + 4;
+      const off = screenRadius(2.6, U.uScale.value, pr, camera.position.distanceTo(cb.pos));
+      const x = ndcToX(proj.x, W);
+      const y = ndcToY(proj.y, H) + off + 4;
       hud.tag('core', x, y, !!cb.id && !(cardOn && spotIdx === 0) && proj.z < 1, cb.e.label, off + 4);
     }
     // Galaxies wear their host name under the bulge (not the spotlit one while its card names it).
@@ -610,10 +607,9 @@ export function start(o: SceneOptions): void {
       const g = uni.galaxies[gi];
       const hb = uni.bodies[g.body];
       proj.copy(hb.pos).project(camera);
-      const d = Math.max(1, camera.position.distanceTo(hb.pos));
-      const off = (g.radius * 0.36 * U.uScale.value) / pr / d; // below the bright bulge, on the faint outer disc
-      const x = ((proj.x + 1) / 2) * W;
-      const y = ((1 - proj.y) / 2) * H + off + 6;
+      const off = screenRadius(g.radius * 0.36, U.uScale.value, pr, camera.position.distanceTo(hb.pos)); // below the bright bulge, on the faint outer disc
+      const x = ndcToX(proj.x, W);
+      const y = ndcToY(proj.y, H) + off + 6;
       const on = !(cardOn && spotIdx === g.body) && proj.z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
       hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label, off + 6);
     }
@@ -627,8 +623,8 @@ export function start(o: SceneOptions): void {
       // On-screen radius of the body (CSS px) so the marker ring hugs it instead of hiding inside it.
       // Hosts: a ring around the bulge (not the whole disc), so the card sits off the bright core.
       const size = b.kind === 'host' ? (uni.galaxies[b.galaxy]?.radius ?? 8) * 0.22 : b.size;
-      const rad = (size * U.uScale.value) / pr / Math.max(1, camera.position.distanceTo(b.pos));
-      if (proj.z < 1) hud.place(((proj.x + 1) / 2) * W, ((1 - proj.y) / 2) * H, W, H, rad);
+      const rad = screenRadius(size, U.uScale.value, pr, camera.position.distanceTo(b.pos));
+      if (proj.z < 1) hud.place(ndcToX(proj.x, W), ndcToY(proj.y, H), W, H, rad);
     }
   }
 
@@ -863,7 +859,7 @@ export function start(o: SceneOptions): void {
         const i = uni.byId.get(id);
         if (i === undefined) return null;
         const v = uni.bodies[i].pos.clone().project(camera);
-        return [Math.round(((v.x + 1) / 2) * W), Math.round(((1 - v.y) / 2) * H)];
+        return [Math.round(ndcToX(v.x, W)), Math.round(ndcToY(v.y, H))];
       },
     };
 
