@@ -1,6 +1,8 @@
 // Frame-rate overlay (`?debug`, or LABSKY_DEBUG for every screen). Lives in the lazy scene chunk, so a page that
 // never shows it pays nothing. The meter is a fixed ring buffer: no allocation per frame, one sort per refresh.
 
+import { CSS_COLORS } from './scene/palette-hex.ts';
+
 /** off = nothing; fps = a header chip (number + frame-time sparkline); verbose = the chip plus a panel of frame times, hitches, tier, GPU, draw calls. */
 export type DebugLevel = 'off' | 'fps' | 'verbose';
 
@@ -152,7 +154,7 @@ export function intervalTone(ms: number, target: number): Tone {
   return ms <= ideal * 1.25 ? 'ok' : ms <= ideal * 2.2 ? 'warn' : 'crit';
 }
 
-const COLOR: Record<Tone, string> = { ok: '#5fe0a8', warn: '#ffb547', crit: '#ff4d5e' };
+const COLOR: Record<Tone, string> = { ok: CSS_COLORS.ok, warn: CSS_COLORS.warn, crit: CSS_COLORS.crit };
 const BARS = 24;
 const CW = 72;
 const CH = 20;

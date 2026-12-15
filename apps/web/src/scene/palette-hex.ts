@@ -1,0 +1,28 @@
+// The shared status / accent colours, as plain hex strings: the single source of truth for the HUD stylesheet and the
+// scene. No three.js import, so the entry chunk can use it; palette.ts builds its Color instances from these.
+// Values are what style.css has always had as :root fallbacks (first paint is unchanged); `applyPaletteVars` writes
+// them back at startup, so editing a value here is the only change needed. Not set here: the vars `.tv` overrides
+// (--fg --dim --label --pill --line), because an inline value would beat the wall-mode class.
+
+/** CSS custom property name (without `--`) -> colour. */
+export const CSS_COLORS = {
+  bg: '#02040a',
+  faint: '#38445a',
+  accent: '#7fd8ff',
+  ok: '#5fe0a8',
+  warn: '#ffb547',
+  crit: '#ff4d5e',
+  agent: '#b9a6ff',
+} as const;
+
+/** The scene's own status tints (instanced bodies and glow read these; deliberately a touch more saturated than the HUD's). */
+export const SCENE_STATUS = { warn: '#ffb02e', crit: '#ff2e45', down: '#2c3442' } as const;
+
+/** Lavender is reserved for agents: the scene body (brighter than the HUD dot, --agent). */
+export const AGENT_HEX = '#c4b2ff';
+
+/** Sets the shared CSS custom properties on `root` (call once at startup). */
+export function applyPaletteVars(root: HTMLElement): void {
+  const s = root.style;
+  for (const k of Object.keys(CSS_COLORS) as (keyof typeof CSS_COLORS)[]) s.setProperty('--' + k, CSS_COLORS[k]);
+}

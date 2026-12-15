@@ -4,6 +4,7 @@ import { Vector3 } from 'three';
 import type { Layout } from '../hud.ts';
 import type { Director } from './camera.ts';
 import { TAN, type SceneCtx } from './ctx.ts';
+export * from './placer.ts';
 import { discRadiusPx, ndcToX, ndcToY, screenRadius } from './math.ts';
 
 export const HOST_TAGS = Array.from({ length: 12 }, (_, i) => 'h' + i);
@@ -31,6 +32,11 @@ export function coreTagOn(hasCore: boolean, cardOnCore: boolean, z: number): boo
 /** A host's name sits under its bulge: shown inside the scene box (40 px from the sides, 10 px from the HUD bands). */
 export function hostTagOn(cardOnHost: boolean, z: number, x: number, y: number, W: number, H: number, lay: Layout): boolean {
   return !cardOnHost && z < 1 && x > 40 && x < W - 40 && y > lay.top + 10 && y < (lay.portrait ? lay.term.t : H) - 10;
+}
+
+/** Collision priority of a host tag (lower wins): bigger galaxies first, always after the sun (0) and the agent (0.5). */
+export function hostPri(radius: number): number {
+  return 1 + 1 / (1 + Math.max(0, radius));
 }
 
 /** Agent label text: only changes when the agent starts / stops working, so no per-frame strings. */
@@ -188,7 +194,7 @@ export class Labels {
       const x = ndcToX(proj.x, W);
       const y = ndcToY(proj.y, H) + off + 6;
       const on = hostTagOn(this.dir.cardOn && this.dir.spotIdx === g.body, proj.z, x, y, W, H, lay);
-      hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label, off + 6);
+      hud.tag(HOST_TAGS[gi], x, y, on, hb.e.label, off + 6, hostPri(g.radius));
     }
     for (let gi = uni.galaxies.length; gi < this.hostTags; gi++) hud.tag(HOST_TAGS[gi], 0, 0, false);
     this.hostTags = Math.max(this.hostTags, Math.min(12, uni.galaxies.length));
