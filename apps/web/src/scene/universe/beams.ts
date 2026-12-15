@@ -4,10 +4,8 @@ import type { Color } from 'three';
 import type { Beam, Comet, UniverseState } from './types.ts';
 import { BEAMS, BEAM_PTS } from '../palette.ts';
 import { clamp } from '../util.ts';
-import { bez, easeInOut } from '../math.ts';
-import { setGlow } from './glow.ts';
+import { easeInOut } from '../math.ts';
 
-const tmpA = new Vector3();
 const tmpD = new Vector3();
 
 /** A free beam; failing that the oldest one (the thread nearest to fading anyway). */
@@ -35,6 +33,8 @@ export function beam(uni: UniverseState, from: number, to: number, col: Color, c
 export function writeBeams(uni: UniverseState, dt: number, k: number): number {
   const B = uni.bodies;
   const gs = uni.glowSize;
+  const gp = uni.glowPos;
+  const gc = uni.glowCol;
   for (let bi = 0; bi < BEAMS; bi++) {
     const bm = uni.beams[bi];
     if (bm.on) {
@@ -52,16 +52,42 @@ export function writeBeams(uni: UniverseState, dt: number, k: number): number {
     const env = Math.min(1, bm.age * 3) * (1 - clamp((bm.age - bm.travel - 0.6) / (bm.dur - bm.travel - 0.6), 0, 1));
     // Thread dots stay ~7 px wide whatever the zoom, so a beam reads from across the room.
     const sz = Math.max(0.1, 12 * uni.wpp);
+    // Bezier and glow write are inlined straight into the typed arrays: doubles passed to non-inlined calls
+    // (bez, setGlow) are boxed on the heap, ~BEAMS * BEAM_PTS times a frame.
+    const ax = a.x;
+    const ay = a.y;
+    const az = a.z;
+    const bx = b.x;
+    const by = b.y;
+    const bz = b.z;
+    const cx = tmpD.x;
+    const cy = tmpD.y;
+    const cz = tmpD.z;
+    const cr = bm.color.r;
+    const cg = bm.color.g;
+    const cb = bm.color.b;
+    const age = bm.age;
     for (let j = 0; j < BEAM_PTS; j++, k++) {
       const u = j / (BEAM_PTS - 1);
       if (u > head) {
         gs[k] = 0;
         continue;
       }
-      bez(a, tmpD, b, u, tmpA);
-      const shimmer = 0.65 + 0.35 * Math.sin(u * 46 - bm.age * 9);
+      const v = 1 - u;
+      const w0 = v * v;
+      const w1 = 2 * v * u;
+      const w2 = u * u;
+      const shimmer = 0.65 + 0.35 * Math.sin(u * 46 - age * 9);
       const ends = Math.min(1, u * 8, (1 - u) * 8 + 0.4);
-      setGlow(uni, k, tmpA.x, tmpA.y, tmpA.z, bm.color.r, bm.color.g, bm.color.b, sz * (0.8 + 0.4 * shimmer), 0.95 * env * shimmer * ends);
+      const inten = 0.95 * env * shimmer * ends;
+      const o = k * 3;
+      gp[o] = ax * w0 + cx * w1 + bx * w2;
+      gp[o + 1] = ay * w0 + cy * w1 + by * w2;
+      gp[o + 2] = az * w0 + cz * w1 + bz * w2;
+      gc[o] = cr * inten;
+      gc[o + 1] = cg * inten;
+      gc[o + 2] = cb * inten;
+      gs[k] = sz * (0.8 + 0.4 * shimmer);
     }
   }
   return k;
