@@ -37,6 +37,15 @@ from typing import Any, Callable, Optional
 # --------------------------------------------------------------------------------------------------------------
 PHRASES: dict[str, Optional[str]] = {
     "terminal": "ran a shell command[ on {host}]",
+    "terminal:git": "ran git",
+    "terminal:docker": "ran docker",
+    "terminal:build": "ran a build or tests",
+    "terminal:python": "ran a Python script",
+    "terminal:http": "made an HTTP request",
+    "terminal:files": "inspected files",
+    "terminal:hermes": "ran hermes",
+    "terminal:service": "managed a service",
+    "terminal:wait": "waited",
     "process_manage": "checked a background job",
     "execute_code": "ran some code",
     "read_file": "read a file",
@@ -316,6 +325,27 @@ def ssh_host(command: Any) -> Optional[str]:
     return host.split(":")[0].lower() or None
 
 
+# First word of a shell command -> phrase variant. Only this whitelisted word ever decides the phrase: arguments,
+# paths and everything else stay local, and an unknown word falls back to the plain "ran a shell command".
+SHELL_CLASSES = {
+    "git": "git", "gh": "git", "docker": "docker", "docker-compose": "docker",
+    "npm": "build", "npx": "build", "pnpm": "build", "yarn": "build", "node": "build", "pytest": "build", "make": "build",
+    "python": "python", "python3": "python", "curl": "http", "wget": "http",
+    "ls": "files", "cat": "files", "head": "files", "tail": "files", "grep": "files", "rg": "files", "find": "files",
+    "sed": "files", "wc": "files", "hermes": "hermes", "systemctl": "service", "sleep": "wait",
+}
+_SHELL_PREFIX = re.compile(r"^(?:cd\s+\S+\s*(?:&&|;)\s*|sudo\s+|time\s+|(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+))+")
+
+
+def shell_class(command: Any) -> Optional[str]:
+    """Phrase variant for a shell command, from its first word only (after `cd x &&`, sudo, env assignments)."""
+    if not isinstance(command, str):
+        return None
+    cmd = _SHELL_PREFIX.sub("", command.strip()[:500])
+    m = re.match(r"([A-Za-z][A-Za-z0-9_.-]*)", cmd.rsplit("/", 1)[-1] if re.match(r"\S*/", cmd) else cmd)
+    return SHELL_CLASSES.get(m.group(1).lower()) if m else None
+
+
 def extract(tool: str, args: dict, index: "TargetIndex") -> tuple[str, dict[str, Any], Optional[str]]:
     """(phrase key, fields, forced target id) for a tool call."""
     if tool == "terminal":
@@ -324,7 +354,8 @@ def extract(tool: str, args: dict, index: "TargetIndex") -> tuple[str, dict[str,
             hit = index.host(h)
             if hit:
                 return tool, {"host": hit[1]}, hit[0]
-        return tool, {}, None
+        cls = shell_class(args.get("command"))
+        return (f"terminal:{cls}" if cls else tool), {}, None
     if tool == "web_extract":
         urls = args.get("urls")
         if isinstance(urls, str):

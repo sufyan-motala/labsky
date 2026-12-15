@@ -5,7 +5,7 @@ import type { Store } from './state.ts';
 import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
 import { applyPaletteVars } from './scene/palette-hex.ts';
 import { LabelPlacer, followOffset } from './scene/placer.ts';
-import { flatMarkup, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
+import { flatMarkup, logWho, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
 // Formatters live in format.ts; re-exported so existing importers (tests) keep working.
 export { fmtBitRate, fmtBytes, fmtDur, fmtLatency, fmtRate, fmtWatts } from './format.ts';
@@ -55,7 +55,10 @@ interface Tag {
   py: number;
 }
 
-type LogLine = HTMLDivElement & { ts: number };
+type LogLine = HTMLDivElement & { ts: number; key?: string; n?: number };
+
+/** Identical consecutive lines from one actor within this window fold into one line with a counter. */
+const REPEAT_MS = 60_000;
 
 export class Hud {
   private log = $('log');
@@ -355,16 +358,42 @@ export class Hud {
     $('sources').innerHTML = html;
   }
 
-  line(text: string, level: string, source: string, ts: number, agent = false): void {
+  /** `who` replaces the source column (a subagent's name, tinted by `hue`); `to` is the target's label. */
+  line(
+    text: string,
+    level: string,
+    source: string,
+    ts: number,
+    agent = false,
+    who?: { name: string; hue: number; to?: string },
+  ): void {
+    const key = who ? [who.name, text, who.to].join('\u0000') : '';
+    const last = this.log.lastElementChild as LogLine | null;
+    if (key && last?.key === key && ts >= last.ts && ts - last.ts < REPEAT_MS) {
+      last.n = (last.n || 1) + 1;
+      last.ts = ts;
+      last.querySelector('time')!.textContent = hms(ts);
+      let x = last.querySelector('b');
+      if (!x) last.insertBefore((x = document.createElement('b')), last.querySelector('em')!.nextSibling); // before the text: survives clipping
+      x.textContent = '×' + last.n + ' ';
+      return;
+    }
     const div = document.createElement('div') as LogLine;
     div.ts = ts;
+    div.key = key;
     div.className = agent ? level + ' agent' : level;
     const t = document.createElement('time');
     formats(this.store.tz);
     t.textContent = hms(ts);
     const s = document.createElement('em');
-    s.textContent = source;
+    s.textContent = who ? who.name : source;
+    if (who) s.style.color = `hsl(${who.hue} 85% 74%)`;
     div.append(t, s, text);
+    if (who?.to) {
+      const to = document.createElement('i');
+      to.textContent = ' → ' + who.to;
+      div.append(to);
+    }
     // Strict time order: a late-arriving older event slots in where it belongs.
     let ref: Element | null = null;
     for (let c = this.log.lastElementChild; c && (c as LogLine).ts > ts; c = c.previousElementSibling) ref = c;
@@ -376,7 +405,7 @@ export class Hud {
     // A burst (e.g. first snapshot) only needs the tail that fits.
     const ents = this.store.entities;
     const isAgent = (e: LabEvent) => !!e.actor && ents.get(e.actor)?.kind === 'agent';
-    for (const e of evs.slice(-MAX_LINES)) this.line(e.text, e.level, e.source, e.ts, isAgent(e));
+    for (const e of evs.slice(-MAX_LINES)) this.line(e.text, e.level, e.source, e.ts, isAgent(e), logWho(e, ents));
     for (const e of evs) {
       if (e.target) this.lastEvent.set(e.target, e);
       if (isAgent(e)) {

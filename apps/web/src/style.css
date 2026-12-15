@@ -97,6 +97,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #log .sys,#log .sys em{color:var(--dim)}
 #log .agent{box-shadow:inset 2px 0 var(--agent);padding-left:.6em;margin-left:-.6em;background:linear-gradient(90deg,rgba(185,166,255,.09),transparent 60%)}
 #log .agent em{color:var(--agent)}
+#log i{font-style:normal;color:var(--label);opacity:.75}#log b{font-weight:400;color:var(--label);font-variant-numeric:tabular-nums}
 /* vitals: one line of live numbers per host, between the sky and the log */
 #vitals{display:grid;grid-template-columns:max-content repeat(var(--vc,3),minmax(0,1fr));gap:.3em 1.4em;align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
 #vitals:empty{display:none}

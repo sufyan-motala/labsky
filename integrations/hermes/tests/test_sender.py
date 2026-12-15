@@ -101,7 +101,7 @@ class SenderTests(unittest.TestCase):
         feed = make_feed(self.srv.url)
         self.assertTrue(feed.refresh_index(feed.config()))
         text, target = f.phrase_for_tool(feed, "terminal", {"command": "docker logs sonarr | tail"})
-        self.assertEqual((text, target), ("ran a shell command", "svc:sonarr"))
+        self.assertEqual((text, target), ("ran docker", "svc:sonarr"))
 
     def test_coalesce_identical_within_3s(self):
         clock = Clock()

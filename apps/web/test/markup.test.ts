@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Entity, SourceStatus } from '@labsky/model';
-import { flatMarkup, metricRows, sourcesMarkup, vitalsMarkup } from '../src/markup.ts';
+import { agentHue, flatMarkup, logWho, metricRows, sourcesMarkup, vitalsMarkup } from '../src/markup.ts';
 
 const ent = (label: string, metrics: Record<string, number> = {}, status = 'ok'): Entity =>
   ({ id: label, kind: 'host', label, source: 's', status, metrics }) as Entity;
@@ -62,4 +62,57 @@ test('metric rows: bars, plain rows and severity classes', () => {
       '<i>mem</i><s><u class="crit" style="width:90%"></u></s><b class="crit">2.0 KB</b>' +
       '<i>load</i><s></s><b>1.23</b>',
   );
+});
+
+test('logWho names a subagent with a stable tint and the target label; the main agent stays plain', () => {
+  const ents = new Map<string, Entity>([
+    [
+      'agent:jarvis',
+      { id: 'agent:jarvis', kind: 'agent', label: 'jarvis', status: 'ok', source: 'agents', keys: [] } as Entity,
+    ],
+    [
+      'agent:jarvis-sub3',
+      { id: 'agent:jarvis-sub3', kind: 'agent', label: 'sub3', status: 'ok', source: 'agents', keys: [] } as Entity,
+    ],
+    [
+      'docker:x/web',
+      { id: 'docker:x/web', kind: 'service', label: 'web', status: 'ok', source: 'docker', keys: [] } as Entity,
+    ],
+  ]);
+  const ev = (actor: string | undefined, target?: string) => ({
+    id: 1,
+    ts: 0,
+    source: 'jarvis',
+    level: 'info' as const,
+    text: 't',
+    actor,
+    target,
+  });
+  assert.equal(logWho(ev('agent:jarvis'), ents), undefined);
+  assert.equal(logWho(ev(undefined), ents), undefined);
+  assert.equal(logWho(ev('agent:gone'), ents), undefined);
+  const w = logWho(ev('agent:jarvis-sub3', 'docker:x/web'), ents)!;
+  assert.equal(w.name, 'sub3');
+  assert.equal(w.to, 'web');
+  assert.equal(w.hue, agentHue('sub3'));
+  assert.equal(logWho(ev('agent:jarvis', 'docker:x/web'), ents)!.to, 'web');
+  assert.ok(agentHue('sub3') >= 0 && agentHue('sub3') < 360);
+  assert.notEqual(agentHue('sub3'), agentHue('sub4'));
+});
+
+test('logWho drops the arrow when the line already names the target', () => {
+  const ents = new Map<string, Entity>([
+    ['agent:s1', { id: 'agent:s1', kind: 'agent', label: 'sub1', status: 'ok', source: 'agents', keys: [] } as Entity],
+    ['h', { id: 'h', kind: 'host', label: 'atlas', status: 'ok', source: 'x', keys: [] } as Entity],
+  ]);
+  const e = {
+    id: 1,
+    ts: 0,
+    source: 'jarvis',
+    level: 'info' as const,
+    text: 'ran a shell command on atlas',
+    actor: 'agent:s1',
+    target: 'h',
+  };
+  assert.equal(logWho(e, ents)!.to, undefined);
 });

@@ -94,7 +94,10 @@ class PhraseTests(unittest.TestCase):
 
     def test_expected_phrases(self):
         cases = {
-            ("terminal", '{"command": "ls -la /secret"}'): "ran a shell command",
+            ("terminal", '{"command": "ls -la /secret"}'): "inspected files",
+            ("terminal", '{"command": "cd /srv/x && git push origin main"}'): "ran git",
+            ("terminal", '{"command": "sudo docker ps"}'): "ran docker",
+            ("terminal", '{"command": "./mystery --token abc"}'): "ran a shell command",
             ("terminal", '{"command": "ssh root@atlas uptime"}'): "ran a shell command on atlas",
             ("terminal", '{"command": "ssh -p 2222 -i key atlas.lan df -h"}'): "ran a shell command on atlas",
             ("terminal", '{"command": "ssh nothere uptime"}'): "ran a shell command",
@@ -234,8 +237,8 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.actors(), [
             ("delegated a task to sub1 (leaf)", "agent:jarvis", "agent:jarvis-sub1"),
             ("delegated a task to sub2", "agent:jarvis", "agent:jarvis-sub2"),
-            ("ran a shell command", "agent:jarvis-sub1", None),
-            ("ran a shell command", "agent:jarvis", None),
+            ("inspected files", "agent:jarvis-sub1", None),
+            ("inspected files", "agent:jarvis", None),
             ("sub1 reported back (12s)", "agent:jarvis-sub1", "agent:jarvis"),
         ])
         last = list(self.feed._agent_ops)[-1]

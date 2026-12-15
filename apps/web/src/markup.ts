@@ -1,6 +1,6 @@
 // HUD markup builders: pure Entity/Source -> HTML-string functions (no DOM), so they are unit-testable and the
 // DOM code in hud.ts only has to compare and write. Everything interpolated goes through html`` (escaped).
-import type { Entity, SourceStatus } from '@labsky/model';
+import type { Entity, LabEvent, SourceStatus } from '@labsky/model';
 import { fmtBitRate, fmtBytes, fmtDur, fmtLatency, fmtRate, fmtWatts } from './format.ts';
 import { html, raw, type Raw } from './html.ts';
 
@@ -120,4 +120,27 @@ export function metricRows(e: Entity): string {
   if (m.load != null) add(row('load', m.load.toFixed(2)));
   if (m.uptime != null) add(row('uptime', fmtDur(m.uptime)));
   return h;
+}
+
+/** Stable colour (hue, degrees) for an agent name, so one subagent is easy to follow down the log. */
+export function agentHue(name: string): number {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return (h * 137) % 360;
+}
+
+/**
+ * Who a log line should name, when the actor is an agent other than the source itself (a subagent, a profile):
+ * its label, a stable tint, and the target's label. Undefined means the plain source column.
+ */
+export function logWho(
+  e: LabEvent,
+  ents: ReadonlyMap<string, Entity>,
+): { name: string; hue: number; to?: string } | undefined {
+  const a = e.actor ? ents.get(e.actor) : undefined;
+  if (!a || a.kind !== 'agent') return undefined;
+  const label = e.target ? ents.get(e.target)?.label : undefined;
+  const to = label && !e.text.includes(label) ? label : undefined; // no arrow when the text already says it
+  if (a.label === e.source && !to) return undefined;
+  return { name: a.label, hue: agentHue(a.label), to };
 }
