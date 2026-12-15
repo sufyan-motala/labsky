@@ -34,6 +34,9 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks: [labsky]
+    # The proxy starts as root to bind its socket and then drops privileges itself, so it keeps its default
+    # capabilities; this at least stops anything inside it from gaining more.
+    security_opt: [no-new-privileges:true]
     # No ports: only labsky can reach the proxy.
 
   labsky:
@@ -53,6 +56,13 @@ services:
     ports:
       - "8080:8080"
     networks: [labsky]
+    # Hardening: labsky runs as the image's non-root `node` user and writes nothing to disk (all state is in memory),
+    # so it can run with a read-only root filesystem and no Linux capabilities at all.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
 
 networks:
   labsky: {}
