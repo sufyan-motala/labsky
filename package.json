@@ -20,7 +20,8 @@
     "typecheck": "tsc -p apps/server && tsc -p apps/web && tsc -p scripts",
     "size": "node scripts/size.ts",
     "smoke": "node scripts/smoke.ts",
-    "lint": "biome lint ."
+    "lint": "biome lint .",
+    "format": "biome format --write ."
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

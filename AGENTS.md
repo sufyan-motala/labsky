@@ -34,8 +34,25 @@ apps/server/src/
   adapters/*.ts               one file per source (demo, docker, ...); adapters/index.ts builds the enabled list
   http.ts                     Hono app (API, SSE, static)
   main.ts                     wires it together
-apps/web/                     Vite app (index.html, src/)
+apps/web/                     Vite app (index.html shell; CSS in src/style.css)
+apps/web/src/
+  main.ts, state.ts           boot, SSE client + client-side store (lazy-loads the scene chunk)
+  hud.ts, markup.ts           plain-DOM HUD; pure markup builders (escape via html.ts: `html` tag, `raw()`)
+  format.ts, html.ts          pure formatters; escaping tagged template (never concatenate unescaped strings)
+  overlay.ts, quality.ts      spotlight/overlay rules; render tiers + governor decisions (pure, tested)
+  scene/index.ts              thin wiring only (renderer, composer, modules, loop)
+  scene/camera.ts, labels.ts  camera director; HUD tag projection (collision pass: placer.ts, DOM-free)
+  scene/governor.ts, frameloop.ts, contextloss.ts, debug.ts   tier glue; frame loop; WebGL context-loss recovery; debug hooks
+  scene/palette.ts, palette-hex.ts, math.ts   constants/colours (palette-hex is the shared source for CSS vars), pure maths
+  scene/universe.ts           Universe: thin orchestrator; the work lives in scene/universe/*.ts (per-concern plain
+                              functions over UniverseState: orbits, comets, beams, ripples, trails, glow, layout, ...)
+scripts/                      size.ts (bundle budget), smoke.ts (boots the server on built dist; asserts assets/SSE)
 ```
+
+Quality gate (CI runs the same): `npm run lint && npm run typecheck && npm test && npm run build && npm run size && npm run smoke`.
+`lint` is Biome (correctness rules; formatting is `npm run format`). `test/universe-golden.test.ts` hashes every output
+buffer of a seeded synthetic lab: a refactor must keep it green unmodified; re-record digests only for an intended visual
+change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: no closures, spread, map/filter, `new`.
 
 ## HTTP contract (server <-> web)
 - `GET /healthz` -> `ok`.
