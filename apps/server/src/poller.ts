@@ -1,4 +1,5 @@
 import type { Adapter } from './adapters/types.ts';
+import { sanitiseResult } from './sanitise.ts';
 import type { Store } from './store.ts';
 
 const TIMEOUT_CAP_MS = 15000;
@@ -55,8 +56,20 @@ export class Poller {
   private async run(a: Adapter): Promise<void> {
     if (this.stopped) return;
     this.running.add(a.id);
+    const ms = Math.min(a.intervalMs, TIMEOUT_CAP_MS);
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const res = await a.poll(AbortSignal.timeout(Math.min(a.intervalMs, TIMEOUT_CAP_MS)));
+      // The signal only helps adapters that honour it; the race cuts off one that never settles, so it cannot
+      // stay in `running` forever (which would silence its source and block wake()).
+      const cutoff = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(`poll timed out after ${ms}ms`);
+          ctl.abort(err);
+          reject(err);
+        }, ms);
+      });
+      const res = sanitiseResult(await Promise.race([Promise.resolve(a.poll(ctl.signal)), cutoff]));
       this.store.applyResult(a.id, res.entities, res.edges);
       this.store.setSource({ id: a.id, label: a.label, ok: true, lastOk: Date.now() });
     } catch (err) {
@@ -65,6 +78,7 @@ export class Poller {
       this.store.setSource({ id: a.id, label: a.label, ok: false, error: msg.slice(0, 160), lastOk: prev?.lastOk });
       if (prev?.ok) console.warn(`[${a.id}] poll failed: ${msg}`);
     } finally {
+      clearTimeout(timer);
       this.running.delete(a.id);
     }
     if (this.stopped) return;
