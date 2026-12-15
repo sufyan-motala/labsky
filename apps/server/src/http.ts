@@ -19,6 +19,8 @@ import type { Store } from './store.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
 const PING_MS = 25000;
+/** Concurrent SSE clients. Each holds a socket, a write chain and a listener; a runaway client must not exhaust them. */
+export const MAX_STREAMS = 64;
 const brotli = promisify(brotliCompress);
 const gz = promisify(gzip);
 
@@ -135,6 +137,10 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
   });
 
   app.get('/api/stream', (c) => {
+    if (store.watchers >= MAX_STREAMS) {
+      c.header('Retry-After', '10');
+      return c.json({ error: 'too many streams' }, 503);
+    }
     c.header('X-Accel-Buffering', 'no'); // tell reverse proxies not to buffer the stream
     return streamSSE(c, async (stream) => {
       const firstWatcher = store.watchers === 0;
