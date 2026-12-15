@@ -37,23 +37,13 @@ import {
   rippleMaterial,
   sunMaterial,
 } from './materials.ts';
-import { GALAXY, STATUS, bodyColor, catColor, clamp, gauss, hash, rng } from './util.ts';
-
-const TAU = Math.PI * 2;
-const MESH_PLANET = 0;
-const MESH_MOON = 1;
-const MESH_NONE = 2;
-const COMETS = 40;
-const TAIL = 14;
-const BEAMS = 8; // persistent light threads for events (agent actions draw these)
-const BEAM_PTS = 96;
-const MAX_SPARKS = 160; // DNS query sparks
-const MAX_RIPPLES = 96;
-const SPARK_LIFE = 1.5;
-const SUN_R = 0.6;
-const CORONA = 8;
-const MAX_TRAILS = 32;
-const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+import { GALAXY, STATUS, bodyColor, clamp, gauss, hash, rng } from './util.ts';
+import {
+  AGENT_C, AMBIENT, BEAMS, BEAM_PTS, COMETS, COOL, CORONA, DEPLOY_C, DEPLOY_S, DL_C, GOLDEN, GPU_C, HOT, LINK_C,
+  MAX_RIPPLES, MAX_SPARKS, MAX_TRAILS, MESH_MOON, MESH_NONE, MESH_PLANET, NEUTRAL, NOVA_HOT, NOVA_S, ORANGE, ORBIT_C,
+  PINK, PROBE_C, SPARK_C, SPARK_LIFE, SUN_R, TAIL, TAU, TETHER_C, WARM, WHITE,
+} from './palette.ts';
+import { KNOWN, bez, ctrl, easeInOut, group, logSize } from './math.ts';
 
 export interface Body {
   id: string;
@@ -146,7 +136,7 @@ interface EdgeRec {
   color: Color;
 }
 
-/** What a quality tier changes in the universe's geometry. TIER0 is the original (argus baseline) cost. */
+/** What a quality tier changes in the universe's geometry. The default tier is the original (argus baseline) cost. */
 export interface Quality {
   dust: number; // 1 = full budget, 0.5 = half, >1 = denser galaxies (needs a rebuild)
   edgeSegs: number; // segments per network link curve
@@ -157,34 +147,11 @@ export interface Quality {
   packets: number; // MAX_EDGE_PKTS: packets travelling on links
 }
 
-export const TIER0: Quality = { dust: 1, edgeSegs: 18, trailSegs: 64, sun: [32, 16], ring: 128, downloads: 220, packets: 900 };
-
 const tmpA = new Vector3();
-const tmpB = new Vector3();
 const tmpC = new Vector3();
 const tmpD = new Vector3();
 const tmpCol = new Color();
 const UP = new Vector3(0, 1, 0);
-const WARM = new Color('#ffe0b0');
-const WHITE = new Color(1, 1, 1);
-const PINK = new Color('#ff7ab0');
-const AMBIENT = new Color('#7fc8ff');
-const ORANGE = new Color('#ff8a3d');
-const NEUTRAL = new Color('#cfe2ff'); // info events: no severity colour
-const AGENT_C = new Color('#c4b2ff');
-const DL_C = new Color('#7fe6ff');
-const GPU_C = new Color('#78ffc0');
-const DEPLOY_C = new Color('#ffcf6b'); // a deploy: a golden comet
-const NOVA_HOT = new Color('#fff1e6'); // a supernova's white-hot core
-const NOVA_S = 3.6;
-const DEPLOY_S = 2.4;
-const SPARK_C = new Color('#bfe9ff');
-const COOL = new Color('#b9d4ff');
-const ORBIT_C = new Color('#8fa8d8');
-const PROBE_C = new Color('#9fe8d0');
-const TETHER_C = new Color('#a58cff');
-const LINK_C = new Color('#3fe0ff');
-const HOT = new Color('#ffb27a');
 
 function descend(store: Store, e: Entity, kind: string): Entity | undefined {
   let p = e.parent ? store.entities.get(e.parent) : undefined;
@@ -193,11 +160,6 @@ function descend(store: Store, e: Entity, kind: string): Entity | undefined {
     p = p.parent ? store.entities.get(p.parent) : undefined;
   }
   return undefined;
-}
-
-function logSize(bytes: number | undefined, unit: number, base: number, step: number, max: number): number {
-  if (!bytes || bytes <= 0) return 0;
-  return base + step * clamp(Math.log2(bytes / unit), 0, max);
 }
 
 export class Universe {
@@ -1809,29 +1771,3 @@ export class Universe {
 
 const GLOW_ATTRS = ['position', 'color', 'size'];
 const RIP_ATTRS = ['position', 'color', 'size', 'aW'];
-const KNOWN = new Set(['core', 'host', 'stack', 'service', 'device', 'client', 'disk', 'agent', 'probe']);
-const OWN_GROUP = new Set(['disk', 'client', 'device', 'probe', 'agent']);
-
-/** Sibling group for rank/count: kinds laid out by their own rule are ranked among themselves. */
-function group(kind: string): string {
-  return OWN_GROUP.has(kind) ? kind : 'o';
-}
-
-function ctrl(a: Vector3, b: Vector3, out: Vector3): void {
-  const d = a.distanceTo(b);
-  out.addVectors(a, b).multiplyScalar(0.5).addScaledVector(UP, d * 0.16);
-}
-
-function bez(a: Vector3, c: Vector3, b: Vector3, u: number, out: Vector3): void {
-  const v = 1 - u;
-  const w0 = v * v;
-  const w1 = 2 * v * u;
-  const w2 = u * u;
-  out.set(a.x * w0 + c.x * w1 + b.x * w2, a.y * w0 + c.y * w1 + b.y * w2, a.z * w0 + c.z * w1 + b.z * w2);
-}
-
-function easeInOut(u: number): number {
-  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-}
-
-export { catColor };
