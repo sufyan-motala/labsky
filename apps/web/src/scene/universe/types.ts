@@ -102,6 +102,12 @@ export interface BeltSeg {
   disk: number;
   start: number;
   count: number;
+  /** Fixed per-point brightness (0.35..0.85), seeded from the disk id. Float64: identical to the old per-refresh draw. */
+  f: Float64Array;
+  /** Last disk colour written to the buffer (-1 = never), so unchanged arcs are skipped. */
+  lr: number;
+  lg: number;
+  lb: number;
 }
 
 /** Screen-facing ring pool (see ripples.ts). */

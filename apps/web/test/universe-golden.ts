@@ -112,6 +112,16 @@ export function run(): Record<string, string> {
     u.refresh();
     for (let i = 0; i < 60; i++) frame(1 / 60);
     snap('refresh');
+    // A disk turns critical: belt arcs recolour, galaxy tint uniforms change.
+    const dk = st.entities.get('h1-disk')!;
+    st.entities.set(dk.id, { ...dk, status: 'crit' });
+    u.refresh();
+    out.belt = digest([
+      ...u.galaxies.map((g) => g.colors.array as Float32Array),
+      Float32Array.from(u.galaxies.flatMap((g) => [g.mat.uniforms.uTintAmt.value, g.mat.uniforms.uHeat.value, g.mat.userData.bright])),
+      Float32Array.from(u.bodies.flatMap((b) => [b.glow, b.busy, b.targetSize, b.streams, b.dl, b.qps, b.blocked, b.color.r, b.color.g, b.color.b])),
+      Float32Array.from(u.crits), Float32Array.from(P.dlBody), Float32Array.from(P.streamers),
+    ]);
     u.setDust(0.5);
     out.dust = digest([Float32Array.from(P.dustGeos.map((g: any) => g.drawRange.count))]);
     return out;

@@ -13,6 +13,7 @@ const GOLDEN: Record<string, string> = {
   spot: '73e5aedd9c9f',
   wpp: 'f289023d0c74',
   refresh: '38fa15c1f98a',
+  belt: 'e6e11940acbf',
   dust: 'e09e15d56aff',
 };
 

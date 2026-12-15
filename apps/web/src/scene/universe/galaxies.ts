@@ -21,6 +21,14 @@ export function buildGalaxies(uni: UniverseState, q: Quality): void {
   uni.galaxies.forEach((g, gi) => buildGalaxy(uni, g, want[gi], scale, q));
 }
 
+/** Per-point brightness of one belt arc: the first `count` draws of an id-seeded stream (what refresh used to redraw). */
+function beltBrightness(id: string, count: number): Float64Array {
+  const rr = rng(hash(id));
+  const f = new Float64Array(count);
+  for (let k = 0; k < count; k++) f[k] = 0.35 + rr() * 0.5;
+  return f;
+}
+
 /** Writes the dust of one galaxy into (pos, misc, col): pos = (radius, angle0, height), misc = (spin, size, bulge). */
 function fillDust(
   q: Quality,
@@ -122,7 +130,7 @@ function buildGalaxy(uni: UniverseState, g: Galaxy, wantN: number, scale: number
   for (const di of disks) {
     const db = uni.bodies[di];
     const span = (TAU / disks.length) * 0.85;
-    g.belt.push({ disk: di, start: o, count: perDisk });
+    g.belt.push({ disk: di, start: o, count: perDisk, f: beltBrightness(db.id, perDisk), lr: -1, lg: -1, lb: -1 });
     for (let k = 0; k < perDisk; k++, o++) {
       pos[o * 3] = R * 1.12 + gauss(r) * 0.35;
       pos[o * 3 + 1] = db.theta + (r() - 0.5) * span;

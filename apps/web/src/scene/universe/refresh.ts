@@ -9,6 +9,9 @@ import { logSize } from '../math.ts';
 import { DOWN_DIM } from './tuning.ts';
 import { assignDownloads } from './downloads.ts';
 
+const downIds = new Set<string>();
+const NO_METRICS: Record<string, number> = Object.freeze({}) as Record<string, number>;
+
 export function refreshUniverse(uni: UniverseState): void {
   const s = uni.store;
   uni.crits.length = 0;
@@ -16,12 +19,15 @@ export function refreshUniverse(uni: UniverseState): void {
   uni.sparkers.length = 0;
   uni.probes.length = 0;
   uni.dlList.length = 0;
-  const down = new Set(s.sources.filter((x) => !x.ok).map((x) => x.id));
+  // Sources currently failing, in a reused set (refresh runs on every delta: no per-call Set / filter / map).
+  const down = downIds;
+  down.clear();
+  for (const x of s.sources) if (!x.ok) down.add(x.id);
   for (let bi = 0; bi < uni.bodies.length; bi++) {
     const b = uni.bodies[bi];
     const e = (b.id && s.entities.get(b.id)) || b.e;
     b.e = e;
-    const m = e.metrics || {};
+    const m = e.metrics || NO_METRICS;
     const dim = down.has(e.source);
     b.glow = bodyColor(e, b.color, dim);
     const cpu = m.cpu ?? 0;
@@ -63,18 +69,25 @@ export function refreshUniverse(uni: UniverseState): void {
     g.mat.userData.bright = st === 'down' || down.has(hb.e.source) ? DOWN_DIM : 1;
     const temp = hb.e.metrics?.temp;
     g.mat.uniforms.uHeat.value = temp == null ? 0 : clamp((temp - 50) / 30, -1, 1) * 0.8;
-    // Belt arcs take their disk's status colour.
+    // Belt arcs take their disk's status colour. The per-point brightness is fixed (seg.f, drawn once at build), so a
+    // segment is rewritten, and the buffer re-uploaded, only when its disk's colour actually changed.
+    let beltDirty = false;
     for (const seg of g.belt) {
-      const db = uni.bodies[seg.disk];
-      const rr = rng(hash(db.id));
+      const c = uni.bodies[seg.disk].color;
+      if (c.r === seg.lr && c.g === seg.lg && c.b === seg.lb) continue;
+      seg.lr = c.r;
+      seg.lg = c.g;
+      seg.lb = c.b;
+      const arr = g.colors.array;
       for (let k = 0; k < seg.count; k++) {
         const o = (seg.start + k) * 3;
-        const f = 0.35 + rr() * 0.5;
-        g.colors.array[o] = db.color.r * f;
-        g.colors.array[o + 1] = db.color.g * f;
-        g.colors.array[o + 2] = db.color.b * f;
+        const f = seg.f[k];
+        arr[o] = c.r * f;
+        arr[o + 1] = c.g * f;
+        arr[o + 2] = c.b * f;
       }
+      beltDirty = true;
     }
-    if (g.belt.length) g.colors.needsUpdate = true;
+    if (beltDirty) g.colors.needsUpdate = true;
   }
 }
