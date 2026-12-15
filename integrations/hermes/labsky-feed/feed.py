@@ -951,7 +951,7 @@ PROFILE_CALL = re.compile(r"\bhermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-
 ROLE_OK = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
 
 
-NAME_MAX = 9   # the wall's source column is narrow; a name that fits is never cut off
+NAME_MAX = 11  # the wall's source column is narrow; a name that fits is never cut off
 # Work-type words a goal may start with when it names no known entity ("research ...", "audit ...").
 WORK_WORDS = ("audit", "review", "research", "fix", "debug", "test", "build", "deploy", "scan", "plan", "write", "refactor",
               "migrate", "monitor", "check", "report", "summarise", "summarize", "search")

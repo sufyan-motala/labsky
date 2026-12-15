@@ -92,7 +92,7 @@ class SubagentNameTests(unittest.TestCase):
         self.assertEqual(self.name("Audit the labsky repo for bugs"), "labsky")
 
     def test_long_label_is_shortened_to_fit_never_longer_than_the_cap(self):
-        self.assertEqual(self.name("fix transactions sync"), "transacti")
+        self.assertEqual(self.name("fix transactions sync"), "transaction")
         self.assertLessEqual(len(f.short_name("a-very-long-service-name")), f.NAME_MAX)
         self.assertEqual(f.short_name("home-assistant"), "home")
         self.assertEqual(f.short_name("Plex"), "plex")
