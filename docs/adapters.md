@@ -60,6 +60,12 @@ with these namespaces: `host:<short hostname>` (lower-cased, domain stripped: us
 `disk:<wwn>`, `agent:<name>`, `core`. A key must be unique within your own adapter's output: two of your entities
 sharing a key would be merged with each other (Docker leaves out `app:`/`svc:` keys that two containers share).
 
+**Hashing identifiers.** If a key or id would otherwise carry something personal, hash it. The Prometheus adapter does
+this for every MAC: ids and `mac:` keys use `mac:<hash>`, where the hash is the first 10 hex digits of an unsalted
+sha256 of the lower-cased MAC (`macHash()` in `prometheus-map.ts`). That obscures the MAC from casual viewers of a
+public wall; it is not a privacy guarantee (40 bits, and the MAC space can be brute-forced). The raw MAC appears in
+ids/keys only when `LABSKY_PROMETHEUS_CLIENT_NAMES` is on. See [prometheus.md](prometheus.md).
+
 **Which entity wins.** The merged body takes id, kind and label from the earliest non-`weak` entity in adapter
 registration order (`adapters/index.ts`). Metrics are a union; non-weak values win. Status is the worst one, except
 that `down`/`unknown` from a weak entity never override a non-weak one. Ids of every member keep working: parents,
