@@ -223,3 +223,55 @@ test('ha tracker: numeric sensors need a real move and cool down; bursts are cap
   assert.equal(out.length, 9);
   assert.equal(out[8], '4 more changes in the house');
 });
+
+test('ha: non-finite power states never reach metrics', () => {
+  const pw = (id: string, state: string, unit = 'W'): HaState => ({
+    entity_id: id,
+    state,
+    attributes: { device_class: 'power', unit_of_measurement: unit },
+  });
+  const s = [
+    pw('sensor.a', 'NaN'),
+    pw('sensor.b', 'Infinity'),
+    pw('sensor.c', '-Infinity'),
+    pw('sensor.d', '1e999'),
+    pw('sensor.e', 'unknown'),
+    pw('sensor.f', ''),
+    pw('sensor.g', '5'),
+  ];
+  const es = mapHa(s, { entities: 'sensor.*', showNames: false });
+  assert.equal(es[0].metrics?.power, 5);
+  for (const e of es) for (const v of Object.values(e.metrics ?? {})) assert.ok(Number.isFinite(v), e.id);
+  // only junk -> no power metric at all
+  const junk = mapHa([pw('sensor.a', 'NaN'), pw('sensor.b', 'Infinity')], quiet)[0];
+  assert.equal(junk.metrics?.power, undefined);
+  // finite sensors that overflow when summed (kW -> W) must not produce Infinity
+  const big = mapHa([pw('sensor.a', '1e308', 'kW'), pw('sensor.b', '1e308', 'kW')], quiet)[0];
+  assert.ok(Object.values(big.metrics ?? {}).every(Number.isFinite));
+});
+
+test('ha: zone names never leak with showNames off', () => {
+  const s: HaState[] = [
+    { entity_id: 'person.p1', state: 'Hometown Office', attributes: { friendly_name: 'Pat' } },
+    { entity_id: 'device_tracker.d1', state: 'home', attributes: { friendly_name: 'Pat Phone' } },
+    { entity_id: 'zone.z1', state: '1', attributes: { friendly_name: 'Hometown Office' } },
+  ];
+  const es = mapHa(s, { entities: 'person.*,device_tracker.*,zone.*', showNames: false });
+  const t = new HaTracker();
+  const o = { entities: '', showNames: false };
+  t.update(s, o, 0);
+  const next = structuredClone(s);
+  next[1].state = 'Hometown School';
+  next[0].state = 'home';
+  const ev = t.update(next, o, 1000);
+  const text = JSON.stringify([es, ev, mapHa(next, { entities: 'device_tracker.*', showNames: false })]);
+  assert.ok(!/Hometown|Pat/.test(text), text);
+  assert.ok(es.some((e) => e.label === 'zone 1'));
+  assert.equal(es.find((e) => e.label === 'person 1')?.detail, 'away');
+  assert.deepEqual(
+    ev.map((e) => e.text).sort(),
+    ['a device tracker: home → away', 'someone arrived home'],
+  );
+  // with names on, the real state is shown
+  assert.equal(mapHa(s, { entities: 'person.*', showNames: true })[1].detail, 'Hometown Office');
+});
