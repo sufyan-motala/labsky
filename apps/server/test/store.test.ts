@@ -67,7 +67,7 @@ test('events ring keeps the newest and snapshots skip unflushed events', () => {
 test('subscribers receive each delta; unsubscribe stops it', () => {
   const s = new Store('lab');
   const got: Delta[] = [];
-  const off = s.subscribe((d) => got.push(d));
+  const off = s.subscribe((f) => got.push(f.delta));
   assert.equal(s.watchers, 1);
   s.addEvent({ source: 't', text: 'hi' });
   s.flush();

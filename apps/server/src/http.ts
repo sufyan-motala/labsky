@@ -137,13 +137,17 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
       const firstWatcher = store.watchers === 0;
       // Snapshot and subscribe in the same tick so no flush can fall between them; writes are chained to keep order.
       let chain: Promise<unknown> = stream.writeSSE({ event: 'snapshot', data: JSON.stringify(store.snapshot()), retry: 3000 });
+      // A write to a client that has gone rejects; swallow it and end the stream, or it surfaces as an unhandled rejection.
+      let abort: () => void = () => {};
+      chain = chain.catch(() => abort());
       const send = (event: string, data: string) => {
-        chain = chain.then(() => stream.writeSSE({ event, data }));
+        chain = chain.then(() => stream.writeSSE({ event, data })).catch(() => abort());
       };
-      const unsubscribe = store.subscribe((d) => send('delta', JSON.stringify(d)));
+      const unsubscribe = store.subscribe((f) => send('delta', f.json()));
       if (firstWatcher) poller.wake(); // polls were slowed down while nobody watched: refresh now
       const ping = setInterval(() => send('ping', String(Date.now())), PING_MS);
       await new Promise<void>((resolve) => {
+        abort = resolve;
         stream.onAbort(resolve);
         const sig = c.req.raw.signal;
         if (sig.aborted) resolve();

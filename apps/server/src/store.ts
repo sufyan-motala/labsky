@@ -14,7 +14,12 @@ export interface NewEvent {
   ts?: number;
 }
 
-type Listener = (d: Delta) => void;
+/** `json()` stringifies the delta once, however many listeners ask (every SSE client sends the same text). */
+export interface Flushed {
+  delta: Delta;
+  json(): string;
+}
+type Listener = (f: Flushed) => void;
 
 const FIELDS = ['kind', 'label', 'status', 'source', 'parent', 'weak', 'category', 'detail'] as const;
 
@@ -236,7 +241,11 @@ export class Store {
     this.pendingEvents = [];
     this.edgesDirty = false;
     this.sourcesDirty = false;
-    for (const l of this.listeners) l(d);
+    if (this.listeners.size) {
+      let json: string | undefined;
+      const flushed: Flushed = { delta: d, json: () => (json ??= JSON.stringify(d)) };
+      for (const l of this.listeners) l(flushed);
+    }
     return d;
   }
 

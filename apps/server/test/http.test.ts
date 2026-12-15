@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Snapshot } from '@labsky/model';
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
 import { createApp, renderIndex, scriptJson } from '../src/http.ts';
 import { Store } from '../src/store.ts';
 
@@ -121,6 +123,41 @@ test('SSE: snapshot first, then deltas; unsubscribes on cancel; wakes the poller
   await reader.cancel();
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(store.watchers, 0, 'listener removed after disconnect');
+});
+
+test('SSE: a write that fails mid-stream raises no unhandledRejection and the subscription is cleaned up', async () => {
+  // hono's own write() swallows transport errors; writeSSE itself can still reject (encoding, a dying runtime). Make it.
+  let proto: { writeSSE(m: { event?: string }): Promise<void> } | undefined;
+  await (await new Hono().get('/', (c) => streamSSE(c, async (s) => void (proto = Object.getPrototypeOf(s)))).request('/')).text();
+  assert.ok(proto);
+  const original = proto.writeSSE;
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const { app, store } = setup();
+    const res = await app.request('/api/stream');
+    const reader = res.body!.getReader();
+    await reader.read(); // snapshot
+    assert.equal(store.watchers, 1);
+    proto.writeSSE = async function (m) {
+      if (m.event !== 'delta') return original.call(this, m as never);
+      await new Promise((r) => setTimeout(r, 5)); // the client "drops" while the write is in flight
+      throw new Error('socket gone');
+    };
+    store.addEvent({ source: 't', text: 'one' });
+    store.flush();
+    store.addEvent({ source: 't', text: 'two' }); // queued behind the failing write
+    store.flush();
+    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setImmediate(r)); // unhandledRejection is raised after the microtask drain
+    assert.deepEqual(unhandled, []);
+    assert.equal(store.watchers, 0, 'listener removed once the write failed');
+    await reader.cancel().catch(() => {});
+  } finally {
+    proto.writeSSE = original;
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
 
 test('without a built web app the API works and / explains', async () => {
