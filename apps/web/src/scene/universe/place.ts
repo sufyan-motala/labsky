@@ -103,7 +103,7 @@ function orbitInHost(uni: UniverseState, o: Orbit, p: Body, kind: string, rk: nu
 }
 
 /** Children of the core: devices, the client swarm, agents, the probe belt, or orphans. */
-function orbitInCore(uni: UniverseState, o: Orbit, p: Body, kind: string, rk: number, nk: number, r: () => number, R: number): void {
+function orbitInCore(_uni: UniverseState, o: Orbit, p: Body, kind: string, rk: number, nk: number, r: () => number, R: number): void {
   o.ax = new Vector3(1, 0, 0);
   o.bx = new Vector3(0, 0, 1);
   if (kind === 'device') {

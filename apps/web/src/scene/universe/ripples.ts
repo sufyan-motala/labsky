@@ -1,6 +1,6 @@
 // Ripples: screen-facing rings (streams, GPU, agent sonar, impacts, supernova, deploy, probe pings, gateway)
 // written into a fixed pool each frame; a ring below visibility or past the pool is simply dropped.
-import { Color, Vector3 } from 'three';
+import { Color, type Vector3 } from 'three';
 import type { BufferAttribute } from 'three';
 import type { RipplePool, UniverseState } from './types.ts';
 import { AGENT_C, DEPLOY_C, DL_C, GPU_C, MAX_RIPPLES, NOVA_HOT, TAU, WHITE } from '../palette.ts';

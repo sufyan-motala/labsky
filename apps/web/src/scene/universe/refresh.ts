@@ -1,10 +1,10 @@
 // Data refresh (runs on every delta, not per frame): caches per-body metrics, status colours, emitter lists
 // and galaxy tints from the store into the preallocated bodies.
-import { Color } from 'three';
+import type { Color } from 'three';
 import type { BufferAttribute } from 'three';
 import type { UniverseState } from './types.ts';
 import { AGENT_C, MESH_NONE, MESH_PLANET, WHITE } from '../palette.ts';
-import { STATUS, bodyColor, clamp, hash, rng } from '../util.ts';
+import { STATUS, bodyColor, clamp, } from '../util.ts';
 import { logSize } from '../math.ts';
 import { DOWN_DIM } from './tuning.ts';
 import { assignDownloads } from './downloads.ts';

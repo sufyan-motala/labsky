@@ -108,7 +108,7 @@ function serialOf(d: UnraidDisk): string | undefined {
 
 function modelOf(d: UnraidDisk): string | undefined {
   const tail = d.id?.split(':').at(-1);
-  return tail && tail.includes('_') ? tail.slice(0, tail.lastIndexOf('_')) : undefined;
+  return tail?.includes('_') ? tail.slice(0, tail.lastIndexOf('_')) : undefined;
 }
 
 /** Pure: GraphQL data -> entities. Tested with a fixture. */
@@ -118,7 +118,7 @@ export function mapUnraid(data: UnraidArrayData, vms: UnraidVm[] = [], extras?: 
   const name = data.server?.name || data.info?.os?.hostname;
   if (!name) throw new Error('unraid: server has no name');
   const hostId = `unraid:host/${name.toLowerCase()}`;
-  const parent = `key:${hostKey(name)}`;
+  const _parent = `key:${hostKey(name)}`;
 
   const entities: Entity[] = [];
   const cacheIds: string[] = [];

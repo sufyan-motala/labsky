@@ -96,4 +96,4 @@ export function bodyColor(e: Entity, out: Color, dim: boolean): number {
   return glow;
 }
 
-export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : Math.min(v , b));

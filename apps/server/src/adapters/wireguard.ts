@@ -10,7 +10,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBitRate, fmtBytes, getJson } from './util.ts';
+import { baseUrl, fmtBitRate, getJson } from './util.ts';
 
 /** A peer reduced to what we use. `key` identifies it across polls; it is never displayed. */
 export interface WgPeer {

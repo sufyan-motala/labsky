@@ -18,9 +18,11 @@
     "demo": "DEMO=1 node apps/server/src/main.ts",
     "test": "node --test \"apps/*/test/**/*.test.ts\"",
     "typecheck": "tsc -p apps/server && tsc -p apps/web && tsc -p scripts",
-    "size": "node scripts/size.ts"
+    "size": "node scripts/size.ts",
+    "lint": "biome lint ."
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.11",
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }

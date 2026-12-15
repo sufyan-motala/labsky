@@ -54,7 +54,7 @@ export class Store {
   }
 
   private freshEvents(evs: LabEvent[] | undefined): LabEvent[] {
-    if (!evs || !evs.length) return [];
+    if (!evs?.length) return [];
     const out: LabEvent[] = [];
     for (const e of evs) {
       if (e.id > this.lastEventId) out.push(e);

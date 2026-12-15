@@ -10,7 +10,7 @@ import {
   Points,
   SphereGeometry,
   SRGBColorSpace,
-  Vector3,
+  type Vector3,
 } from 'three';
 import type { ShaderMaterial } from 'three';
 import { skyMaterial, starMaterial, wanMaterial } from './materials.ts';

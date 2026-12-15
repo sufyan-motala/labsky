@@ -141,7 +141,7 @@ test('tautulli: new library items print once; baseline silent; titles only when 
 
 test('tautulli: adapter fetches activity, today\'s plays and recent items; extras failing never fail the poll', async () => {
   const seen: string[] = [];
-  let recent: object[] = [{ rating_key: '1', media_type: 'movie', title: 'Old' }];
+  const recent: object[] = [{ rating_key: '1', media_type: 'movie', title: 'Old' }];
   let extrasFail = false;
   const srv = http.createServer((req, res) => {
     const cmd = new URL(req.url ?? '', 'http://x').searchParams.get('cmd') ?? '';

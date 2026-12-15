@@ -1,6 +1,6 @@
 // Meshes: instanced planets + moons, the sun with its corona billboard, and the agent halo rings.
 import {
-  BufferAttribute, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Mesh,
+  type BufferAttribute, Color, DynamicDrawUsage, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Mesh,
   MeshBasicMaterial, PlaneGeometry, RingGeometry, SphereGeometry,
 } from 'three';
 import type { UniverseState } from './types.ts';

@@ -1,6 +1,6 @@
 // The HTTP surface (see AGENTS.md "HTTP contract"): health, snapshot, SSE stream, event push, static web app.
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zc, gzip } from 'node:zlib';

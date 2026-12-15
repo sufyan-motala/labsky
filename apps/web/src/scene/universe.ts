@@ -2,11 +2,11 @@
 // Geometry is (re)built only when the topology changes; per frame we only write into preallocated
 // typed arrays (instance matrices, glow sprites, edge packets, comets), so steady state allocates nothing.
 // The work lives in scene/universe/*: this class owns the state and calls those modules in a fixed order.
-import { BufferGeometry, Color, Group, InstancedMesh, Mesh, Vector3 } from 'three';
+import { BufferGeometry, Group, type InstancedMesh, type Mesh, Vector3 } from 'three';
 import type { ShaderMaterial } from 'three';
 import type { Fx, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
-import { AGENT_C, BEAMS, COMETS, DEPLOY_C, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL } from './palette.ts';
+import { AGENT_C, DEPLOY_C, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL } from './palette.ts';
 import { STATUS } from './util.ts';
 import type { Beam, Body, Comet, EdgeRec, Galaxy, Pkt, Quality, UniverseState } from './universe/types.ts';
 import { hostOf } from './universe/focus.ts';

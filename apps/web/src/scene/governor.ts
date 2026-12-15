@@ -3,7 +3,7 @@
 import {
   ACESFilmicToneMapping,
   Color,
-  Scene,
+  type Scene,
   Vector2,
   WebGLRenderer,
 } from 'three';

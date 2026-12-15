@@ -272,8 +272,8 @@ test('nvidia: a GPU near its slowdown threshold (or throttling) warns on the hos
 
 test('cAdvisor: queries exclude nameless and path-like cgroups; containers are capped, biggest memory kept', () => {
   const q = buildQueries().cadvisor;
-  assert.match(q, /name!=\"\"/);
-  assert.match(q, /name!~\"\.\*\/\.\*\|\[0-9a-f\]\{64\}\"/);
+  assert.match(q, /name!=""/);
+  assert.match(q, /name!~"\.\*\/\.\*\|\[0-9a-f\]\{64\}"/);
   const data = load();
   data.cadvisor = data.cadvisor!.filter((s) => s.metric.lsky_m === 'cores');
   for (let i = 0; i < 120; i++) data.cadvisor.push(ser({ lsky_m: 'memBytes', name: `c${String(i).padStart(3, '0')}`, instance: 'x:1', job: 'cadvisor', host: 'atlas' }, 1000 + i));
