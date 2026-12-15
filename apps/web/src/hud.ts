@@ -3,6 +3,7 @@
 import type { Entity, LabEvent } from '@labsky/model';
 import type { Store } from './state.ts';
 import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
+import { LabelPlacer } from './scene/placer.ts';
 import { flatMarkup, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
 // Formatters live in format.ts; re-exported so existing importers (tests) keep working.
@@ -38,32 +39,16 @@ export interface Layout {
 const AGENT_ACTIVE_MS = 60_000;
 /** Header stats dropped first (in this order) when the one-line stat row would overflow. */
 const STAT_DROP = ['st-power', 'st-streams', 'st-dl', 'st-wan'];
-/** Label declutter: at most this often (ms); in between labels just follow their anchors. */
-const DECLUTTER_MS = 250;
-/** Label priority (lower wins a collision): the gateway's sun, then hosts, the agent, the internet gateway. */
-const TAG_PRI: Record<string, number> = { core: 0, ag: 2, gw: 3 };
-/** Nudge candidates as (dx in label widths, dy in label heights), tried in order; the last choice is tried first. */
-const CAND = [0, 0, 0, 1.15, 0, -1.15, 0.62, 0.5, -0.62, 0.5, 0, 2.3];
-const NC = CAND.length / 2;
-const MAX_RECTS = 48;
+/** Label priority (lower wins a collision): the gateway's sun, the agent, hosts (by size, see Labels), the internet gateway. */
+const TAG_PRI: Record<string, number> = { core: 0, ag: 0.5, gw: 3 };
 
-/** A floating scene label: anchor from the scene every frame, placement from the (throttled) declutter pass. */
+/** A floating scene label: anchor from the scene every frame, placement from the per-frame LabelPlacer pass. */
 interface Tag {
   el: HTMLElement;
-  pri: number;
-  x: number; // anchor, CSS px: label is centred on x, top edge at y
-  y: number;
-  gap: number; // distance from the body to the anchor: an "above" placement jumps over the body
-  want: boolean; // the scene wants it shown
-  ok: boolean; // the declutter pass found it a free spot
+  i: number; // slot in the placer
   vis: boolean;
-  w: number; // measured size (0 = measure at the next declutter pass)
-  h: number;
   dx: number; // eased nudge
   dy: number;
-  tx: number; // nudge target
-  ty: number;
-  pick: number;
   px: number; // last written position
   py: number;
 }
@@ -145,7 +130,7 @@ export class Hud {
     this.W = innerWidth;
     this.H = innerHeight;
     this.top = top.bottom - 6;
-    for (const g of this.tagList) g.w = 0; // font scale may have changed
+    this.placer.w.fill(0); // font scale may have changed
     this.fitSig = '';
     this.fitStats();
     return {
@@ -156,15 +141,13 @@ export class Hud {
   }
 
   private tags = new Map<string, Tag>();
-  /** Tags in priority order (kept sorted on insert, so the declutter pass never sorts). */
   private tagList: Tag[] = [];
-  private rects = new Float32Array(MAX_RECTS * 4);
-  private dcT = 0;
+  private placer = new LabelPlacer();
   /**
    * A floating label pinned to a scene point (the internet gateway, the agent, host galaxies), called every
    * frame. Unknown ids get an element created on first use. Writes only on change, allocates nothing.
    */
-  tag(id: string, x: number, y: number, on: boolean, text?: string, gap = 0): void {
+  tag(id: string, x: number, y: number, on: boolean, text?: string, gap = 0, pri?: number): void {
     let g = this.tags.get(id);
     if (!g) {
       let el = document.getElementById(id);
@@ -175,29 +158,31 @@ export class Hud {
         el.className = 'tag host';
         $('stage').append(el);
       }
-      g = { el, pri: TAG_PRI[id] ?? 1, x, y, gap, want: false, ok: false, vis: false, w: 0, h: 0, dx: 0, dy: 0, tx: 0, ty: 0, pick: 0, px: -1e4, py: -1e4 };
+      const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
+      if (i < 0) return;
+      g = { el, i, vis: false, dx: 0, dy: 0, px: -1e4, py: -1e4 };
       this.tags.set(id, g);
-      let i = this.tagList.length;
-      while (i > 0 && this.tagList[i - 1].pri > g.pri) i--;
-      this.tagList.splice(i, 0, g);
+      this.tagList.push(g);
     }
+    const P = this.placer;
+    const i = g.i;
     if (text !== undefined && g.el.textContent !== text) {
       g.el.textContent = text;
-      g.w = 0;
-      this.dcT = 0; // new size: re-place on this frame, not up to DECLUTTER_MS later
+      P.w[i] = 0; // re-measure at the next pass
     }
-    g.x = x;
-    g.y = y;
-    g.gap = gap;
-    g.want = on;
-    const vis = on && g.ok;
+    P.x[i] = x;
+    P.y[i] = y;
+    P.gap[i] = gap;
+    if (pri !== undefined) P.pri[i] = pri;
+    P.want[i] = on ? 1 : 0;
+    const vis = on && P.ok[i] === 1;
     if (vis !== g.vis) {
       g.vis = vis;
       g.el.classList.toggle('on', vis);
     }
     if (!vis) return;
-    g.dx += (g.tx - g.dx) * 0.18;
-    g.dy += (g.ty - g.dy) * 0.18;
+    g.dx += (P.outX[i] - g.dx) * 0.18;
+    g.dy += (P.outY[i] - g.dy) * 0.18;
     const px = Math.round(x + g.dx);
     const py = Math.round(y + g.dy);
     if (px === g.px && py === g.py) return;
@@ -207,81 +192,27 @@ export class Hud {
   }
 
   /**
-   * Screen-space label declutter, throttled to a few times a second (the scene calls it every frame). Labels are
-   * placed in priority order; a label that would overlap one already placed (or the spotlight card, or leave the
-   * sky between the top bar and the terminal) is nudged to the first free candidate spot, else hidden.
+   * Screen-space label collision pass, every frame (pure LabelPlacer: preallocated, no allocation). Obstacles are the
+   * spotlight card, the landscape terminal box and the bands outside the sky between the top bar and the terminal.
    */
-  declutter(now: number): void {
-    if (now - this.dcT < DECLUTTER_MS) return;
-    this.dcT = now;
-    const R = this.rects;
-    let n = 0;
-    if (this.cardOn) {
-      R[0] = this.cardX - 8;
-      R[1] = this.cardY - 8;
-      R[2] = this.cardX + this.cardW + 8;
-      R[3] = this.cardY + this.cardH + 8;
-      n = 1;
-    }
+  declutter(_now: number): void {
+    const P = this.placer;
+    P.clearObstacles();
+    if (this.cardOn) P.addObstacle(this.cardX - 8, this.cardY - 8, this.cardX + this.cardW + 8, this.cardY + this.cardH + 8);
     // Landscape: the terminal box floats over the sky, so it is an obstacle too.
     const T = this.term;
-    if (T.r > T.l && innerHeight < innerWidth) {
-      const o = n * 4;
-      R[o] = T.l;
-      R[o + 1] = T.t;
-      R[o + 2] = T.r;
-      R[o + 3] = T.b;
-      n++;
-    }
-    const minY = this.top + 4;
-    const maxY = T.r > T.l && innerHeight >= innerWidth ? T.t + 6 : this.H - 6;
+    if (T.r > T.l && innerHeight < innerWidth) P.addObstacle(T.l, T.t, T.r, T.b);
+    P.W = this.W;
+    P.minY = this.top + 4;
+    P.maxY = T.r > T.l && innerHeight >= innerWidth ? T.t + 6 : this.H - 6;
     for (const g of this.tagList) {
-      if (!g.want) {
-        g.ok = false;
-        continue;
-      }
-      if (!g.w) {
+      if (P.want[g.i] && !P.w[g.i]) {
         // One layout read per label text / font change, never per frame.
-        g.w = g.el.offsetWidth;
-        g.h = g.el.offsetHeight;
-      }
-      const pad = g.ok ? 4 : 10; // hysteresis: a hidden label needs clearly free sky to come back
-      let found = -1;
-      let fx = 0;
-      let fy = 0;
-      for (let c = -1; c < NC && found < 0; c++) {
-        const k = c < 0 ? g.pick : c;
-        if (c === g.pick) continue;
-        let l = g.x + CAND[k * 2] * g.w - g.w / 2;
-        l = Math.max(4, Math.min(this.W - 4 - g.w, l));
-        const cy = CAND[k * 2 + 1];
-        const t = g.y + cy * g.h - (cy < 0 ? 2 * g.gap : 0);
-        if (t < minY || t + g.h > maxY) continue;
-        let free = true;
-        for (let j = 0; j < n && free; j++) {
-          const o = j * 4;
-          free = l + g.w + pad <= R[o] || l - pad >= R[o + 2] || t + g.h + pad <= R[o + 1] || t - pad >= R[o + 3];
-        }
-        if (free) {
-          found = k;
-          fx = l + g.w / 2 - g.x;
-          fy = t - g.y;
-        }
-      }
-      g.ok = found >= 0;
-      if (!g.ok) continue;
-      g.pick = found;
-      g.tx = fx;
-      g.ty = fy;
-      if (n < MAX_RECTS) {
-        const o = n * 4;
-        R[o] = g.x + fx - g.w / 2;
-        R[o + 1] = g.y + fy;
-        R[o + 2] = R[o] + g.w;
-        R[o + 3] = R[o + 1] + g.h;
-        n++;
+        P.w[g.i] = g.el.offsetWidth;
+        P.h[g.i] = g.el.offsetHeight;
       }
     }
+    P.step();
   }
 
   /** Stream status lives in the activity heading (a status, not a log line, so the log stays in time order). */
