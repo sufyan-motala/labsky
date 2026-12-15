@@ -1,6 +1,11 @@
 // Named colours and tuning constants for the universe. Shared Color instances are read-only by convention:
 // per-frame code copies them into scratch colours, never mutates them.
 import { Color } from 'three';
+import { AGENT_HEX } from './palette-hex.ts';
+
+// Single source of truth for the colours shared with the HUD stylesheet: palette-hex.ts (three-free, so the entry
+// chunk can apply them as CSS custom properties). Re-exported here for the scene.
+export { AGENT_HEX, CSS_COLORS, SCENE_STATUS, applyPaletteVars } from './palette-hex.ts';
 
 export const TAU = Math.PI * 2;
 /** Golden angle: spreads belt / disc members evenly without visible spokes. */
@@ -34,7 +39,7 @@ export const PINK = new Color('#ff7ab0');
 export const AMBIENT = new Color('#7fc8ff');
 export const ORANGE = new Color('#ff8a3d');
 export const NEUTRAL = new Color('#cfe2ff'); // info events: no severity colour
-export const AGENT_C = new Color('#c4b2ff'); // lavender is reserved for agents
+export const AGENT_C = new Color(AGENT_HEX); // lavender is reserved for agents
 export const DL_C = new Color('#7fe6ff');
 export const GPU_C = new Color('#78ffc0');
 export const DEPLOY_C = new Color('#ffcf6b'); // a deploy: a golden comet

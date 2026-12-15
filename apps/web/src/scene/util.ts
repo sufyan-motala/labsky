@@ -1,6 +1,7 @@
 // Deterministic randomness and colour helpers: every layout decision is seeded by entity id,
 // so the universe looks identical after a reload.
 import { Color } from 'three';
+import { SCENE_STATUS } from './palette-hex.ts';
 import type { Category, Entity } from '@labsky/model';
 
 /** FNV-1a, 32 bit. */
@@ -51,9 +52,9 @@ const DEFAULT = '#9fb6dc';
 export const GALAXY = ['#62c8ff', '#bcd7ff', '#46e0c0', '#ff7ab8', '#ffb35c', '#7f95ff', '#9cff8a', '#ff8a6a'];
 
 export const STATUS = {
-  warn: new Color('#ffb02e'),
-  crit: new Color('#ff2e45'),
-  down: new Color('#2c3442'),
+  warn: new Color(SCENE_STATUS.warn),
+  crit: new Color(SCENE_STATUS.crit),
+  down: new Color(SCENE_STATUS.down),
 };
 
 const cache = new Map<string, Color>();

@@ -3,6 +3,7 @@
 import type { Entity, LabEvent } from '@labsky/model';
 import type { Store } from './state.ts';
 import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
+import { applyPaletteVars } from './scene/palette-hex.ts';
 import { LabelPlacer } from './scene/placer.ts';
 import { flatMarkup, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
@@ -99,6 +100,7 @@ export class Hud {
 
   constructor(store: Store) {
     this.store = store;
+    applyPaletteVars(document.documentElement);
     const tick = () => {
       formats(this.store.tz);
       setText($('clock'), hm(Date.now()));
