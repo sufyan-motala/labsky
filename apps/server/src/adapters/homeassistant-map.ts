@@ -69,8 +69,8 @@ const isGone = (s: HaState): boolean => s.state === 'unavailable';
 const isContact = (s: HaState): boolean => domainOf(s.entity_id) === 'binary_sensor' && CONTACT_CLASSES.has(cls(s));
 /** Presence states are zone names ("Work", "School"): with names off they collapse to home/away. */
 const PRESENCE = new Set(['person', 'device_tracker']);
-/** Free-text domains: a geocoded location or address sensor is just a string state. */
-const TEXTY = new Set(['sensor', 'text', 'input_text']);
+/** Free-text domains: a geocoded location or address sensor is just a string state; user-defined select options can be names too. */
+const TEXTY = new Set(['sensor', 'text', 'input_text', 'select', 'input_select']);
 /** not_home stays hidden for presence: it collapses to 'away' like any zone name. */
 const STRUCTURAL = ['home', 'on', 'off', 'unavailable', 'unknown'];
 const isNum = (v: string): boolean => v.trim() !== '' && Number.isFinite(Number(v));
