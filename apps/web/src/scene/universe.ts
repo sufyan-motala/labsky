@@ -25,7 +25,7 @@ import {
   Vector3,
 } from 'three';
 import type { ShaderMaterial } from 'three';
-import type { Entity, Kind, LabEvent } from '@labsky/model';
+import type { Entity, Fx, Kind, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
 import { BELT_CAP, GAIN_REF, gainFor } from '../quality.ts';
 import {
@@ -77,6 +77,10 @@ export interface Body {
   galaxy: number; // galaxy index when this body is a host
   flash: number;
   flashColor: Color;
+  /** Supernova (1 -> 0 over NOVA_S): shock rings and a white-hot flash. Deploy (1 -> 0 over DEPLOY_S): double gold ring. */
+  nova: number;
+  novaColor: Color;
+  deploy: number;
   phase: number;
   busy: number; // 0..1 activity, for spotlight picking and orbit speed
   fixed: boolean; // absolute-time orbit (disks: must stay in phase with the belt shader)
@@ -125,6 +129,7 @@ interface Comet {
   tail: number;
   lift: Vector3;
   event: boolean;
+  fx?: Fx; // set on event comets that end in a flourish
 }
 
 interface Pkt {
@@ -169,6 +174,10 @@ const NEUTRAL = new Color('#cfe2ff'); // info events: no severity colour
 const AGENT_C = new Color('#c4b2ff');
 const DL_C = new Color('#7fe6ff');
 const GPU_C = new Color('#78ffc0');
+const DEPLOY_C = new Color('#ffcf6b'); // a deploy: a golden comet
+const NOVA_HOT = new Color('#fff1e6'); // a supernova's white-hot core
+const NOVA_S = 3.6;
+const DEPLOY_S = 2.4;
 const SPARK_C = new Color('#bfe9ff');
 const COOL = new Color('#b9d4ff');
 const ORBIT_C = new Color('#8fa8d8');
@@ -411,6 +420,9 @@ export class Universe {
       galaxy: -1,
       flash: 0,
       flashColor: new Color(),
+      nova: 0,
+      novaColor: new Color(),
+      deploy: 0,
       phase: 0,
       busy: 0,
       fixed: false,
@@ -1186,10 +1198,21 @@ export class Universe {
     if (from === undefined || from === to) from = from === to && to !== 0 ? this.bodies[to].parent : 0;
     if (from < 0) from = 0;
     const agent = this.bodies[from].kind === 'agent';
+    // A crit event that points at a body is a supernova unless the source asked for something else.
+    const fx: Fx | undefined = ev.fx ?? (ev.level === 'crit' ? 'nova' : undefined);
     // Severity colours only for real severity; agent actions wear the agent's accent; the rest is neutral light.
-    const col = ev.level === 'crit' ? STATUS.crit : ev.level === 'warn' ? STATUS.warn : agent ? AGENT_C : NEUTRAL;
+    const col = fx === 'deploy' && ev.level !== 'crit' ? DEPLOY_C : ev.level === 'crit' ? STATUS.crit : ev.level === 'warn' ? STATUS.warn : agent ? AGENT_C : NEUTRAL;
     const c = this.launch(from, to, col, true);
-    if (c && (agent || ev.level !== 'info')) this.beam(from, to, col, c);
+    if (c && fx) {
+      c.fx = fx;
+      if (fx === 'deploy') {
+        // Bigger, slower and brighter than an ordinary event: you should see it cross the sky.
+        c.size *= 1.9;
+        c.dur *= 1.4;
+        c.tail = TAIL;
+      }
+    }
+    if (c && (agent || ev.level !== 'info' || fx === 'deploy')) this.beam(from, to, col, c);
     return true;
   }
 
@@ -1225,6 +1248,7 @@ export class Universe {
     c.to = to;
     c.t = 0;
     c.event = event;
+    c.fx = undefined;
     c.dur = event ? clamp(0.9 + d * 0.035, 1.1, 2.6) : clamp(0.6 + d * 0.05, 0.6, 2.2);
     c.color.copy(col);
     c.size = event ? Math.max(0.55, 16 * this.wpp) : 0.2;
@@ -1267,6 +1291,11 @@ export class Universe {
       );
       b.size += (b.targetSize - b.size) * Math.min(1, dt * 2);
       if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 0.9);
+      if (b.nova > 0) {
+        b.nova = Math.max(0, b.nova - dt / NOVA_S);
+        if (b.nova > 0.45) b.flash = Math.max(b.flash, (b.nova - 0.45) / 0.55); // the core stays white-hot for the first half
+      }
+      if (b.deploy > 0) b.deploy = Math.max(0, b.deploy - dt / DEPLOY_S);
     }
 
     // Instances.
@@ -1492,6 +1521,11 @@ export class Universe {
             const tb = B[c.to];
             tb.flash = 1;
             tb.flashColor.copy(c.color);
+            if (c.fx === 'nova') {
+              tb.nova = 1;
+              tb.novaColor.copy(c.color);
+              tb.flashColor.copy(NOVA_HOT);
+            } else if (c.fx === 'deploy') tb.deploy = 1;
           }
         }
       }
@@ -1662,6 +1696,35 @@ export class Universe {
       const ph = 1 - b.flash;
       const base = Math.max(b.size, 6 * this.wpp);
       this.put(b.pos, b.flashColor, base * 2 * (1.5 + 5 * ph), 0.06, 1.0 * b.flash * b.flash * this.dimOf(i));
+    }
+    // Supernova: a white-hot flash disc, then three shock rings expanding far past the body (white first, then the
+    // event's colour). Sized from the screen, so it reads the same on a 960 px pane and a 4K wall.
+    for (let i = 1; i < B.length; i++) {
+      const b = B[i];
+      if (b.nova <= 0) continue;
+      const ph = 1 - b.nova;
+      const base = Math.max(b.size, 16 * this.wpp);
+      const d = this.dimOf(i);
+      this.put(b.pos, NOVA_HOT, base * 2 * (2.5 + 5 * ph), 0.55, 3.2 * Math.pow(b.nova, 1.5) * d);
+      for (let j = 0; j < 3; j++) {
+        const p = clamp(ph * 1.5 - j * 0.2, 0, 1);
+        if (p <= 0 || p >= 1) continue;
+        this.put(b.pos, j === 0 ? NOVA_HOT : b.novaColor, base * 2 * (1.5 + 24 * p), 0.1 * (1 - 0.6 * p), 3.6 * Math.pow(1 - p, 1.3) * d);
+      }
+    }
+    // Deploy: two quick gold rings on landing, then a faint halo that settles.
+    for (let i = 1; i < B.length; i++) {
+      const b = B[i];
+      if (b.deploy <= 0) continue;
+      const ph = 1 - b.deploy;
+      const base = Math.max(b.size, 10 * this.wpp);
+      const d = this.dimOf(i);
+      for (let j = 0; j < 2; j++) {
+        const p = clamp(ph * 1.3 - j * 0.25, 0, 1);
+        if (p <= 0 || p >= 1) continue;
+        this.put(b.pos, DEPLOY_C, base * 2 * (1.2 + 11 * p), 0.07, 2.6 * Math.pow(1 - p, 1.3) * d);
+      }
+      this.put(b.pos, DEPLOY_C, base * 3.2, 0.3, 0.9 * b.deploy * b.deploy * d);
     }
     // Probes: only a failing probe pings (fast, red); healthy ones stay quiet beacons.
     for (const bi of this.probes) {

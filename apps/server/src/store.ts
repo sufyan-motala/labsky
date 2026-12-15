@@ -1,5 +1,5 @@
 import { config } from './config.ts';
-import type { Delta, Display, Edge, Entity, EntityPatch, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
+import type { Delta, Display, Edge, Entity, EntityPatch, Fx, LabEvent, Level, Snapshot, SourceStatus } from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
 import { quantiseEdge, quantiseEntity } from './quantise.ts';
 
@@ -9,6 +9,7 @@ export interface NewEvent {
   level?: Level;
   actor?: string;
   target?: string;
+  fx?: Fx;
   /** ms epoch when it really happened (seeded history). Default: now. Older than MAX_EVENT_AGE_MS is dropped. */
   ts?: number;
 }
@@ -162,6 +163,7 @@ export class Store {
       text: e.text,
       ...(actor ? { actor } : {}),
       ...(target ? { target } : {}),
+      ...(e.fx ? { fx: e.fx } : {}),
     };
     if (now - ts > MAX_EVENT_AGE_MS) return ev; // too old to show: never stored, never sent
     // Keep the log in time order: seeded history arrives after newer live lines. Scan back from the end (usually 0 steps).

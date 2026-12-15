@@ -826,6 +826,7 @@ export function start(o: SceneOptions): void {
       cam: camera.position.toArray().map((v) => +v.toFixed(1)),
       dist: +cur.dist.toFixed(1),
       bodies: uni.bodies.length,
+      fx: uni.bodies.filter((b) => b.nova > 0 || b.deploy > 0).map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),
       extent: uni.extent,
       phase,
       phaseT: +phaseT.toFixed(1),

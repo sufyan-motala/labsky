@@ -29,6 +29,7 @@ The body is one event object, or an array of up to 50 of them:
 | `level` | `"info"` \| `"warn"` \| `"crit"` | no | Defaults to `info`. `crit` flares red and pulls the camera to `target`. |
 | `actor` | string | no | Entity id that did it. The beam starts here (usually an `agent` entity). |
 | `target` | string | no | Entity id it happened to. The beam ends / the flare shows here. |
+| `fx` | `"deploy"` \| `"nova"` | no | A flourish when the event lands on `target`. `deploy`: a big golden comet crosses the sky from `actor` and lands with a double gold ring. `nova`: a supernova on the target (white-hot flash, three expanding shock rings). A `crit` event with a `target` is a nova by default. |
 
 `actor` and `target` are entity ids or references:
 

@@ -1,11 +1,12 @@
 // POST /api/events: validation, token check and a global rate limit. Pure where possible so it is easy to test.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { Level } from '@labsky/model';
+import type { Fx, Level } from '@labsky/model';
 import type { NewEvent } from './store.ts';
 
 export const MAX_BATCH = 50;
 const LEVELS: readonly Level[] = ['info', 'warn', 'crit'];
-const ALLOWED = new Set(['text', 'source', 'level', 'actor', 'target']);
+const ALLOWED = new Set(['text', 'source', 'level', 'actor', 'target', 'fx']);
+const FX_VALUES: readonly Fx[] = ['deploy', 'nova'];
 
 // C0/C1 control characters (incl. newlines and ESC) would break the one-line terminal or smuggle ANSI sequences.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -45,6 +46,10 @@ export function validateEvents(body: unknown): Validated {
     }
 
     const ev: NewEvent = { source, level, text };
+    if (o.fx !== undefined) {
+      if (!FX_VALUES.includes(o.fx as Fx)) return { ok: false, error: `${at}fx must be ${FX_VALUES.join(' or ')}` };
+      ev.fx = o.fx as Fx;
+    }
     for (const k of ['actor', 'target'] as const) {
       const v = o[k];
       if (v === undefined) continue;

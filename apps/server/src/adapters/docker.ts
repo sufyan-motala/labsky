@@ -8,8 +8,8 @@ import {
   type DockerEvent,
   type DockerInfo,
   type DockerStats,
+  LifecycleTracker,
   type StatSample,
-  dockerEventToLab,
   mapDocker,
   seedFromEventLines,
   statsToMetrics,
@@ -19,8 +19,8 @@ import {
 // that dropped old versions (Engine 29 rejects < 1.44) and socket proxies accept both forms.
 const STATS_CONCURRENCY = 4;
 const EVENT_FILTERS = JSON.stringify({
-  type: ['container'],
-  event: ['start', 'die', 'restart', 'oom', 'kill', 'health_status'],
+  type: ['container', 'image'],
+  event: ['create', 'start', 'die', 'restart', 'oom', 'kill', 'health_status', 'pull'],
 });
 
 interface Target {
@@ -110,6 +110,8 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
     return { entities: mapDocker(info, containers, metrics), edges: [] };
   }
 
+  const lifecycle = new LifecycleTracker();
+
   async function follow(emit: (e: NewEvent) => void, ctl: AbortController): Promise<void> {
     let backoff = 1000;
     let seeded = false; // reconnects never replay: only the first connection seeds
@@ -139,7 +141,7 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
             buf = buf.slice(nl + 1);
             if (!line) continue;
             try {
-              const ev = dockerEventToLab(JSON.parse(line) as DockerEvent, hostName);
+              const ev = lifecycle.event(JSON.parse(line) as DockerEvent, hostName);
               if (ev) emit(ev);
             } catch {
               // a malformed line is skipped; the stream continues

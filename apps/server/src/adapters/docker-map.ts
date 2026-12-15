@@ -276,6 +276,14 @@ export function seedFromEventLines(text: string, host: string, max = 3): NewEven
 }
 
 export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null {
+  if (ev.Type === 'image') {
+    // A pulled image is a deploy in progress. It has no container to point at, so the comet lands on the host.
+    if (ev.Action !== 'pull') return null;
+    const img = ev.Actor?.Attributes?.name ?? ev.Actor?.ID ?? '';
+    const short = img.split('@')[0].replace(/^(?:[a-z0-9.-]+\.[a-z]{2,}(?::\d+)?\/)/i, '').slice(0, 60);
+    if (!short) return null;
+    return { source: 'docker', level: 'info', text: `pulled ${short}`, target: `key:${hostKey(host)}`, actor: '~komodo', fx: 'deploy', ...(ev.timeNano ? { ts: Math.round(ev.timeNano / 1e6) } : {}) };
+  }
   if (ev.Type && ev.Type !== 'container') return null;
   const a = ev.Actor?.Attributes ?? {};
   const name = a.name;
@@ -308,4 +316,52 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
     return null;
   }
   return null;
+}
+
+/**
+ * What the event stream alone cannot say: a container that was created and then started was recreated (a deploy), and
+ * one that keeps dying is in a restart loop. Both need a little memory, so they live here and wrap the stateless
+ * `dockerEventToLab`. Live events only: replayed history never goes through this.
+ */
+export class LifecycleTracker {
+  private created = new Map<string, number>(); // container name -> when it was created
+  private bad = new Map<string, number[]>(); // container name -> recent restarts / non-zero exits
+
+  static readonly RECREATE_WINDOW_MS = 120_000;
+  static readonly LOOP_WINDOW_MS = 10 * 60_000;
+  static readonly LOOP_COUNT = 3;
+
+  event(ev: DockerEvent, host: string, now = Date.now()): NewEvent | null {
+    const name = ev.Actor?.Attributes?.name;
+    if (ev.Type === 'container' && name) {
+      if (ev.Action === 'create') {
+        if (this.created.size > 500) this.created.clear();
+        this.created.set(name, now);
+        return null;
+      }
+      const base = dockerEventToLab(ev, host);
+      if (ev.Action === 'start') {
+        const at = this.created.get(name);
+        this.created.delete(name);
+        if (base && at !== undefined && now - at <= LifecycleTracker.RECREATE_WINDOW_MS) {
+          const who = ev.Actor?.Attributes?.[SERVICE] ?? name;
+          return { ...base, text: `${who} recreated`, actor: '~komodo', fx: 'deploy' };
+        }
+        return base;
+      }
+      const code = Number(ev.Actor?.Attributes?.exitCode ?? 0);
+      if (ev.Action === 'restart' || (ev.Action === 'die' && code !== 0 && code !== 137)) {
+        const list = (this.bad.get(name) ?? []).filter((t) => now - t <= LifecycleTracker.LOOP_WINDOW_MS);
+        list.push(now);
+        if (this.bad.size > 500) this.bad.clear();
+        this.bad.set(name, list);
+        if (list.length >= LifecycleTracker.LOOP_COUNT && base) {
+          const who = ev.Actor?.Attributes?.[SERVICE] ?? name;
+          return { ...base, level: 'crit', text: `${who} is in a restart loop (${list.length} in ${Math.round(LifecycleTracker.LOOP_WINDOW_MS / 60000)} min)` };
+        }
+      }
+      return base;
+    }
+    return dockerEventToLab(ev, host);
+  }
 }

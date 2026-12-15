@@ -51,7 +51,7 @@ test('komodo: first poll seeds the 3 newest stack lines with real timestamps, ne
   assert.equal(r.events.length, 3);
   assert.deepEqual(r.events.map((e) => e.text).sort(), ['media: deploy started', 'media: restarted', 'ops: deploy failed']);
   const byText = Object.fromEntries(r.events.map((e) => [e.text, e]));
-  assert.equal(byText['ops: deploy failed'].level, 'warn');
+  assert.equal(byText['ops: deploy failed'].level, 'crit', 'a failed deploy is critical: it gets a supernova');
   assert.equal(byText['ops: deploy failed'].ts, 1797213900000);
   assert.equal(byText['media: deploy started'].ts, 1797214000000);
   assert.ok(byText['media: restarted']);
@@ -109,7 +109,7 @@ test('komodo: adapter reads only /read, sends the key pair, emits seeded lines o
     await a.poll(new AbortController().signal);
     assert.equal(got.length, 3);
     assert.ok(calls.every((c) => c.url === 'http://komodo.test/read' && c.key === 'k'));
-    assert.deepEqual([...new Set(calls.map((c) => c.type))].sort(), ['ListAlerts', 'ListServers', 'ListStacks', 'ListUpdates']);
+    assert.deepEqual([...new Set(calls.map((c) => c.type))].sort(), ['ListAlerts', 'ListProcedures', 'ListServers', 'ListStacks', 'ListUpdates']);
   } finally {
     globalThis.fetch = real;
   }

@@ -232,8 +232,9 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) },
-      { at: 4000, ev: ev('komodo', `ops: ${num(rnd, 2, 5)} services restarted`, { target: cast.komodo }) },
-      { at: 9000, ev: ev('komodo', 'ops: deployed', { target: cast.komodo }) },
+      { at: 3000, ev: ev('docker', `pulled ${pick(rnd, ['linuxserver/sonarr:latest', 'grafana/grafana:latest', 'ghcr.io/home-assistant/home-assistant:stable'])}`, { actor: cast.komodo, target: cast.host, fx: 'deploy' }) },
+      { at: 5500, ev: ev('docker', `${pick(rnd, ['sonarr', 'grafana', 'prowlarr'])} recreated`, { actor: cast.komodo, target: cast[pick(rnd, ['sonarr', 'grafana'] as const)], fx: 'deploy' }) },
+      { at: 9000, ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }) },
     ],
   },
   {
@@ -244,6 +245,18 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
       return [
         { at: 0, ev: ev('prometheus-queries', `${who} slow: ${num(rnd, 800, 2400)} ms`, { level: 'warn', target: cast[who] }) },
         { at: 8000, ev: ev('prometheus-queries', `${who} back to normal`, { target: cast[who] }) },
+      ];
+    },
+  },
+  {
+    // A critical moment: the target goes supernova, then comes back.
+    name: 'incident',
+    weight: 1,
+    run: ({ cast, rnd }) => {
+      const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'ollama'] as const);
+      return [
+        { at: 0, ev: ev('docker', `${who} unhealthy`, { level: 'crit', target: cast[who] }) },
+        { at: 9000, ev: ev('docker', `${who} healthy`, { target: cast[who] }) },
       ];
     },
   },

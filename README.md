@@ -165,7 +165,9 @@ camera over, down is dim grey. Positions are seeded by entity id, so the sky loo
 
 Sources are adapters in `apps/server/src/adapters/`. Available now:
 
-- **Docker**: the host, a stack per compose project, a service per container, live container events
+- **Docker**: the host, a stack per compose project, a service per container, live container events. A container that
+  is created and started is "recreated" and a pulled image is "pulled": both fly in as golden deploy comets. Three
+  failures in ten minutes is a restart loop (critical: a supernova)
 - **Prometheus**: auto-detects node_exporter (hosts), cAdvisor (container metrics), NVIDIA GPU exporter, UniFi Poller
   (gateway, switches, APs, client swarm, WAN throughput), blackbox probes and DNS servers (Technitium, Pi-hole).
   See [docs/prometheus.md](docs/prometheus.md)
@@ -178,7 +180,8 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
   stop, pause, buffering and transcode-switch lines, "new on Plex" lines and plays today
 - **SABnzbd**: download speed and queue, "download finished" lines
 - **Radarr, Sonarr, Prowlarr, Bazarr, Seerr**: queues, missing items, indexer health, requests
-- **Komodo**: stack and server state, deploys, "update available"
+- **Komodo**: stack and server state, "update available", and every deploy as a golden comet from Komodo to the stack
+  (a failed deploy is a supernova), plus procedure runs such as backups and cleanups
 - **GitHub**: CI runs, PRs and releases for the repos you list
 - **Home Assistant**: summary metrics and, from an allowlist, individual entities
 - **WireGuard (wg-easy)**: peers connected and transfer

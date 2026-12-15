@@ -9,6 +9,7 @@ import type { Adapter } from './types.ts';
 import { baseUrl } from './util.ts';
 import {
   type KomodoAlertItem,
+  type KomodoProcedureItem,
   type KomodoServerItem,
   type KomodoStackItem,
   type KomodoUpdateItem,
@@ -17,6 +18,7 @@ import {
   mapServers,
   mapStacks,
   openAlertLevels,
+  procedureEvents,
   updateAvailableEvents,
   updateEvents,
 } from './komodo-map.ts';
@@ -48,6 +50,7 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
   const base = baseUrl(cfg.url);
   let emit: ((e: NewEvent) => void) | null = null;
   let seenUpdates: SeenUpdates | undefined;
+  let seenProcs: SeenUpdates | undefined;
   let seenAvail: Set<string> | undefined;
   let seenAlerts: Set<string> | undefined;
 
@@ -92,7 +95,18 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
         read<{ alerts?: KomodoAlertItem[] }>('ListAlerts', { query: { resolved: false } }, signal).then((r) => r.alerts, () => undefined),
       ]);
 
+      // Procedures (backup, cleanup, key rotation) are garnish too; the poll-* plumbing is excluded in the query.
+      const procs = await read<KomodoProcedureItem[]>('ListProcedures', {}, signal).catch(() => undefined);
+      const procUpdates = procs
+        ? await read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Procedure', 'target.id': { $nin: procs.filter((p) => /^poll-/i.test(p.name)).map((p) => p.id) } } }, signal).then((r) => r.updates, () => undefined)
+        : undefined;
+
       const out: NewEvent[] = [];
+      if (procs && procUpdates) {
+        const r = procedureEvents(seenProcs, procUpdates, new Map(procs.map((p) => [p.id, p.name])));
+        seenProcs = r.seen;
+        out.push(...r.events);
+      }
       if (updates) {
         const r = updateEvents(seenUpdates, updates, new Map(stacks.map((s) => [s.id, s.name])));
         seenUpdates = r.seen;

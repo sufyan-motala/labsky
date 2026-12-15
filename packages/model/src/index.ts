@@ -56,6 +56,13 @@ export interface Edge {
 
 export type Level = 'info' | 'warn' | 'crit';
 
+/**
+ * A visual flourish for an event. `deploy`: a golden comet flies from the actor to the target and lands with a double
+ * ring (a stack deployed, a container recreated). `nova`: a supernova on the target (something critical happened).
+ * A crit event with a target gets a nova by default; `fx` lets a source ask for either explicitly.
+ */
+export type Fx = 'deploy' | 'nova';
+
 /** A moment worth showing: a line in the terminal, plus a beam/flare when it has a target. */
 export interface LabEvent {
   id: number;
@@ -65,6 +72,7 @@ export interface LabEvent {
   text: string;
   actor?: string; // entity id that did it (beam starts here). Inputs may use refs (key:/~); the server resolves them.
   target?: string; // entity id it happened to (beam ends / flare here). Same ref rules.
+  fx?: Fx;
 }
 
 export interface SourceStatus {

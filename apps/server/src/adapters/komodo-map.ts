@@ -183,7 +183,46 @@ function lineFor(u: KomodoUpdateItem, name: string, phase: 'started' | 'done'): 
   if (!verb) return undefined;
   const base = { source: 'komodo', target: stackId(name), ts: u.start_ts, updateId: u.id };
   if (phase === 'started') return { ...base, level: 'info', text: `${name}: ${verb} started` };
-  return u.success === false ? { ...base, level: 'warn', text: `${name}: ${verb} failed` } : { ...base, level: 'info', text: `${name}: ${PAST[verb]}` };
+  // A deploy that lands is a golden comet from Komodo to the stack; one that fails is a supernova on it.
+  if (u.success === false) return { ...base, level: verb === 'deploy' ? 'crit' : 'warn', text: `${name}: ${verb} failed` };
+  return verb === 'deploy'
+    ? { ...base, level: 'info', text: `${name}: ${PAST[verb]}`, actor: '~komodo', fx: 'deploy' }
+    : { ...base, level: 'info', text: `${name}: ${PAST[verb]}` };
+}
+
+export interface KomodoProcedureItem {
+  id: string;
+  name: string;
+}
+
+/**
+ * Lines for Komodo procedures (backups, cleanups, key rotation). The `poll-*` procedures that redeploy a stack every
+ * minute are left out: they are plumbing, and their results show up as the deploys themselves. Same seen-map memory as
+ * `updateEvents`; the first poll seeds the newest few with their real times.
+ */
+export function procedureEvents(
+  seen: SeenUpdates | undefined,
+  updates: KomodoUpdateItem[],
+  procedures: Map<string, string>,
+  seed = 3,
+): { events: NewEvent[]; seen: SeenUpdates } {
+  const next: SeenUpdates = new Map();
+  const events: NewEvent[] = [];
+  for (const u of updates) {
+    if (u.target?.type !== 'Procedure' || !/^RunProcedure/.test(u.operation)) continue;
+    const name = u.target.id ? procedures.get(u.target.id) : undefined;
+    if (!name || /^poll-/i.test(name)) continue;
+    const complete = u.status === 'Complete';
+    const prev = seen?.get(u.id);
+    next.set(u.id, complete ? 'done' : 'running');
+    if (prev === 'done' || (prev === 'running' && !complete)) continue;
+    const base = { source: 'komodo', target: '~komodo', ts: u.start_ts };
+    if (!complete) events.push({ ...base, level: 'info', text: `${name}: started` });
+    else events.push(u.success === false ? { ...base, level: 'warn', text: `${name}: failed` } : { ...base, level: 'info', text: `${name}: finished` });
+  }
+  if (!seen) events.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).splice(seed);
+  events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  return { events, seen: next };
 }
 
 export type SeenUpdates = Map<string, 'running' | 'done'>;
