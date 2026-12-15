@@ -258,7 +258,7 @@ interface Host {
   down: boolean;
 }
 
-/** Stable, non-reversible stand-in for a client MAC (10 hex of sha256): ids/keys reach every browser on a public wall. */
+/** Stable, obscured stand-in (unsalted 40-bit: hides the MAC from casual viewers, not a determined brute-force) for a client MAC (10 hex of sha256): ids/keys reach every browser on a public wall. */
 export const macHash = (mac: string) => createHash('sha256').update(mac.toLowerCase()).digest('hex').slice(0, 10);
 
 export const hostEntityId = (name: string) => `prom:host:${name}`;
