@@ -109,10 +109,10 @@ they are recognised (they see `docker0`/`br-*`/`veth*`) and get no network numbe
 - **Switches and access points** (at most 40; the gateway is always kept): kind `device`, id `prom:dev:<mac>`, parent the core, keys `mac:` and `ip:`.
   `down` when the controller reports uptime 0 (offline). Metrics `cpu`, `temp`, `uptime`, `clients` (clients attached
   to it), `rx`/`tx` (port rates for switches, SSID byte counters for APs).
-- **Clients**: kind `client`, id `prom:client:<mac>`, parent the AP (`ap_name`) or switch (`sw_name`) they are on,
-  keys `mac:` and `ip:`. **Hostnames are never shown by default**: the label is the vendor (OUI) plus the last MAC
+- **Clients**: kind `client`, id `prom:client:<hash>` (first 10 hex of sha256(mac); the raw MAC only with `clientNames`), parent the AP (`ap_name`) or switch (`sw_name`) they are on,
+  keys `mac:<hash>` and `ip:`. **Hostnames are never shown by default**: the label is the vendor (OUI) plus the last MAC
   bytes (`Apple f2:c1`, or `client f2:c1`). Set `clientNames: true` to use UniFi's client names. Only the `maxClients`
-  (40) busiest clients are drawn; all are still counted in `clients` and in join events (the cap never fakes a join). `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
+  (40) busiest clients are drawn (hosts are capped at 100 and DNS servers at 20, down hosts first); all are still counted in `clients` and in join events (the cap never fakes a join). Join memory holds 5,000 clients; beyond that, one notice is logged and further joins are silent (departed clients are evicted first). `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
 - **A client that is one of your node_exporter hosts** (same IP) is not drawn as a client: that would duplicate the
   galaxy, and sharing the `ip:` key would merge the host into a client. Instead the adapter emits a `net` edge from
   the AP/switch/gateway it is plugged into to `key:ip:<address>`, with the client's traffic as the rate.
