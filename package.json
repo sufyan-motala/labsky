@@ -19,6 +19,7 @@
     "test": "node --test \"apps/*/test/**/*.test.ts\"",
     "typecheck": "tsc -p apps/server && tsc -p apps/web && tsc -p scripts",
     "size": "node scripts/size.ts",
+    "smoke": "node scripts/smoke.ts",
     "lint": "biome lint ."
   },
   "devDependencies": {

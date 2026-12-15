@@ -30,6 +30,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run size
+      - run: npm run smoke
 
   image:
     needs: check
