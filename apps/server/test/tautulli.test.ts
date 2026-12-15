@@ -277,3 +277,16 @@ test("tautulli: adapter fetches activity, today's plays and recent items; extras
     srv.close();
   }
 });
+
+test('tautulli: non-finite stream and transcode counts become 0, never Infinity', () => {
+  for (const bad of ['Infinity', '-Infinity', Number.POSITIVE_INFINITY, Number.NaN, 'abc']) {
+    const { entity } = mapTautulli({ ...busy, stream_count: bad, stream_count_transcode: bad as never });
+    assert.equal(entity.metrics?.streams, 0, `streams from ${String(bad)}`);
+    assert.equal(entity.metrics?.transcodes, 0, `transcodes from ${String(bad)}`);
+    assert.equal(entity.detail, 'idle');
+    for (const v of Object.values(entity.metrics ?? {})) assert.ok(Number.isFinite(v));
+  }
+  // a finite numeric string still counts
+  const ok = mapTautulli({ ...busy, stream_count: '3', stream_count_transcode: '2' }).entity;
+  assert.deepEqual([ok.metrics?.streams, ok.metrics?.transcodes], [3, 2]);
+});
