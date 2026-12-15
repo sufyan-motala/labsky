@@ -3,10 +3,8 @@ import { Vector3 } from 'three';
 import type { BufferAttribute } from 'three';
 import type { UniverseState } from './types.ts';
 import { WARM } from '../palette.ts';
-import { bez, ctrl } from '../math.ts';
-import { setGlow } from './glow.ts';
+import { ctrl } from '../math.ts';
 
-const tmpA = new Vector3();
 const tmpC = new Vector3();
 
 export function updateLinks(uni: UniverseState): void {
@@ -51,6 +49,8 @@ export function updateLinks(uni: UniverseState): void {
 export function writePackets(uni: UniverseState, t: number, k: number): number {
   const B = uni.bodies;
   const gs = uni.glowSize;
+  const gp = uni.glowPos;
+  const gc = uni.glowCol;
   const edgeDim = 1 - 0.5 * uni.focus;
   for (let p = 0; p < uni.q.packets; p++, k++) {
     const pk = uni.pkts[p];
@@ -64,10 +64,21 @@ export function writePackets(uni: UniverseState, t: number, k: number): number {
     let u = (pk.phase + t * pk.speed) % 1;
     if (pk.rev) u = 1 - u;
     ctrl(a, b, tmpC);
-    bez(a, tmpC, b, u, tmpA);
+    const v = 1 - u;
+    const w0 = v * v;
+    const w1 = 2 * v * u;
+    const w2 = u * u;
     const f = Math.sin(u * Math.PI);
     const c = pk.rev ? WARM : ed.color;
-    setGlow(uni, k, tmpA.x, tmpA.y, tmpA.z, c.r, c.g, c.b, Math.max(0.3, 4 * uni.wpp), 0.75 * f * edgeDim);
+    const inten = 0.75 * f * edgeDim;
+    const o = k * 3;
+    gp[o] = a.x * w0 + tmpC.x * w1 + b.x * w2;
+    gp[o + 1] = a.y * w0 + tmpC.y * w1 + b.y * w2;
+    gp[o + 2] = a.z * w0 + tmpC.z * w1 + b.z * w2;
+    gc[o] = c.r * inten;
+    gc[o + 1] = c.g * inten;
+    gc[o + 2] = c.b * inten;
+    gs[k] = Math.max(0.3, 4 * uni.wpp);
   }
   return k;
 }

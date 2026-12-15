@@ -4,10 +4,8 @@ import type { Color } from 'three';
 import type { Body, Comet, UniverseState } from './types.ts';
 import { AMBIENT, COMETS, NOVA_HOT, TAIL } from '../palette.ts';
 import { clamp } from '../util.ts';
-import { bez, easeInOut } from '../math.ts';
-import { setGlow } from './glow.ts';
+import { easeInOut } from '../math.ts';
 
-const tmpA = new Vector3();
 const tmpD = new Vector3();
 
 /** A free comet; failing that (for events) the oldest ambient one, because events beat ambient traffic. */
@@ -81,6 +79,8 @@ export function spawnAmbient(uni: UniverseState, t: number): void {
 export function writeComets(uni: UniverseState, dt: number, k: number): number {
   const B = uni.bodies;
   const gs = uni.glowSize;
+  const gp = uni.glowPos;
+  const gc = uni.glowCol;
   for (let ci = 0; ci < COMETS; ci++) {
     const c = uni.comets[ci];
     if (c.on && stepComet(c, dt)) arrive(B[c.to], c);
@@ -98,10 +98,20 @@ export function writeComets(uni: UniverseState, dt: number, k: number): number {
         continue;
       }
       const e = easeInOut(u);
-      bez(a, tmpD, b, e, tmpA);
+      const v = 1 - e;
+      const w0 = v * v;
+      const w1 = 2 * v * e;
+      const w2 = e * e;
       const fall = 1 - j / c.tail;
       const inten = (c.event ? 1.3 : 0.5) * fall * fall;
-      setGlow(uni, k, tmpA.x, tmpA.y, tmpA.z, c.color.r, c.color.g, c.color.b, c.size * (0.5 + 0.5 * fall), inten);
+      const o = k * 3;
+      gp[o] = a.x * w0 + tmpD.x * w1 + b.x * w2;
+      gp[o + 1] = a.y * w0 + tmpD.y * w1 + b.y * w2;
+      gp[o + 2] = a.z * w0 + tmpD.z * w1 + b.z * w2;
+      gc[o] = c.color.r * inten;
+      gc[o + 1] = c.color.g * inten;
+      gc[o + 2] = c.color.b * inten;
+      gs[k] = c.size * (0.5 + 0.5 * fall);
     }
   }
   return k;

@@ -3,7 +3,6 @@ import type { SparkPool, UniverseState } from './types.ts';
 import { MAX_SPARKS, SPARK_C, SPARK_LIFE, TAU } from '../palette.ts';
 import { STATUS, clamp } from '../util.ts';
 import { dimOf } from './focus.ts';
-import { setGlow } from './glow.ts';
 
 /** Claims the next ring slot (overwriting the oldest spark) and gives it a random direction on the unit sphere. */
 export function emitSpark(p: SparkPool, bi: number, blocked: number): void {
@@ -41,6 +40,8 @@ export function emitSparks(uni: UniverseState, dt: number): void {
 export function writeSparks(uni: UniverseState, dt: number, k: number): number {
   const B = uni.bodies;
   const gs = uni.glowSize;
+  const gp = uni.glowPos;
+  const gc = uni.glowCol;
   for (let s = 0; s < MAX_SPARKS; s++, k++) {
     const bi = uni.spBody[s];
     if (bi < 0 || bi >= B.length) {
@@ -57,15 +58,16 @@ export function writeSparks(uni: UniverseState, dt: number, k: number): number {
     const u = age / SPARK_LIFE;
     const dist = b.size * (1.3 + 5 * (1 - (1 - u) * (1 - u)));
     const c = uni.spRed[s] ? STATUS.crit : SPARK_C;
-    setGlow(uni, 
-      k,
-      b.pos.x + uni.spDir[s * 3] * dist,
-      b.pos.y + uni.spDir[s * 3 + 1] * dist,
-      b.pos.z + uni.spDir[s * 3 + 2] * dist,
-      c.r, c.g, c.b,
-      Math.max(0.16, b.size * 0.7) * (0.6 + 0.4 * (1 - u)) * (uni.spRed[s] ? 1.7 : 1),
-      (uni.spRed[s] ? 2.6 : 1.1) * (1 - u) * Math.min(1, u * 8) * dimOf(uni, bi),
-    );
+    const red = uni.spRed[s] === 1;
+    const inten = (red ? 2.6 : 1.1) * (1 - u) * Math.min(1, u * 8) * dimOf(uni, bi);
+    const o = k * 3;
+    gp[o] = b.pos.x + uni.spDir[s * 3] * dist;
+    gp[o + 1] = b.pos.y + uni.spDir[s * 3 + 1] * dist;
+    gp[o + 2] = b.pos.z + uni.spDir[s * 3 + 2] * dist;
+    gc[o] = c.r * inten;
+    gc[o + 1] = c.g * inten;
+    gc[o + 2] = c.b * inten;
+    gs[k] = Math.max(0.16, b.size * 0.7) * (0.6 + 0.4 * (1 - u)) * (red ? 1.7 : 1);
   }
   return k;
 }
