@@ -7,7 +7,9 @@ import {
   type PromSeries,
   buildQueries,
   clientLabel,
+  MAX_CLIENT_MEMORY,
   ipOf,
+  macHash,
   mapPrometheus,
   newTransitionState,
   shortName,
@@ -239,7 +241,7 @@ test('transitions: silent baseline, then state changes and new clients, capped p
     evs.map((e) => [e.level, e.text, e.target]),
     [
       ['crit', 'nimbus is down', 'prom:host:nimbus'],
-      ['info', 'client 99:99 joined the network', 'prom:client:02:00:00:00:99:99'],
+      ['info', 'client 99:99 joined the network', `prom:client:${macHash('02:00:00:00:99:99')}`],
       ['crit', 'Cloudflare probe failing', 'prom:probe:ping/1.1.1.1'],
     ],
   );
@@ -401,4 +403,82 @@ test('UniFi: SNMP cpu and temperature (matched by device name) win over unpoller
   assert.equal(core.metrics!.cpu, 0.432);
   assert.equal(core.metrics!.temp, 61.3);
   assert.notEqual(index(base).get('prom:core')!.metrics!.cpu, 0.432);
+});
+
+test('clients: ids and keys carry a short stable hash, never the MAC, unless clientNames is on', () => {
+  const data = load();
+  const a = mapPrometheus(data);
+  const b = mapPrometheus(data);
+  const clients = a.entities.filter((e) => e.kind === 'client');
+  assert.ok(clients.length > 0);
+  for (const c of clients) {
+    assert.match(c.id, /^prom:client:[0-9a-f]{10}$/);
+    assert.ok(c.keys!.some((k) => /^mac:[0-9a-f]{10}$/.test(k)));
+    assert.ok(!JSON.stringify({ ...c, parent: undefined }).includes('02:00:00'), 'no raw MAC in the entity');
+  }
+  assert.ok(a.edges.every((e) => !/prom:net:.*:.*:/.test(e.id)));
+  assert.deepEqual(a.clientIds, b.clientIds, 'stable across polls');
+  assert.ok(a.clientIds.every((id) => /^prom:client:[0-9a-f]{10}$/.test(id)));
+  const named = mapPrometheus(data, { clientNames: true });
+  assert.ok(named.clientIds.every((id) => /^prom:client:(02:00:[0-9a-f:]+)$/.test(id)));
+});
+
+test('hosts and DNS servers are capped; down hosts always survive', () => {
+  const data = load();
+  data.nodeInfo = [];
+  for (let i = 0; i < 130; i++)
+    data.nodeInfo.push(
+      ser(
+        {
+          lsky_m: 'info',
+          job: 'node',
+          instance: `10.8.${Math.floor(i / 200)}.${i}:9100`,
+          nodename: `h${String(i).padStart(3, '0')}`,
+        },
+        1,
+      ),
+    );
+  data.down = [{ metric: { job: 'node', instance: '10.8.0.129:9100' }, value: [0, '0'] }];
+  const hosts = mapPrometheus(data).entities.filter((e) => e.kind === 'host' && !e.weak);
+  assert.equal(hosts.length, 100);
+  assert.ok(hosts.some((e) => e.id === 'prom:host:h129' && e.status === 'down'));
+
+  data.dns = [];
+  for (let i = 0; i < 30; i++)
+    data.dns.push(ser({ lsky_m: 'technitium.qps', job: 'dns', instance: `10.7.0.${i}:5380` }, 1));
+  assert.equal(mapPrometheus(data).entities.filter((e) => e.id.startsWith('prom:dns:')).length, 20);
+});
+
+test('transitions: past the client memory cap joins are not re-announced every poll', () => {
+  const st = newTransitionState();
+  const mk = (n: number, from = 0) => {
+    const ids = Array.from({ length: n }, (_, i) => `prom:client:${String(from + i).padStart(10, '0')}`);
+    const entities: Entity[] = ids.slice(0, 3).map((id) => ({
+      id,
+      kind: 'client',
+      label: id.slice(-3),
+      status: 'ok',
+      source: 'prometheus',
+      metrics: {},
+    }));
+    return { entities, ids };
+  };
+  const base = mk(MAX_CLIENT_MEMORY);
+  transitions(st, base.entities, 5, base.ids); // baseline, memory now full
+  const extra = mk(3, MAX_CLIENT_MEMORY); // three newcomers, on screen, with memory full
+  const ids = [...base.ids, ...extra.ids];
+  const first = transitions(st, extra.entities, 5, ids);
+  assert.deepEqual(
+    first.map((e) => e.level),
+    ['warn'],
+    'one cap notice, no joins',
+  );
+  for (let i = 0; i < 3; i++) assert.deepEqual(transitions(st, extra.entities, 5, ids), [], 'silent afterwards');
+  assert.equal(st.clients.size, MAX_CLIENT_MEMORY);
+
+  // Clients that left make room: the newcomers are then announced exactly once.
+  const lean = mk(3, MAX_CLIENT_MEMORY);
+  const joined = transitions(st, lean.entities, 5, lean.ids).filter((e) => /joined/.test(e.text));
+  assert.equal(joined.length, 3);
+  assert.deepEqual(transitions(st, lean.entities, 5, lean.ids), []);
 });
