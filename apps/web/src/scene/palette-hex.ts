@@ -15,8 +15,8 @@ export const CSS_COLORS = {
   agent: '#b9a6ff',
 } as const;
 
-/** The scene's own status tints (instanced bodies and glow read these; deliberately a touch more saturated than the HUD's). */
-export const SCENE_STATUS = { warn: '#ffb02e', crit: '#ff2e45', down: '#2c3442' } as const;
+/** The scene's status tints (instanced bodies and glow read these). warn / crit are the HUD's values: one colour per status. */
+export const SCENE_STATUS = { warn: CSS_COLORS.warn, crit: CSS_COLORS.crit, down: '#2c3442' } as const;
 
 /** Lavender is reserved for agents: the scene body (brighter than the HUD dot, --agent). */
 export const AGENT_HEX = '#c4b2ff';

@@ -27,6 +27,15 @@ test('applyPaletteVars writes every shared var, and none that .tv overrides', ()
 
 test('scene colours come from the palette and keep their values', () => {
   assert.equal(STATUS.warn.getHexString(), SCENE_STATUS.warn.slice(1));
-  assert.equal(STATUS.crit.getHexString(), 'ff2e45');
+  assert.equal(STATUS.crit.getHexString(), 'ff4d5e');
   assert.equal(AGENT_C.getHexString(), 'c4b2ff');
+});
+
+test('warn / crit are one colour: the scene tints equal the HUD values and the stylesheet fallbacks', () => {
+  assert.equal(SCENE_STATUS.warn, CSS_COLORS.warn);
+  assert.equal(SCENE_STATUS.crit, CSS_COLORS.crit);
+  assert.equal(STATUS.warn.getHexString(), 'ffb547');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('--warn:' + CSS_COLORS.warn));
+  assert.ok(css.includes('--crit:' + CSS_COLORS.crit));
 });

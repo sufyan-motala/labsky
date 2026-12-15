@@ -4,7 +4,7 @@ import type { Entity, LabEvent } from '@labsky/model';
 import type { Store } from './state.ts';
 import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
 import { applyPaletteVars } from './scene/palette-hex.ts';
-import { LabelPlacer } from './scene/placer.ts';
+import { LabelPlacer, followOffset } from './scene/placer.ts';
 import { flatMarkup, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
 // Formatters live in format.ts; re-exported so existing importers (tests) keep working.
@@ -48,6 +48,7 @@ interface Tag {
   el: HTMLElement;
   i: number; // slot in the placer
   vis: boolean;
+  pick: number; // placer slot last applied (-1 = none yet)
   dx: number; // eased nudge
   dy: number;
   px: number; // last written position
@@ -162,7 +163,7 @@ export class Hud {
       }
       const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
       if (i < 0) return;
-      g = { el, i, vis: false, dx: 0, dy: 0, px: -1e4, py: -1e4 };
+      g = { el, i, vis: false, pick: -1, dx: 0, dy: 0, px: -1e4, py: -1e4 };
       this.tags.set(id, g);
       this.tagList.push(g);
     }
@@ -177,24 +178,6 @@ export class Hud {
     P.gap[i] = gap;
     if (pri !== undefined) P.pri[i] = pri;
     P.want[i] = on ? 1 : 0;
-    const vis = on && P.ok[i] === 1;
-    if (vis !== g.vis) {
-      g.vis = vis;
-      g.el.classList.toggle('on', vis);
-      if (vis) {
-        g.dx = P.outX[i]; // appear in the slot, never slide in from the anchor across a neighbour
-        g.dy = P.outY[i];
-      }
-    }
-    if (!vis) return;
-    g.dx += (P.outX[i] - g.dx) * 0.18;
-    g.dy += (P.outY[i] - g.dy) * 0.18;
-    const px = Math.round(x + g.dx);
-    const py = Math.round(y + g.dy);
-    if (px === g.px && py === g.py) return;
-    g.px = px;
-    g.py = py;
-    g.el.style.transform = `translate3d(${px}px,${py}px,0) translateX(-50%)`;
   }
 
   /**
@@ -219,6 +202,36 @@ export class Hud {
       }
     }
     P.step();
+    this.applyTags();
+  }
+
+  /**
+   * Writes the placer's verdict to the DOM, in the same frame as the step that produced it (the anchors move fast during
+   * camera glides; a verdict applied one frame late left a label over the terminal). A label that changes slot jumps
+   * there instead of easing: the straight path from the old slot to the new one is not checked and can cross an obstacle.
+   */
+  private applyTags(): void {
+    const P = this.placer;
+    for (const g of this.tagList) {
+      const i = g.i;
+      const vis = P.want[i] === 1 && P.ok[i] === 1;
+      if (vis !== g.vis) {
+        g.vis = vis;
+        g.el.classList.toggle('on', vis);
+        if (vis) g.pick = -1; // appear in the slot, never slide in from the anchor across a neighbour
+      }
+      if (!vis) continue;
+      const snap = g.pick !== P.pick[i];
+      g.pick = P.pick[i];
+      g.dx = followOffset(g.dx, P.outX[i], snap);
+      g.dy = followOffset(g.dy, P.outY[i], snap);
+      const px = Math.round(P.x[i] + g.dx);
+      const py = Math.round(P.y[i] + g.dy);
+      if (px === g.px && py === g.py) continue;
+      g.px = px;
+      g.py = py;
+      g.el.style.transform = `translate3d(${px}px,${py}px,0) translateX(-50%)`;
+    }
   }
 
   /** Stream status lives in the activity heading (a status, not a log line, so the log stays in time order). */

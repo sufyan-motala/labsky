@@ -112,7 +112,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #vitals u.gpu{background:#78ffc0}#vitals .warn u,#vitals u.warn{background:var(--warn)}#vitals u.crit{background:var(--crit)}
 #vitals em{font-style:normal;min-width:3.2em;text-align:right}#vitals em.warn{color:var(--warn)}#vitals em.crit{color:var(--crit)}
 /* internet gateway label (positioned by the scene) */
-.tag{position:absolute;left:0;top:0;z-index:2;font-size:.9em;letter-spacing:.24em;text-transform:uppercase;color:#dff4ff;opacity:0;transition:opacity .35s;pointer-events:none;white-space:nowrap;padding:.16em .6em .16em .84em;border-radius:1em;background:rgba(2,4,10,.72);border:1px solid rgba(140,200,255,.2);text-shadow:0 0 3px #02040a}
+.tag{position:absolute;left:0;top:0;z-index:2;font-size:.9em;letter-spacing:.24em;text-transform:uppercase;color:#dff4ff;opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap;padding:.16em .6em .16em .84em;border-radius:1em;background:rgba(2,4,10,.72);border:1px solid rgba(140,200,255,.2);text-shadow:0 0 3px #02040a}
 .tag.on{opacity:1;transition:opacity 1s}
 #ag{color:#f1ecff;font-weight:500;border-color:rgba(185,166,255,.55);background:rgba(10,6,28,.82);text-shadow:0 0 3px #02040a,0 0 14px rgba(170,140,255,.55)}
 .tag.host{font-size:.92em;letter-spacing:.26em;color:#e8eef8;font-weight:500;background:rgba(2,4,10,.6);border-color:rgba(150,180,230,.12)}

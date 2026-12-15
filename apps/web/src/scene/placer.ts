@@ -10,6 +10,11 @@ export const SHOW_AFTER = 12;
 export const CAND = new Float32Array([0, 0, 0, 1.15, 0, -1.15, 0.62, 0.5, -0.62, 0.5, 0, 2.3]);
 export const NCAND = CAND.length / 2;
 
+/** Per-frame smoothing of a label's displayed offset towards the placer's slot; a changed slot is taken at once. */
+export function followOffset(cur: number, target: number, snap: boolean): number {
+  return snap ? target : cur + (target - cur) * 0.18;
+}
+
 /** Width of a label before it is measured: chars * glyph advance (monospace font size + letter spacing) + padding. */
 export function estimateTagWidth(chars: number, fontPx: number, letterEm = 0.26): number {
   return chars * fontPx * (0.6 + letterEm) + fontPx * 1.44;
@@ -135,14 +140,31 @@ export class LabelPlacer {
         }
       } else {
         this.free[i] = 0;
-        if (shown && ++this.blocked[i] < HIDE_AFTER) this.reserve(i); // hold the slot a few frames
-        else {
+        // Hold the slot a few frames so a label passing by does not blink, but never over a fixed obstacle (terminal,
+        // card, bands): the anchor moves under a held box, so it can drift into the terminal within those frames.
+        if (shown && this.blocked[i] + 1 < HIDE_AFTER && this.holdClear(i, base)) {
+          this.blocked[i]++;
+          this.reserve(i);
+        } else {
           this.ok[i] = 0;
           this.blocked[i] = 0;
         }
       }
     }
     this.nr = base;
+  }
+
+  /** Does label i's current box (anchor + out offsets) stay clear of the first `n` obstacles (the fixed ones)? */
+  private holdClear(i: number, n: number): boolean {
+    const l = this.x[i] + this.outX[i] - this.w[i] / 2;
+    const t = this.y[i] + this.outY[i];
+    if (t < this.minY || t + this.h[i] > this.maxY) return false;
+    const R = this.rects;
+    for (let j = 0; j < n; j++) {
+      const o = j * 4;
+      if (!(l + this.w[i] <= R[o] || l >= R[o + 2] || t + this.h[i] <= R[o + 1] || t >= R[o + 3])) return false;
+    }
+    return true;
   }
 
   private place(i: number, k: number): void {

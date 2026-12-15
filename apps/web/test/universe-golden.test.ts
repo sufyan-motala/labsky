@@ -7,13 +7,13 @@ import { run } from './universe-golden.ts';
 
 const GOLDEN: Record<string, string> = {
   layout: 'c947fa35a4a9',
-  idle: 'eee0b9186b2f',
-  events: 'ea186cd61490',
-  settled: 'a417b5f5cf91',
-  spot: '73e5aedd9c9f',
-  wpp: 'f289023d0c74',
-  refresh: '38fa15c1f98a',
-  belt: 'e6e11940acbf',
+  idle: 'a45ac64eb46b',
+  events: '35bc3f8a526e',
+  settled: 'e159cd0a29e6',
+  spot: '8e3574fa4a43',
+  wpp: '2a051b0390c6',
+  refresh: '0e0a17c59a9d',
+  belt: 'a964d29039d0',
   dust: 'e09e15d56aff',
 };
 

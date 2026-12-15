@@ -10,6 +10,7 @@ import type { RenderRig } from './governor.ts';
 import { qualityOf } from './governor.ts';
 import type { Labels } from './labels.ts';
 import { U } from './materials.ts';
+import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
@@ -79,16 +80,12 @@ export class FrameLoop {
     const { canvas, ctx } = this.p;
     document.addEventListener('visibilitychange', () => {
       cancelAnimationFrame(this.raf);
-      if (!document.hidden) {
+      if (!document.hidden && !this.p.rig.renderer.getContext().isContextLost()) {
         this.last = performance.now();
         this.raf = requestAnimationFrame(this.tick);
       }
     });
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      cancelAnimationFrame(this.raf);
-    });
-    canvas.addEventListener('webglcontextrestored', () => location.reload());
+    this.watchContext(canvas);
     const core = ctx.uni.bodies[0].e.metrics;
     ctx.backdrop.setWan(core?.rx, core?.tx);
     this.raf = requestAnimationFrame(this.tick);
@@ -96,6 +93,34 @@ export class FrameLoop {
       canvas.classList.add('on');
       document.getElementById('boot')?.classList.add('off');
     });
+  }
+
+  /**
+   * GPU context loss (unattended wall screen): pause, and resume when the browser restores it. three.js rebuilds its own
+   * state on restore and re-uploads buffers, textures, programs and the composer's render targets lazily (its property
+   * tables are reset), so nothing of the universe has to be recreated; we only re-apply sizes and reset the clock.
+   * No restore within RESTORE_MS reloads the page, at most once per RELOAD_GUARD_MS (contextloss.ts).
+   */
+  private watchContext(canvas: HTMLCanvasElement): void {
+    const guard = createLossGuard(readLastReload(), writeLastReload);
+    let poll = 0;
+    const act = (a: LossAction): void => {
+      if (a === 'pause') {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+        poll = window.setInterval(() => act(guard.poll(Date.now())), 1000);
+      } else if (a === 'resume') {
+        clearInterval(poll);
+        this.p.rig.resize();
+        this.last = performance.now();
+        if (!document.hidden && !this.raf) this.raf = requestAnimationFrame(this.tick);
+      } else if (a === 'reload') location.reload();
+    };
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      act(guard.lost(Date.now()));
+    });
+    canvas.addEventListener('webglcontextrestored', () => act(guard.restored(Date.now())));
   }
 
   /** Applies what the store reported since the last frame to the universe. */
