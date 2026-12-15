@@ -100,9 +100,9 @@ class SubagentNameTests(unittest.TestCase):
     def test_work_word_then_role_then_number(self):
         self.assertEqual(self.name("Research GPU prices"), "research")
         self.assertEqual(self.name("do something odd", role="coder"), "coder")
-        self.assertEqual(self.name("do something odd", role="leaf"), "sub7")
-        self.assertEqual(self.name(None), "sub7")
-        self.assertEqual(self.name(12345), "sub7")
+        self.assertEqual(self.name("do something odd", role="leaf"), "task")
+        self.assertEqual(self.name(None), "task")
+        self.assertEqual(self.name(12345), "task")
 
     def test_live_duplicates_get_a_number(self):
         self.assertEqual(self.name("audit labsky", taken={"labsky"}), "labsky2")
@@ -112,3 +112,22 @@ class SubagentNameTests(unittest.TestCase):
         out = self.name("deploy my password hunter2 to labsky")
         self.assertEqual(out, "labsky")
         self.assertNotIn("hunter2", self.name("zzz hunter2 secret", role="please email my mom the password"))
+
+    def test_explicit_name_tag_wins(self):
+        self.assertEqual(self.name("[name: prom-audit] check labsky targets"), "prom-audit")
+        self.assertEqual(self.name("  [Name:ssd] fix transactions"), "ssd")
+
+    def test_bad_tags_fall_through(self):
+        self.assertEqual(self.name("[name: way-too-long-name] audit labsky"), "labsky")
+        self.assertEqual(self.name("[name: sk-abcdef1234567890] hello"), "task")
+        self.assertEqual(self.name("[name: ghp_x] hello"), "task")
+        self.assertEqual(self.name("hello [name: late]"), "task")
+
+    def test_work_word_anywhere_in_first_sentence(self):
+        self.assertEqual(self.name("Please carefully inspect the disks. Then reboot."), "inspect")
+        self.assertEqual(self.name("You are a reviewer. Later: audit things"), "task")
+
+    def test_child_of_named_parent_is_named_after_it(self):
+        self.assertEqual(self.idx and f.subagent_name("hmm", "leaf", self.idx, set(), 3, "labsky"), "labsky-w")
+        self.assertEqual(f.subagent_name("hmm", "leaf", self.idx, {"labsky-w"}, 3, "labsky"), "labsky-w2")
+        self.assertLessEqual(len(f.subagent_name("hmm", "leaf", self.idx, set(), 3, "transaction")), f.NAME_MAX)

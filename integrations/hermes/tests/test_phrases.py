@@ -223,23 +223,23 @@ class LifecycleTests(unittest.TestCase):
         self.h.on_session_start(session_id="child1", platform="cli")
         self.h.on_session_end(session_id="child1", platform="cli")
         self.h.subagent_stop(child_session_id="child1", child_status="failed", child_summary="private")
-        self.assertEqual(self.texts(), [("delegated a task to sub1", "info"), ("sub1 failed", "warn")])
+        self.assertEqual(self.texts(), [("delegated a task to task", "info"), ("task failed", "warn")])
         self.assertNotIn("private", json.dumps(list(self.feed._queue)))
 
     def test_subagent_gets_a_body_beams_and_fades_out(self):
         self.h.subagent_start(parent_session_id="p", child_session_id="c1", child_role="Leaf", child_goal="private goal")
         self.h.subagent_start(parent_session_id="p", child_session_id="c2", child_role="please email my mom the password", child_goal="x")
         self.assertEqual([o["name"] for o in self.feed._agent_ops], ["jarvis-sub1", "jarvis-sub2"])
-        self.assertEqual(self.feed._agent_ops[0], {"name": "jarvis-sub1", "ttl": f.AGENT_TTL_S, "parent": "agent:jarvis", "label": "sub1"})
+        self.assertEqual(self.feed._agent_ops[0], {"name": "jarvis-sub1", "ttl": f.AGENT_TTL_S, "parent": "agent:jarvis", "label": "task"})
         self.h.on_tool_start(tool_name="terminal", args={"command": "ls"}, session_id="c1")
         self.h.on_tool_start(tool_name="terminal", args={"command": "ls"}, session_id="somebody-else")
         self.h.subagent_stop(child_session_id="c1", child_status="completed", duration_ms=12500)
         self.assertEqual(self.actors(), [
-            ("delegated a task to sub1 (leaf)", "agent:jarvis", "agent:jarvis-sub1"),
-            ("delegated a task to sub2", "agent:jarvis", "agent:jarvis-sub2"),
+            ("delegated a task to task (leaf)", "agent:jarvis", "agent:jarvis-sub1"),
+            ("delegated a task to task2", "agent:jarvis", "agent:jarvis-sub2"),
             ("inspected files", "agent:jarvis-sub1", None),
             ("inspected files", "agent:jarvis", None),
-            ("sub1 reported back (12s)", "agent:jarvis-sub1", "agent:jarvis"),
+            ("task reported back (12s)", "agent:jarvis-sub1", "agent:jarvis"),
         ])
         last = list(self.feed._agent_ops)[-1]
         self.assertEqual((last["name"], last["ttl"]), ("jarvis-sub1", f.AGENT_LINGER_S), "fades out after the report")

@@ -915,7 +915,8 @@ class Handlers:
             name = f"{cfg.source}-sub{n}"
             parent = (self.feed.session_agent.get(parent_session_id) or {}).get("actor") or cfg.actor
             taken = {v.get("label") for v in self.feed.session_agent.values() if isinstance(v, dict)}
-            label = subagent_name(child_goal, child_role, self.feed.index, taken, n)
+            parent_label = (self.feed.session_agent.get(parent_session_id) or {}).get("label")
+            label = subagent_name(child_goal, child_role, self.feed.index, taken, n, parent_label)
             self.feed.session_agent[child_session_id] = {"name": name, "actor": "agent:" + name.lower(), "parent": parent, "label": label}
             if len(self.feed.session_agent) > 256:
                 self.feed.session_agent.pop(next(iter(self.feed.session_agent)))
@@ -954,7 +955,13 @@ ROLE_OK = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
 NAME_MAX = 11  # the wall's source column is narrow; a name that fits is never cut off
 # Work-type words a goal may start with when it names no known entity ("research ...", "audit ...").
 WORK_WORDS = ("audit", "review", "research", "fix", "debug", "test", "build", "deploy", "scan", "plan", "write", "refactor",
-              "migrate", "monitor", "check", "report", "summarise", "summarize", "search")
+              "migrate", "monitor", "check", "report", "summarise", "summarize", "search", "inspect", "investigate", "verify",
+              "analyse", "analyze", "find", "update", "upgrade", "install", "configure", "tune", "clean", "probe", "create",
+              "implement", "compare", "diagnose", "benchmark", "measure", "optimise", "optimize", "triage", "draft", "merge",
+              "simplify", "explore", "map", "list", "run")
+# An explicit name the delegating agent chose: the goal starts with "[name: prom-audit]".
+NAME_TAG = re.compile(r"^\s*\[name:\s*([a-z][a-z0-9_-]{1,%d})\s*\]" % (NAME_MAX - 1), re.I)
+FALLBACK_NAME = "task"  # a subagent of the main agent with nothing to name it by
 GENERIC_ROLES = {"leaf", "orchestrator", "subagent", "agent", "worker", "child"}
 
 
@@ -967,27 +974,33 @@ def short_name(label: str) -> str:
     return (first if first and len(first) <= NAME_MAX else base)[:NAME_MAX]
 
 
-def subagent_name(goal: Any, role: Any, index: "TargetIndex", taken: set[str], n: int) -> str:
-    """A short descriptive name for a subagent: the lab entity its goal mentions, else a work-type word from the start
-    of the goal, else a non-generic role, else sub<n>. The goal is only matched locally; only a labsky label or a
-    whitelisted word can leave. A name already worn by a live subagent gets a number (labsky, labsky2, ...)."""
+def subagent_name(goal: Any, role: Any, index: "TargetIndex", taken: set[str], n: int, parent_label: Optional[str] = None) -> str:
+    """A short descriptive name for a subagent, first match wins: an explicit "[name: x]" tag at the start of the goal,
+    the lab entity the goal mentions, a work-type word in the first sentence, a non-generic role, then "<parent>-w"
+    (a child of a named subagent) or "task". The goal is only matched locally; only a tag that passes the name pattern
+    and the secret check, a labsky label or a whitelisted word can leave. A name already worn by a live subagent gets
+    a number (labsky, labsky2, ...)."""
     name = ""
     try:
         text = goal if isinstance(goal, str) else ""
-        eid = index.match([text[:2000]]) if text and len(index) else None
-        if eid and index.labels.get(eid):
+        m = NAME_TAG.match(text[:80])
+        if m:
+            name = m.group(1).lower()
+        eid = index.match([text[:2000]]) if text and len(index) and not name else None
+        if not name and eid and index.labels.get(eid):
             name = short_name(index.labels[eid])
         if not name:
-            m = re.match(r"\W*([a-z]+)", text[:80].lower())
-            if m and m.group(1) in WORK_WORDS:
-                name = m.group(1)
+            first = re.split(r"[.!?\n]", text[:200].lower(), maxsplit=1)[0]
+            name = next((w for w in re.findall(r"[a-z]+", first) if w in WORK_WORDS), "")
         if not name:
             r = safe_role(role)
             if r and r not in GENERIC_ROLES:
                 name = short_name(r)
+        if not name:
+            name = (short_name(parent_label)[: NAME_MAX - 2] + "-w") if parent_label else FALLBACK_NAME
     except Exception:
         name = ""
-    name = name if name and not looks_secret(name) else f"sub{n}"
+    name = name if name and not looks_secret(name) else FALLBACK_NAME
     out, k = name, 1
     while out in taken:
         k += 1

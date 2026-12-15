@@ -18,6 +18,10 @@ jarvis  cron job heartbeat finished
   calls beam from *its* body, and when it finishes a beam runs back ("sub1 reported back (12s)", or a warn line if it
   failed). A finished body lingers a few seconds and fades. Nested subagents hang off their parent. Only a short plain
   role word (`leaf`, `orchestrator`) is ever shown; goals and summaries never leave the process.
+  Names, first match wins: an explicit `[name: prom-audit]` tag at the very start of the goal (2-11 chars of
+  `a-z0-9_-`, secret-checked), the lab entity the goal mentions, a work word in its first sentence, a non-generic
+  role, `<parent>-w` for a child of a named subagent, else `task`. Live duplicates get a number. Nothing else from the
+  goal is ever read out.
 - **Profiles talk.** A terminal call like `hermes -p homelab chat ...` draws `homelab` as an agent, beams "asked
   homelab" to it, and beams "homelab answered" back. Only the profile name is used. `LABSKY_PROFILE_FEED=0` turns this off.
 - Needs a labsky with `POST /api/agents` (the event token enabled). An older labsky answers 404 once and the plugin
