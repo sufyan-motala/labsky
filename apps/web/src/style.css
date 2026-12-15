@@ -1,5 +1,5 @@
 :root{
-  --bg:#02040a;--fg:#d2ddee;--dim:#7d8ba3;--faint:#38445a;--line:rgba(120,170,230,.18);
+  --bg:#02040a;--fg:#d2ddee;--dim:#7d8ba3;--faint:#6f83a6;--line:rgba(120,170,230,.18);
   --accent:#7fd8ff;--ok:#5fe0a8;--warn:#ffb547;--crit:#ff4d5e;--panel:rgba(4,8,16,.86);
   --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
   --pad:clamp(12px,1.6vw,28px);--tvk:1;--fs:calc(clamp(12.5px,.45vw + .55vh + 2px,17px) * var(--tvk));
