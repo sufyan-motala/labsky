@@ -301,3 +301,54 @@ function move(g: GovState, now: number, tier: Tier, down: boolean): Tier {
   g.costs = [];
   return tier;
 }
+
+// ------------------------------------------------------------------ glue decisions (what scene/governor.ts does with them)
+
+/** What the scene does with the governor's verdict `t`: change tier, resync the governor, or nothing (fixed ?q = stats only). */
+export type GovAction = 'apply' | 'sync' | 'none';
+
+/** A climb is refused while the legacy ladder has degraded the tier-0 frame (level > 0): the governor is re-synced instead. */
+export function govAction(t: Tier | null, tier: Tier, level: number, auto: boolean): GovAction {
+  if (!auto || t === null) return 'none';
+  return t > tier && level > 0 ? 'sync' : 'apply';
+}
+
+/** Dust density for a legacy ladder level (level 2+ halves it). */
+export function dustFor(level: number): number {
+  return level >= 2 ? 0.5 : 1;
+}
+
+/** Star density for a legacy ladder level (level 2+ thins it). */
+export function starsFor(level: number): number {
+  return level >= 2 ? 0.6 : 1;
+}
+
+/** Next legacy ladder level for the tier-0 last resort: 0 full, 1 no bloom, 2 half dust, 3 lower pixel ratio; -1 = nothing left. */
+export function nextLevel(level: number, pr: number): number {
+  if (level === 0) return 1;
+  if (level === 1) return 2;
+  return pr > 0.65 ? 3 : -1;
+}
+
+/** Pixel ratio after the last ladder step. */
+export function ladderPixelRatio(pr: number): number {
+  return Math.max(0.6, Math.min(pr, 1) * 0.75);
+}
+
+/**
+ * Whether the legacy ladder samples this frame. It also counts start-up hitches (shader compile, first rebuild); under the
+ * governor those are not a verdict, so it waits out a warm-up first (a fixed ?q=0 keeps the original behaviour byte for byte).
+ */
+export function ladderSamples(adaptive: boolean, tier: Tier, dtMs: number, auto: boolean, sinceStart: number, sinceTier: number): boolean {
+  return adaptive && tier === 0 && dtMs < 1000 && (!auto || (sinceStart > 20000 && sinceTier > 8000));
+}
+
+/** True when the 95th percentile of the (ascending) frame intervals is slower than `slow` ms. */
+export function ladderSlow(sorted: ArrayLike<number>, slow: number): boolean {
+  return sorted[Math.floor(sorted.length * 0.95)] > slow;
+}
+
+/** Slowest interval (ms) the ladder tolerates: 28 ms, or 25 % over the frame cap's interval. */
+export function slowThreshold(fps: number): number {
+  return Math.max(28, fps > 0 ? (1000 / fps) * 1.25 : 0);
+}
