@@ -8,10 +8,10 @@ scrolling terminal along the edge shows what is happening right now. It is meant
 people walk past, and it also works in a normal desktop browser.
 
 <p align="center">
-  <a href="docs/media/labsky-demo.mp4"><img src="docs/media/labsky-demo-poster.jpg" alt="Play the labsky demo video (1 minute, 1080p60)" width="100%"></a>
+  <a href="docs/media/labsky-demo.mp4"><img src="docs/media/labsky-demo.webp" alt="labsky demo: agent swarm, beams and a live activity log" width="100%"></a>
 </p>
 
-<p align="center"><sub>Click to watch: one busy minute on a synthetic lab (the built-in <code>DEMO=1</code> sky plus <a href="docs/showtime.md">showtime</a>), recorded at 1080p60 on a GPU.</sub></p>
+<p align="center"><sub>A preview loop of a synthetic lab (the built-in <code>DEMO=1</code> sky plus <a href="docs/showtime.md">showtime</a>). <a href="docs/media/labsky-demo.mp4">Download the full minute, 1080p60</a>.</sub></p>
 
 - **Read-only.** labsky only looks. It has no buttons that change anything, and never will.
 - **Zero config to start.** Point it at a Docker host (or nothing at all, with `DEMO=1`) and it already looks full.
