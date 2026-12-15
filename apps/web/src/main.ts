@@ -1,6 +1,7 @@
 // Shell entry: paints the HUD from the inlined snapshot, keeps the state mirror live over SSE,
 // then lazy-loads the WebGL scene only where it can run. Kept tiny on purpose (< 30 KB gzip).
 import type { Snapshot } from '@labsky/model';
+import './style.css';
 import { Hud } from './hud.ts';
 import { connect, Store } from './state.ts';
 

@@ -2,59 +2,20 @@
 // Every update writes only what changed; nothing here reads layout, so it never forces reflow.
 import type { Entity, LabEvent } from '@labsky/model';
 import type { Store } from './state.ts';
+import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './format.ts';
+import { flatMarkup, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
-const $ = (id: string) => document.getElementById(id) as HTMLElement;
+// Formatters live in format.ts; re-exported so existing importers (tests) keep working.
+export { fmtBitRate, fmtBytes, fmtDur, fmtLatency, fmtRate, fmtWatts } from './format.ts';
+
+/** Static shell elements are looked up once and cached: they are never replaced, and counts() runs on every delta. */
+const refs = new Map<string, HTMLElement>();
+const $ = (id: string): HTMLElement => {
+  let el = refs.get(id);
+  if (!el) refs.set(id, (el = document.getElementById(id) as HTMLElement));
+  return el;
+};
 const MAX_LINES = 40;
-
-/** Downloads and disk rates are bytes per second, always with an explicit "/s". Network throughput is bits (fmtBitRate). */
-export function fmtRate(bytesPerSec: number): string {
-  return fmtBytes(bytesPerSec) + '/s';
-}
-
-/** Network throughput (WAN, links) in bits per second with decimal prefixes, as routers and Grafana print it: 1_250_000 B/s -> "10 Mb/s". */
-export function fmtBitRate(bytesPerSec: number, short = false): string {
-  const u = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
-  let n = bytesPerSec * 8;
-  let i = 0;
-  while (n >= 1000 && i < u.length - 1) {
-    n /= 1000;
-    i++;
-  }
-  return (n >= (short ? 10 : 100) || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i] + '/s';
-}
-
-/** `short` drops the decimal from 10 up (header: "11 KB/s" rather than "11.0 KB/s"). */
-export function fmtBytes(b: number, short = false): string {
-  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  let i = 0;
-  while (b >= 1024 && i < u.length - 1) {
-    b /= 1024;
-    i++;
-  }
-  return (b >= (short ? 10 : 100) || i === 0 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
-}
-
-// Times are shown 12-hour in the SERVER's time zone (its TZ), so a wall kiosk with a stray browser zone still agrees.
-let fmtSec: Intl.DateTimeFormat | null = null;
-let fmtMin: Intl.DateTimeFormat | null = null;
-let fmtZone: Intl.DateTimeFormat | null = null;
-let fmtFor = '\0';
-function formats(tz: string): void {
-  if (tz === fmtFor) return;
-  fmtFor = tz;
-  const base = { timeZone: tz || undefined, hour12: true } as const;
-  try {
-    fmtSec = new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric', minute: '2-digit', second: '2-digit' });
-    fmtMin = new Intl.DateTimeFormat('en-US', { ...base, hour: 'numeric', minute: '2-digit' });
-    fmtZone = new Intl.DateTimeFormat('en-US', { timeZone: tz || undefined, timeZoneName: 'short' });
-  } catch {
-    formats(''); // unknown zone name: fall back to the browser's
-  }
-}
-const hms = (t: number) => fmtSec!.format(t);
-const hm = (t: number) => fmtMin!.format(t);
-formats('');
-const zoneAbbr = (t: number) => fmtZone!.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'local';
 
 function line(l: Element, x1: number, y1: number, x2: number, y2: number): void {
   l.setAttribute('x1', x1.toFixed(1));
@@ -67,16 +28,6 @@ function setText(el: HTMLElement, s: string): void {
   if (el.textContent !== s) el.textContent = s;
 }
 
-export function fmtWatts(w: number): string {
-  return w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 0 : 1) + ' kW' : Math.round(w) + ' W';
-}
-
-function fmtDur(s: number): string {
-  if (s >= 86400) return Math.floor(s / 86400) + 'd ' + Math.floor((s % 86400) / 3600) + 'h';
-  if (s >= 3600) return Math.floor(s / 3600) + 'h ' + Math.floor((s % 3600) / 60) + 'm';
-  return Math.floor(s / 60) + 'm';
-}
-
 /** Rectangles the scene must keep galaxy cores out of (CSS px, stage coordinates). */
 export interface Layout {
   top: number; // bottom edge of the top bar + source strip
@@ -87,8 +38,6 @@ export interface Layout {
 const AGENT_ACTIVE_MS = 60_000;
 /** Header stats dropped first (in this order) when the one-line stat row would overflow. */
 const STAT_DROP = ['st-power', 'st-streams', 'st-dl', 'st-wan'];
-/** Host rows in the vitals strip (sorted by name, so the strip never reshuffles). */
-const MAX_VITALS = 4;
 /** Label declutter: at most this often (ms); in between labels just follow their anchors. */
 const DECLUTTER_MS = 250;
 /** Label priority (lower wins a collision): the gateway's sun, then hosts, the agent, the internet gateway. */
@@ -154,6 +103,14 @@ export class Hud {
   private fitSig = '';
   private vitalsHtml = '';
   private vitalsRows = 0;
+  /** Last markup written to each innerHTML target, so unchanged sections cost no DOM work (and no serialisation). */
+  private sourcesHtml = '';
+  private metricsHtml = '';
+  private flatHtml = '';
+  private cardCls = '';
+  private evCls = '';
+  private title = '';
+  private linkUp: boolean | null = null;
 
   constructor(store: Store) {
     this.store = store;
@@ -329,6 +286,8 @@ export class Hud {
 
   /** Stream status lives in the activity heading (a status, not a log line, so the log stays in time order). */
   setLink(up: boolean): void {
+    if (up === this.linkUp) return;
+    this.linkUp = up;
     const el = $('link');
     el.classList.toggle('down', !up);
     setText(el, up ? 'live' : 'reconnecting');
@@ -353,7 +312,8 @@ export class Hud {
       else if (e.status === 'crit') crit++;
     }
     setText($('site'), s.site || 'labsky');
-    document.title = (s.site ? s.site + ' · ' : '') + 'labsky';
+    const title = (s.site ? s.site + ' · ' : '') + 'labsky';
+    if (title !== this.title) document.title = this.title = title;
     setText($('n-hosts'), String(hosts));
     setText($('n-work'), String(services || stacks));
     setText($('n-alerts'), String(warn + crit));
@@ -403,37 +363,14 @@ export class Hud {
     for (const e of this.store.entities.values()) if (e.kind === 'host') hosts.push(e);
     hosts.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
     hosts.length = Math.min(hosts.length, MAX_VITALS);
-    let gpu = false;
-    let temp = false;
-    let any = false;
-    for (const h of hosts) {
-      const m = h.metrics || {};
-      if (m.gpu != null) gpu = true;
-      if (m.temp != null) temp = true;
-      if (m.cpu != null || m.mem != null) any = true;
-    }
-    let html = '';
-    if (any)
-      for (const h of hosts) {
-        const m = h.metrics || {};
-        html += `<b class="${h.status}">${esc(h.label)}</b>`;
-        html += vbar('cpu', m.cpu, false);
-        html += vbar('mem', m.mem, true);
-        if (gpu) html += m.gpu == null ? '<span class="na">–</span>' : vbar('gpu', m.gpu, false);
-        if (temp) {
-          const t = m.temp;
-          const sev = t == null ? '' : t >= 85 ? 'crit' : t >= 75 ? 'warn' : '';
-          html += t == null ? '<span></span>' : `<span><em class="${sev}">${Math.round(t)}°C</em></span>`;
-        }
-      }
-    if (html === this.vitalsHtml) return;
-    this.vitalsHtml = html;
+    const v = vitalsMarkup(hosts);
+    if (v.html === this.vitalsHtml) return;
+    this.vitalsHtml = v.html;
     const el = $('vitals');
-    el.style.gridTemplateColumns = `max-content repeat(${gpu ? 3 : 2},minmax(0,1fr))${temp ? ' max-content' : ''}`;
-    el.innerHTML = html;
-    const rows = any ? hosts.length : 0;
-    if (rows !== this.vitalsRows) {
-      this.vitalsRows = rows;
+    el.style.gridTemplateColumns = `max-content repeat(${v.gpu ? 3 : 2},minmax(0,1fr))${v.temp ? ' max-content' : ''}`;
+    el.innerHTML = v.html;
+    if (v.rows !== this.vitalsRows) {
+      this.vitalsRows = v.rows;
       this.onLayout?.();
     }
   }
@@ -457,15 +394,10 @@ export class Hud {
   }
 
   sources(): void {
-    const el = $('sources');
-    // One compact chip ("9 sources") while all is well; only failing sources are named, so the strip never wraps.
-    const all = this.store.sources;
-    const bad = all.filter((s) => !s.ok);
-    const html = all.length
-      ? `<span title="${esc(all.map((s) => s.label || s.id).join(', '))}">${all.length - bad.length} source${all.length - bad.length === 1 ? '' : 's'}</span>` +
-        bad.map((s) => `<span class="down" title="${esc(s.error || '')}">${esc(s.label || s.id)}</span>`).join('')
-      : '';
-    if (el.innerHTML !== html) el.innerHTML = html;
+    const html = sourcesMarkup(this.store.sources);
+    if (html === this.sourcesHtml) return;
+    this.sourcesHtml = html;
+    $('sources').innerHTML = html;
   }
 
   line(text: string, level: string, source: string, ts: number, agent = false): void {
@@ -509,6 +441,7 @@ export class Hud {
     this.card.classList.toggle('on', this.cardOn);
     this.lead.classList.toggle('on', this.cardOn);
     this.lastX = this.lastY = -1;
+    this.cardCls = ''; // classes were just toggled directly
     this.refreshCard();
   }
 
@@ -516,8 +449,12 @@ export class Hud {
     const e = this.spotId ? this.store.entities.get(this.spotId) : undefined;
     if (!e) return;
     const st = e.status === 'crit' || e.status === 'warn' ? e.status : '';
-    this.card.className = (this.cardOn ? 'on ' : '') + st;
-    this.lead.setAttribute('class', (this.cardOn ? 'on ' : '') + st);
+    const cls = (this.cardOn ? 'on ' : '') + st;
+    if (cls !== this.cardCls) {
+      this.cardCls = cls;
+      this.card.className = cls;
+      this.lead.setAttribute('class', cls);
+    }
     const kids = this.card.children;
     const kindLine =
       e.kind + (e.category ? ' · ' + e.category : '') + (e.status !== 'ok' ? ' · ' + e.status : '');
@@ -525,13 +462,17 @@ export class Hud {
     setText(kids[1] as HTMLElement, e.label);
     setText(kids[2] as HTMLElement, e.detail || childSummary(this.store, e));
     const html = metricRows(e);
-    if (kids[3].innerHTML !== html) kids[3].innerHTML = html;
+    if (html !== this.metricsHtml) {
+      this.metricsHtml = html;
+      kids[3].innerHTML = html;
+    }
     const ev = this.lastEvent.get(e.id);
     const evEl = kids[4] as HTMLElement;
     const fresh = ev && Date.now() - ev.ts < 15 * 60_000;
     formats(this.store.tz);
     setText(evEl, fresh ? hms(ev.ts) + '  ' + ev.text : '');
-    evEl.className = 'e ' + (fresh ? ev.level : '');
+    const evCls = 'e ' + (fresh ? ev.level : '');
+    if (evCls !== this.evCls) evEl.className = this.evCls = evCls;
     // One layout read per content change (≈1 Hz), never per frame.
     this.cardW = this.card.offsetWidth || 300;
     this.cardH = this.card.offsetHeight || 160;
@@ -597,19 +538,11 @@ export class Hud {
       while (p && p.kind !== 'host') p = p.parent ? this.store.entities.get(p.parent) : undefined;
       if (p) kids.set(p.id, (kids.get(p.id) || 0) + 1);
     }
-    el.innerHTML = hosts
-      .map(
-        (h) =>
-          `<div class="${h.status}"><b>${esc(h.label)}</b><span>${kids.get(h.id) || 0} workloads${
-            h.metrics?.cpu != null ? ' · cpu ' + Math.round(h.metrics.cpu * 100) + '%' : ''
-          }</span></div>`,
-      )
-      .join('');
+    const html = flatMarkup(hosts, kids);
+    if (html === this.flatHtml) return;
+    this.flatHtml = html;
+    el.innerHTML = html;
   }
-}
-
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }
 
 const WORK = new Set(['service']);
@@ -641,61 +574,8 @@ function stat(box: string, val: string, v: number, fmt: (v: number) => string): 
   if (on) setText($(val), fmt(v));
 }
 
-/** One vitals cell: caption, thin bar, percentage. Capacity metrics (mem) turn amber/red when nearly full. */
-function vbar(name: string, v: number | undefined, capacity: boolean): string {
-  if (v == null || !Number.isFinite(v)) return '<span></span>';
-  const f = Math.max(0, Math.min(1, v));
-  const cls = name === 'gpu' ? 'gpu' : capacity ? (f >= 0.9 ? 'crit' : f >= 0.75 ? 'warn' : '') : '';
-  return `<span><i>${name}</i><s><u class="${cls}" style="width:${(f * 100).toFixed(0)}%"></u></s><em class="${capacity ? cls : ''}">${Math.round(f * 100)}%</em></span>`;
-}
-
 function childSummary(store: Store, e: Entity): string {
   let n = 0;
   for (const c of store.entities.values()) if (c.parent === e.id) n++;
   return n ? n + ' children' : e.source;
-}
-
-/** Contract says seconds; values above 30 are almost certainly milliseconds from a sloppy adapter. */
-function fmtLatency(v: number): string {
-  const ms = v > 30 ? v : v * 1000;
-  return ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms) + ' ms';
-}
-
-/** Utilisation-style metrics (cpu, gpu) are normal when high; only capacity/thermal ones get warn/crit colours. */
-const CAPACITY = new Set(['mem', 'vram', 'disk', 'used', 'temp']);
-
-function bar(name: string, frac: number, text: string): string {
-  const pct = Math.max(0, Math.min(1, frac)) * 100;
-  const sev = CAPACITY.has(name);
-  const hot = !sev ? (name === 'gpu' || name === 'vram' ? ' class="gpu"' : '') : frac >= 0.9 ? ' class="crit"' : frac >= 0.75 ? ' class="warn"' : '';
-  return `<i>${name}</i><s><u${hot} style="width:${pct.toFixed(0)}%"></u></s><b${hot}>${text}</b>`;
-}
-
-function metricRows(e: Entity): string {
-  const m = e.metrics || {};
-  let h = '';
-  if (m.cpu != null) h += bar('cpu', m.cpu, Math.round(m.cpu * 100) + '%');
-  if (m.mem != null) h += bar('mem', m.mem, m.memBytes ? fmtBytes(m.memBytes) : Math.round(m.mem * 100) + '%');
-  else if (m.memBytes != null) h += `<i>mem</i><s></s><b>${fmtBytes(m.memBytes)}</b>`;
-  if (m.gpu != null) h += bar('gpu', m.gpu, Math.round(m.gpu * 100) + '%');
-  if (m.gpuMem != null) h += bar('vram', m.gpuMem, Math.round(m.gpuMem * 100) + '%');
-  if (m.disk != null) h += bar('disk', m.disk, Math.round(m.disk * 100) + '%');
-  if (m.used != null && m.size != null)
-    h += bar('used', m.used > 1 ? m.used / m.size : m.used, fmtBytes(m.used > 1 ? m.used : m.used * m.size) + ' / ' + fmtBytes(m.size));
-  else if (m.size != null) h += `<i>size</i><s></s><b>${fmtBytes(m.size)}</b>`;
-  if (m.rx != null || m.tx != null)
-    h += `<i>net</i><s></s><b>↓${fmtBitRate(m.rx || 0)} ↑${fmtBitRate(m.tx || 0)}</b>`;
-  if (m.dl != null) h += `<i>down</i><s></s><b>${fmtRate(m.dl)}</b>`;
-  if (m.streams != null) h += `<i>streams</i><s></s><b>${Math.round(m.streams)}</b>`;
-  if (m.playsToday != null) h += `<i>plays today</i><s></s><b>${Math.round(m.playsToday)}</b>`;
-  if (m.clients != null) h += `<i>clients</i><s></s><b>${Math.round(m.clients)}</b>`;
-  if (m.qps != null) h += `<i>queries</i><s></s><b>${m.qps >= 100 ? Math.round(m.qps) : m.qps.toFixed(1)}/s</b>`;
-  if (m.blocked != null) h += bar('blocked', m.blocked, Math.round(m.blocked * 100) + '%');
-  if (m.latency != null) h += `<i>latency</i><s></s><b>${fmtLatency(m.latency)}</b>`;
-  if (m.queue != null) h += `<i>queue</i><s></s><b>${Math.round(m.queue)}</b>`;
-  if (m.temp != null) h += bar('temp', (m.temp - 20) / 70, Math.round(m.temp) + '°C');
-  if (m.power != null) h += `<i>gpu power</i><s></s><b>${fmtWatts(m.power)}</b>`;
-  if (m.load != null) h += `<i>load</i><s></s><b>${m.load.toFixed(2)}</b>`;
-  if (m.uptime != null) h += `<i>uptime</i><s></s><b>${fmtDur(m.uptime)}</b>`;
-  return h;
 }
