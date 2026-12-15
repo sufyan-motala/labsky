@@ -283,3 +283,33 @@ test('ha: zone names never leak with showNames off', () => {
   notHome[1].state = 'Hometown Office';
   assert.deepEqual(t.update(notHome, o, 300_000), []);
 });
+
+test('ha: text sensor states (addresses, places) never leak with showNames off', () => {
+  const s: HaState[] = [
+    { entity_id: 'sensor.loc1', state: '1 Example Street, Exampleton', attributes: { friendly_name: 'Pat Location' } },
+    { entity_id: 'sensor.temp1', state: '21.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } },
+    { entity_id: 'sensor.mode1', state: 'charging', attributes: { device_class: 'enum' } },
+    { entity_id: 'sensor.loc2', state: 'Example Plaza', attributes: { unit_of_measurement: 'x' } },
+  ];
+  const off = { entities: 'sensor.*', showNames: false };
+  const es = mapHa(s, off);
+  const t = new HaTracker();
+  t.update(s, off, 0);
+  const next = structuredClone(s);
+  next[0].state = '2 Sample Road, Exampleton';
+  next[1].state = '30';
+  next[3].state = 'Sample Mall';
+  const ev = t.update(next, off, 1000);
+  const text = JSON.stringify([es, ev, mapHa(next, off)]);
+  assert.ok(!/Example|Sample|Pat/.test(text), text);
+  const detail = (label: string) => es.find((e) => e.label === label)?.detail;
+  assert.equal(detail('sensor 1'), 'text'); // n counts per domain in id order
+  assert.equal(detail('temperature sensor 4'), '21.5 °C');
+  assert.equal(detail('enum sensor 3'), 'charging');
+  assert.equal(es.find((e) => e.label === 'sensor 2')?.detail, 'text'); // no unit on a hidden state
+  // hidden-to-hidden changes say nothing; the numeric move still speaks
+  assert.deepEqual(ev.map((e) => e.text), ['a sensor: 21.5 → 30 °C']);
+  // opt-in: showNames reveals the real states
+  const on = mapHa(s, { entities: 'sensor.*', showNames: true });
+  assert.ok(on.some((e) => e.detail === '1 Example Street, Exampleton'));
+});
