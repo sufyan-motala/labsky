@@ -99,17 +99,17 @@ they are recognised (they see `docker0`/`br-*`/`veth*`) and get no network numbe
 ### UniFi Poller (`unpoller_*`) -> core, devices, clients
 
 - **Gateway** (the device with WAN series, else a UDM/USG/UXG/UCG type): kind `core`, id `prom:core`, keys `core`
-  and `mac:<mac>`. `rx`/`tx` are the WAN rates (`unpoller_device_wan_{receive,transmit}_rate_bytes`, falling back to
+  and `mac:<hash>`. `rx`/`tx` are the WAN rates (`unpoller_device_wan_{receive,transmit}_rate_bytes`, falling back to
   the site's `wan` subsystem). The UniFi controller refreshes that rate only about every 20 s; for a live number scrape the
   gateway with a stock `snmp_exporter` (`if_mib`, `ifHCInOctets`/`ifHCOutOctets` with `ifDescr`) every 1-2 s. labsky finds the
   WAN interface itself by matching unpoller's WAN `port` label to `ifDescr`, prefers that rate when present, and falls back to unpoller's otherwise.
   The same goes for device `cpu` and `temp`: scrape each UniFi device with `snmp_exporter` (net-snmp `ssCpuRaw*`, `hrProcessorLoad`,
   `lmTempSensorsValue`) and give every target a `name` label equal to its UniFi device name, and labsky uses those live values, `latency` is the average WAN monitor ICMP latency, `clients` all clients. If the
   gateway is up but its WAN status is 0 it shows `warn`.
-- **Switches and access points** (at most 40; the gateway is always kept): kind `device`, id `prom:dev:<mac>`, parent the core, keys `mac:` and `ip:`.
+- **Switches and access points** (at most 40; the gateway is always kept): kind `device`, id `prom:dev:<hash>`, parent the core, keys `mac:<hash>` and `ip:`.
   `down` when the controller reports uptime 0 (offline). Metrics `cpu`, `temp`, `uptime`, `clients` (clients attached
   to it), `rx`/`tx` (port rates for switches, SSID byte counters for APs).
-- **Clients**: kind `client`, id `prom:client:<hash>` (first 10 hex of sha256(mac); the raw MAC only with `clientNames`), parent the AP (`ap_name`) or switch (`sw_name`) they are on,
+- **Clients**: kind `client`, id `prom:client:<hash>` (first 10 hex of sha256(mac); the raw MAC only with `clientNames`). Hashes only *obscure* a MAC (unsalted, 40-bit, and the MAC space is brute-forceable): they hide it from casual viewers, they are not a privacy guarantee. Gateway and device ids/keys use the same hash, parent the AP (`ap_name`) or switch (`sw_name`) they are on,
   keys `mac:<hash>` and `ip:`. **Hostnames are never shown by default**: the label is the vendor (OUI) plus the last MAC
   bytes (`Apple f2:c1`, or `client f2:c1`). Set `clientNames: true` to use UniFi's client names. Only the `maxClients`
   (40) busiest clients are drawn (hosts are capped at 100 and DNS servers at 20, down hosts first); all are still counted in `clients` and in join events (the cap never fakes a join). Join memory holds 5,000 clients; beyond that, one notice is logged and further joins are silent (departed clients are evicted first). `rx`/`tx` are from the client's point of view (UniFi's "transmit" is what it sent to the client).
