@@ -505,7 +505,8 @@ export function mapPrometheus(
     const m = s.metric;
     if (!m.name || !m.mac) continue;
     if (s !== gw && ++devicesShown > MAX_DEVICES) continue;
-    const mac = m.mac.toLowerCase();
+    // Obscured like clients: id and keys reach every browser on a public wall.
+    const mac = macHash(m.mac);
     const isCore = s === gw;
     const uptime = devMetric('uptime', m.name);
     const offline = uptime !== undefined && uptime <= 0;
@@ -609,7 +610,10 @@ export function mapPrometheus(
   }
   const appCount = new Map<string, number>();
   for (const d of dns.values()) appCount.set(d.app, (appCount.get(d.app) ?? 0) + 1);
-  for (const [id, d] of [...dns].sort(([a], [b]) => a.localeCompare(b)).slice(0, MAX_DNS)) {
+  // Over the cap, down servers survive first (they are the news), then a stable id order.
+  const dnsRank = (d: { m: Record<string, string> }) => (down.has(`${d.m.job}|${d.m.instance}`) ? 0 : 1);
+  const dnsShown = [...dns].sort(([a, da], [b, db]) => dnsRank(da) - dnsRank(db) || a.localeCompare(b)).slice(0, MAX_DNS);
+  for (const [id, d] of dnsShown) {
     const ip = ipOf(d.m.instance);
     const { name: hostName } = resolveHost(d.m);
     const isDown = down.has(`${d.m.job}|${d.m.instance}`);
