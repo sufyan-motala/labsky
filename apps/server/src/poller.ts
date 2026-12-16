@@ -11,6 +11,7 @@ const TIMEOUT_CAP_MS = 15000;
 export class Poller {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running = new Set<string>();
+  private truncated = new Set<string>(); // sources already warned about: one line per capped stretch; only a clean (uncapped) poll ends it, a failed poll does not
   private stopped = false;
   private adapters: Adapter[];
   private store: Store;
@@ -69,7 +70,15 @@ export class Poller {
           reject(err);
         }, ms);
       });
-      const res = sanitiseResult(await Promise.race([Promise.resolve(a.poll(ctl.signal)), cutoff]));
+      let cut = '';
+      const res = sanitiseResult(await Promise.race([Promise.resolve(a.poll(ctl.signal)), cutoff]), (w) => {
+        cut = cut ? `${cut}; ${w}` : w;
+      });
+      if (!cut) this.truncated.delete(a.id);
+      else if (!this.truncated.has(a.id)) {
+        this.truncated.add(a.id);
+        console.warn(`[${a.id}] result truncated: ${cut}`);
+      }
       this.store.applyResult(a.id, res.entities, res.edges);
       this.store.setSource({ id: a.id, label: a.label, ok: true, lastOk: Date.now() });
     } catch (err) {
