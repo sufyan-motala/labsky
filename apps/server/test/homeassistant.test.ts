@@ -271,4 +271,15 @@ test('ha: zone names never leak with showNames off', () => {
   assert.deepEqual(ev.map((e) => e.text).sort(), ['a device tracker: home → away', 'someone arrived home']);
   // with names on, the real state is shown
   assert.equal(mapHa(s, { entities: 'person.*', showNames: true })[1].detail, 'Hometown Office');
+  // zone -> zone and not_home -> zone both read away -> away once redacted: no event
+  const third = structuredClone(next);
+  third[1].state = 'Hometown Gym';
+  assert.deepEqual(t.update(third, o, 100_000), []);
+  const notHome = structuredClone(third);
+  notHome[1].state = 'not_home';
+  assert.deepEqual(t.update(notHome, o, 200_000), []);
+  const nh = mapHa(notHome, { entities: 'device_tracker.*', showNames: false });
+  assert.equal(nh.find((e) => e.label === 'device tracker 1')?.detail, 'away');
+  notHome[1].state = 'Hometown Office';
+  assert.deepEqual(t.update(notHome, o, 300_000), []);
 });

@@ -70,9 +70,7 @@ const isContact = (s: HaState): boolean => domainOf(s.entity_id) === 'binary_sen
 /** Presence states are zone names ("Work", "School"): with names off they collapse to home/away. */
 const PRESENCE = new Set(['person', 'device_tracker']);
 const redact = (id: string, state: string, showNames: boolean): string =>
-  showNames || !PRESENCE.has(domainOf(id)) || ['home', 'not_home', 'unavailable', 'unknown'].includes(state)
-    ? state
-    : 'away';
+  showNames || !PRESENCE.has(domainOf(id)) || ['home', 'unavailable', 'unknown'].includes(state) ? state : 'away';
 const num = (v: string): number | undefined => {
   if (v.trim() === '') return undefined;
   const n = Number(v);
@@ -242,6 +240,7 @@ export class HaTracker {
   ): { level: 'info' | 'warn'; text: string } | undefined {
     from = redact(s.entity_id, from, showNames);
     to = redact(s.entity_id, to, showNames);
+    if (from === to) return undefined; // zone -> zone (or not_home -> zone) is invisible once redacted
     const bad = (v: string) => v === 'unavailable' || v === 'unknown';
     if (bad(to)) return bad(from) ? undefined : { level: 'warn', text: `${who} went ${to}` };
     if (bad(from)) return { level: 'info', text: `${who} is back (${to})` };
