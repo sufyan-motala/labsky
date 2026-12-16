@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Snapshot } from '@labsky/model';
-import { Store, type Change } from '../src/state.ts';
+import { Store, connect, STALL_MS, type Change } from '../src/state.ts';
 
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   rev: 1,
@@ -142,4 +142,42 @@ test('applyDelta applies patches: metrics merge, drops, unset, topology on paren
   assert.equal(st.entities.get('a')!.parent, 'g');
   assert.equal(st.entities.has('ghost'), false);
   assert.deepEqual(seen, [false, true]);
+});
+
+test('connect: a silent stream is treated as dead after STALL_MS and reconnects with backoff', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const made: FakeES[] = [];
+  class FakeES {
+    handlers: Record<string, (m?: unknown) => void> = {};
+    closed = false;
+    constructor() {
+      made.push(this);
+    }
+    addEventListener(n: string, f: (m?: unknown) => void) {
+      this.handlers[n] = f;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const g = globalThis as unknown as { EventSource: unknown };
+  const prev = g.EventSource;
+  g.EventSource = FakeES;
+  try {
+    const links: boolean[] = [];
+    connect(new Store(), (up) => links.push(up));
+    made[0].handlers.open();
+    assert.deepEqual(links, [true]);
+    t.mock.timers.tick(STALL_MS - 1);
+    made[0].handlers.ping(); // a ping re-arms the watchdog
+    t.mock.timers.tick(STALL_MS - 1);
+    assert.deepEqual(links, [true], 'still alive');
+    t.mock.timers.tick(2);
+    assert.deepEqual(links, [true, false], 'stall detected');
+    assert.ok(made[0].closed);
+    t.mock.timers.tick(2000);
+    assert.equal(made.length, 2, 'reconnected');
+  } finally {
+    g.EventSource = prev;
+  }
 });

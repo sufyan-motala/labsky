@@ -321,7 +321,7 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
   if (action === 'restart') return mk(`${who} restarted`, 'warn');
   if (action === 'oom') return mk(`${who} ran out of memory`, 'crit');
   if (action === 'die') {
-    const code = Number(a.exitCode ?? 0);
+    const code = Number(a.exitCode) || 0;
     return code === 0 ? mk(`${who} stopped`, 'info') : mk(`${who} died (exit ${code})`, code === 137 ? 'crit' : 'warn');
   }
   if (action === 'kill') {

@@ -245,3 +245,7 @@ test('arr adapter: a previously good app that dies stays as a down body', async 
     },
   );
 });
+
+test('arr: a history row without a numeric id cannot poison the cursor with NaN', () => {
+  assert.equal(maxId([{ id: 5 }, { id: undefined as unknown as number }, { id: 9 }]), 9);
+});
