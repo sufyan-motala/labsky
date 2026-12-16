@@ -56,7 +56,7 @@ Plex. The store merges them into one body before anything is sent (rules in `AGE
 
 **`keys`** say what an entity is, independent of the source. Entities sharing any key become one body. Lower-case,
 with these namespaces: `host:<short hostname>` (lower-cased, domain stripped: use `hostKey()` from `keys.ts`),
-`ip:<addr>`, `mac:<aa:bb:..>`, `svc:<container or service name>`, `app:<app name>`, `stack:<name>`,
+`ip:<addr>`, `mac:<aa:bb:cc:dd:ee:ff>` (lower-case, colon-separated; every adapter must write the same form or the bodies will not merge), `svc:<container or service name>`, `app:<app name>`, `stack:<name>`,
 `disk:<wwn>`, `agent:<name>`, `core`. A key must be unique within your own adapter's output: two of your entities
 sharing a key would be merged with each other (Docker leaves out `app:`/`svc:` keys that two containers share).
 
