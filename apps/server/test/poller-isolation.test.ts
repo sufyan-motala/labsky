@@ -42,7 +42,11 @@ function rig() {
   const store = new Store('lab', ['bad', 'good']);
   const poller = new Poller([bad.adapter, good.adapter], store, 1); // idleFactor 1: next poll one interval later
   const done = () => (poller.stop(), mock.timers.reset());
-  const ids = () => store.snapshot().entities.map((e) => e.id).sort();
+  const ids = () =>
+    store
+      .snapshot()
+      .entities.map((e) => e.id)
+      .sort();
   return { bad, good, store, poller, done, ids };
 }
 
@@ -152,18 +156,39 @@ const garbage: [string, () => unknown][] = [
   ['null / primitive entries', () => ({ entities: [null, 7, 'x', undefined, ent('bad:ok', 'bad')] })],
   ['entity without id', () => ({ entities: [{ kind: 'host', label: 'no id', status: 'ok' }] })],
   ['entity with numeric id', () => ({ entities: [{ ...ent('x', 'bad'), id: 5 }] })],
-  ['NaN / Infinity metrics', () => ({ entities: [ent('bad:n', 'bad', { metrics: { cpu: NaN, rx: Infinity, tx: -Infinity } })] })],
+  [
+    'NaN / Infinity metrics',
+    () => ({ entities: [ent('bad:n', 'bad', { metrics: { cpu: NaN, rx: Infinity, tx: -Infinity } })] }),
+  ],
   ['string metrics', () => ({ entities: [ent('bad:s', 'bad', { metrics: { cpu: 'high' as unknown as number } })] })],
-  ['metrics is an array/number', () => ({ entities: [ent('bad:m', 'bad', { metrics: 5 as unknown as Record<string, number> })] })],
+  [
+    'metrics is an array/number',
+    () => ({ entities: [ent('bad:m', 'bad', { metrics: 5 as unknown as Record<string, number> })] }),
+  ],
   ['keys is not an array', () => ({ entities: [ent('bad:k', 'bad', { keys: 'host:a' as unknown as string[] })] })],
-  ['keys with non-strings', () => ({ entities: [ent('bad:k2', 'bad', { keys: [1, null, 'host:b'] as unknown as string[] })] })],
+  [
+    'keys with non-strings',
+    () => ({ entities: [ent('bad:k2', 'bad', { keys: [1, null, 'host:b'] as unknown as string[] })] }),
+  ],
   ['parent of the wrong type', () => ({ entities: [ent('bad:p', 'bad', { parent: { a: 1 } as unknown as string })] })],
   ['label of the wrong type', () => ({ entities: [ent('bad:l', 'bad', { label: null as unknown as string })] })],
   ['circular entity', () => ({ entities: [circular()] })],
   ['huge entity count', () => ({ entities: Array.from({ length: 200_000 }, (_, i) => ent(`bad:${i}`, 'bad')) })],
-  ['huge strings', () => ({ entities: [ent('bad:big', 'bad', { label: 'L'.repeat(5_000_000), detail: 'D'.repeat(5_000_000) })] })],
-  ['edges with junk', () => ({ entities: [ent('bad:ok', 'bad')], edges: [null, { id: 1 }, { id: 'e', from: 'a', to: 'b', kind: 'link', rate: NaN }] })],
-  ['entity self-parent and duplicate ids', () => ({ entities: [ent('bad:d', 'bad', { parent: 'bad:d' }), ent('bad:d', 'bad')] })],
+  [
+    'huge strings',
+    () => ({ entities: [ent('bad:big', 'bad', { label: 'L'.repeat(5_000_000), detail: 'D'.repeat(5_000_000) })] }),
+  ],
+  [
+    'edges with junk',
+    () => ({
+      entities: [ent('bad:ok', 'bad')],
+      edges: [null, { id: 1 }, { id: 'e', from: 'a', to: 'b', kind: 'link', rate: NaN }],
+    }),
+  ],
+  [
+    'entity self-parent and duplicate ids',
+    () => ({ entities: [ent('bad:d', 'bad', { parent: 'bad:d' }), ent('bad:d', 'bad')] }),
+  ],
 ];
 
 for (const [name, make] of garbage) {
