@@ -141,7 +141,12 @@ export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
   for (const r of d.releases) {
     if (r.draft) continue;
     const tag = hide ? '' : ` ${clip(r.tag_name ?? r.name ?? '', 30)}`;
-    add(`rel:${r.id}`, ms(r.published_at), 'info', `${name} ${r.prerelease ? 'pre-release' : 'release'}${tag} published`);
+    add(
+      `rel:${r.id}`,
+      ms(r.published_at),
+      'info',
+      `${name} ${r.prerelease ? 'pre-release' : 'release'}${tag} published`,
+    );
   }
   return out;
 }
