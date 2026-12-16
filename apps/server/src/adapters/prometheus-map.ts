@@ -3,6 +3,7 @@
 // One poll runs a fixed handful of instant queries (see `buildQueries`). Each query batches several expressions with
 // `or`, tagging every expression's result with a `lsky_m` label naming the metric it produces, so a whole preset costs
 // one round trip. A preset contributes only when its queries return data: nothing to configure.
+import { createHash } from 'node:crypto';
 import type { Edge, Entity, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { guessCategory } from './category.ts';
@@ -26,6 +27,10 @@ export interface PromOptions {
 const MAX_CONTAINERS = 80;
 const MAX_DEVICES = 40;
 const MAX_PROBES = 60;
+// Hosts (node_exporter machines + GPU-only extras) and DNS servers: a mislabelled scrape config can mint one series per
+// pod/VM, so these are capped like everything else. Hosts that are down or hot always make the cut, then alphabetical.
+const MAX_HOSTS = 100;
+const MAX_DNS = 20;
 const DEFAULT_MAX_CLIENTS = 40;
 // A GPU is "hot" this close to its own slowdown threshold (or at this temperature when the exporter reports none).
 const GPU_HOT_MARGIN = 5;
@@ -253,6 +258,9 @@ interface Host {
   down: boolean;
 }
 
+/** Stable, obscured stand-in (unsalted 40-bit: hides the MAC from casual viewers, not a determined brute-force) for a client MAC (10 hex of sha256): ids/keys reach every browser on a public wall. */
+export const macHash = (mac: string) => createHash('sha256').update(mac.toLowerCase()).digest('hex').slice(0, 10);
+
 export const hostEntityId = (name: string) => `prom:host:${name}`;
 
 /** Everything one poll produced, ready for the store. */
@@ -365,7 +373,12 @@ export function mapPrometheus(
     if (g.throttle || g.temp >= limit) hotGpu.add(gname);
   }
 
-  for (const h of [...hosts.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  const hostPriority = (h: Host) => (h.down || hotGpu.has(h.name) ? 0 : 1);
+  const keptHosts = [...hosts.values()]
+    .sort((a, b) => hostPriority(a) - hostPriority(b) || a.name.localeCompare(b.name))
+    .slice(0, MAX_HOSTS)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const h of keptHosts) {
     const keys = [`host:${h.name}`];
     if (h.ip) keys.push(`ip:${h.ip}`);
     const i = h.info;
@@ -389,7 +402,9 @@ export function mapPrometheus(
         .join(' · '),
     });
   }
-  for (const [name, metrics] of [...extraHosts].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [name, metrics] of [...extraHosts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, Math.max(0, MAX_HOSTS - keptHosts.length))) {
     // Only GPU numbers for a machine node_exporter does not cover: weak, so it just decorates (e.g.) Docker's host.
     entities.push({
       id: hostEntityId(name),
@@ -490,7 +505,8 @@ export function mapPrometheus(
     const m = s.metric;
     if (!m.name || !m.mac) continue;
     if (s !== gw && ++devicesShown > MAX_DEVICES) continue;
-    const mac = m.mac.toLowerCase();
+    // Obscured like clients: id and keys reach every browser on a public wall.
+    const mac = macHash(m.mac);
     const isCore = s === gw;
     const uptime = devMetric('uptime', m.name);
     const offline = uptime !== undefined && uptime <= 0;
@@ -551,7 +567,8 @@ export function mapPrometheus(
   );
   for (const [mac, c] of ranked) {
     const l = c.labels;
-    clientIds.push(`prom:client:${mac}`);
+    const ck = opts.clientNames ? mac : macHash(mac); // never the raw MAC in ids/keys unless names are on
+    clientIds.push(`prom:client:${ck}`);
     const at = attachedTo(l);
     const parent = devIdByName.get(at) ?? 'key:core';
     const ip = ipOf(l.ip);
@@ -559,7 +576,7 @@ export function mapPrometheus(
     if (ip && hostByIp.has(ip)) {
       // This client is one of our hosts: a second body for it would just duplicate the galaxy (and merging the two
       // through the ip key would turn the host into a client). Draw the link instead.
-      edges.push({ id: `prom:net:${mac}`, from: parent, to: `key:ip:${ip}`, kind: 'net', rate });
+      edges.push({ id: `prom:net:${ck}`, from: parent, to: `key:ip:${ip}`, kind: 'net', rate });
       continue;
     }
     if (++clientsShown > maxClients) continue;
@@ -567,13 +584,13 @@ export function mapPrometheus(
     if (c.rx !== undefined) metrics.rx = c.rx;
     if (c.tx !== undefined) metrics.tx = c.tx;
     entities.push({
-      id: `prom:client:${mac}`,
+      id: `prom:client:${ck}`,
       kind: 'client',
       label: clientLabel(opts.clientNames ? l.name : undefined, l.oui, mac),
       status: 'ok',
       source: 'prometheus',
       parent,
-      keys: ip ? [`mac:${mac}`, `ip:${ip}`] : [`mac:${mac}`],
+      keys: ip ? [`mac:${ck}`, `ip:${ip}`] : [`mac:${ck}`],
       metrics,
       ...(l.oui ? { detail: `${l.wired === 'true' ? 'wired' : 'wifi'} · ${l.oui}` } : {}),
     });
@@ -593,7 +610,12 @@ export function mapPrometheus(
   }
   const appCount = new Map<string, number>();
   for (const d of dns.values()) appCount.set(d.app, (appCount.get(d.app) ?? 0) + 1);
-  for (const [id, d] of [...dns].sort(([a], [b]) => a.localeCompare(b))) {
+  // Over the cap, down servers survive first (they are the news), then a stable id order.
+  const dnsRank = (d: { m: Record<string, string> }) => (down.has(`${d.m.job}|${d.m.instance}`) ? 0 : 1);
+  const dnsShown = [...dns]
+    .sort(([a, da], [b, db]) => dnsRank(da) - dnsRank(db) || a.localeCompare(b))
+    .slice(0, MAX_DNS);
+  for (const [id, d] of dnsShown) {
     const ip = ipOf(d.m.instance);
     const { name: hostName } = resolveHost(d.m);
     const isDown = down.has(`${d.m.job}|${d.m.instance}`);
@@ -683,21 +705,57 @@ export interface TransitionState {
   primed: boolean; // false until the first poll set the baseline (no events for what was already true at startup)
   status: Map<string, Status>;
   clients: Set<string>;
+  overflow: boolean; // more live clients than MAX_CLIENT_MEMORY: the one-time notice was (or will be) sent
 }
 
-export const newTransitionState = (): TransitionState => ({ primed: false, status: new Map(), clients: new Set() });
+export const newTransitionState = (): TransitionState => ({
+  primed: false,
+  status: new Map(),
+  clients: new Set(),
+  overflow: false,
+});
 
-const MAX_CLIENT_MEMORY = 5000;
+export const MAX_CLIENT_MEMORY = 5000;
 
 /** Compare this poll with the last one and describe what changed. Mutates `state`. At most `max` lines. */
 export function transitions(state: TransitionState, entities: Entity[], max = 5, clientIds?: string[]): NewEvent[] {
   const out: NewEvent[] = [];
   const ev = (level: NewEvent['level'], text: string, target: string) =>
     out.push({ source: 'prometheus', level, text, target });
+  // Remember every listed client. A client is only "new" if we could remember it: once memory is full, forgetting it
+  // would re-announce it every poll, so departed clients are evicted first and any overflow is silent (one notice).
+  const fresh = new Set<string>();
+  const current = new Set(clientIds ?? entities.filter((e) => e.kind === 'client').map((e) => e.id));
+  let overflow = false;
+  for (const id of current) {
+    if (state.clients.has(id)) continue;
+    if (state.clients.size >= MAX_CLIENT_MEMORY) {
+      let victim: string | undefined;
+      for (const old of state.clients)
+        if (!current.has(old)) {
+          victim = old;
+          break;
+        }
+      if (victim === undefined) {
+        overflow = true;
+        continue;
+      }
+      state.clients.delete(victim);
+    }
+    state.clients.add(id);
+    fresh.add(id);
+  }
+  if (overflow && !state.overflow)
+    out.push({
+      source: 'prometheus',
+      level: 'warn',
+      text: `more than ${MAX_CLIENT_MEMORY} clients: new joins are no longer announced`,
+    });
+  state.overflow = overflow;
   for (const e of entities) {
     if (e.kind === 'client') {
       // Joins are judged against every client UniFi lists (when given), so the display cap cannot fake a "join".
-      if (state.primed && !state.clients.has(e.id)) ev('info', `${e.label} joined the network`, e.id);
+      if (state.primed && fresh.has(e.id)) ev('info', `${e.label} joined the network`, e.id);
       continue;
     }
     if (e.kind !== 'host' && e.kind !== 'probe' && e.kind !== 'device' && e.kind !== 'core') continue;
@@ -717,9 +775,6 @@ export function transitions(state: TransitionState, entities: Entity[], max = 5,
       else if (e.kind === 'core' && e.status === 'warn') ev('crit', `${e.label}: internet down`, e.id);
       else if (e.kind === 'core' && was === 'warn' && e.status === 'ok') ev('info', `${e.label}: internet back`, e.id);
     }
-  }
-  for (const id of clientIds ?? entities.filter((e) => e.kind === 'client').map((e) => e.id)) {
-    if (state.clients.size < MAX_CLIENT_MEMORY) state.clients.add(id);
   }
   state.primed = true;
   if (out.length <= max) return out;

@@ -147,6 +147,28 @@ All configuration is environment variables. Everything is optional.
 | `TZ` | system | Time zone for the clock and timestamps. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
+## Wall safety
+
+labsky is built for a screen people walk past, and the snapshot is readable by anyone who can reach the port. Names
+and titles that identify people stay off the wall unless you opt in. Every switch below is read in
+`apps/server/src/config.ts`; all are off or unset by default, and `1`, `true`, `yes` or `on` turns a switch on.
+
+| Variable | Default | When on (or set) |
+|---|---|---|
+| `LABSKY_PROMETHEUS_CLIENT_NAMES` | off | Shows UniFi client names and uses the raw MAC in client ids/keys. Off, clients are labelled vendor + MAC tail and ids/keys carry an unsalted 10-hex sha256 hash of the MAC. The hash only obscures; it is not a privacy guarantee. |
+| `TAUTULLI_SHOW_TITLES` | off | Adds titles and viewer names to Plex stream lines and labels. |
+| `ARR_SHOW_TITLES` | off | Adds titles and requester names to Radarr, Sonarr, Bazarr and Seerr lines. |
+| `SABNZBD_SHOW_NAMES` | off | Adds download names to lines. |
+| `WIREGUARD_SHOW_NAMES` | off | Shows WireGuard peer names. |
+| `SCRYPTED_SHOW_NAMES` | off | Adds device names to lines. |
+| `SUBGEN_SHOW_NAMES` | off | Adds file names to lines. |
+| `LABSKY_HA_SHOW_NAMES` | off | Uses Home Assistant `friendly_name` (and automation names) instead of generic labels. |
+| `LABSKY_HA_ENTITIES` | empty | Allowlist of entity ids or `domain.*` globs drawn as bodies. Empty means none are drawn. |
+| `LABSKY_EVENT_TOKEN` | unset | Unset means `POST /api/events` does not exist. Set it only if you need the events API, with a long random value. |
+
+Not a privacy switch: the wall still shows host, container and stack names. Keep it on your LAN or behind auth
+(see [Security](#security)).
+
 ## How the cosmos maps
 
 Every source reports entities of a few kinds. Each kind becomes one kind of body:
