@@ -171,6 +171,17 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
     });
   });
 
+  // Auth first, then the shared rate limit: otherwise anyone who can reach the port could drain the bucket with
+  // bad-token requests and silence legitimate events. Bad tokens only touch their own (cheap) bucket.
+  const badAuth = new TokenBucket(5, 20);
+  const authorize = (c: Context): Response | null => {
+    if (!tokenMatches(c.req.header('Authorization'), config.eventToken)) {
+      if (!badAuth.take()) return c.json({ error: 'rate limited' }, 429);
+      c.header('WWW-Authenticate', 'Bearer');
+      return c.json({ error: 'unauthorized' }, 401);
+    }
+    return bucket.take() ? null : c.json({ error: 'rate limited' }, 429);
+  };
   app.use('/api/events', async (c, next) => {
     if (!config.eventToken) return c.json({ error: 'not found' }, 404); // push is off unless a token is configured
     return next();
@@ -179,11 +190,8 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
     '/api/events',
     bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.json({ error: 'body too large (max 64 KB)' }, 413) }),
     async (c) => {
-      if (!bucket.take()) return c.json({ error: 'rate limited' }, 429);
-      if (!tokenMatches(c.req.header('Authorization'), config.eventToken)) {
-        c.header('WWW-Authenticate', 'Bearer');
-        return c.json({ error: 'unauthorized' }, 401);
-      }
+      const denied = authorize(c);
+      if (denied) return denied;
       let body: unknown;
       try {
         body = await c.req.json();
@@ -202,12 +210,7 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
   // things (an agent body, a synthetic show); none of them can change the lab itself.
   const guard = (c: Context): Response | null => {
     if (!config.eventToken) return c.json({ error: 'not found' }, 404);
-    if (!bucket.take()) return c.json({ error: 'rate limited' }, 429);
-    if (!tokenMatches(c.req.header('Authorization'), config.eventToken)) {
-      c.header('WWW-Authenticate', 'Bearer');
-      return c.json({ error: 'unauthorized' }, 401);
-    }
-    return null;
+    return authorize(c);
   };
   const bodyJson = async (c: Context): Promise<Record<string, unknown> | null> => {
     try {
