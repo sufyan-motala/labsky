@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Snapshot } from '@labsky/model';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import { createApp, renderIndex, scriptJson } from '../src/http.ts';
+import { MAX_STREAMS, createApp, renderIndex, scriptJson } from '../src/http.ts';
 import { Store } from '../src/store.ts';
 
 function setup(opts: { token?: string; dist?: string } = {}) {
@@ -258,4 +258,30 @@ test('GET / is compressed when accepted and round-trips to the same page', async
     const html = dec(Buffer.from(await res.arrayBuffer())).toString();
     assert.equal(html.replace(/nonce="[^"]+"/g, '').replace(/nonce-[^']+/g, ''), plain.replace(/nonce="[^"]+"/g, ''));
   }
+});
+
+test('SSE: client count is capped (503 + Retry-After past MAX_STREAMS), freed slots are reusable', async () => {
+  const { app, store } = setup();
+  const ctrls: AbortController[] = [];
+  const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
+  for (let i = 0; i < MAX_STREAMS; i++) {
+    const ac = new AbortController();
+    ctrls.push(ac);
+    const res = await app.request('/api/stream', { signal: ac.signal });
+    assert.equal(res.status, 200);
+    const r = res.body!.getReader();
+    await r.read(); // snapshot written => subscribed
+    readers.push(r);
+  }
+  assert.equal(store.watchers, MAX_STREAMS);
+  const over = await app.request('/api/stream');
+  assert.equal(over.status, 503);
+  assert.equal(over.headers.get('retry-after'), '10');
+  for (const r of readers) await r.cancel();
+  for (const ac of ctrls) ac.abort();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(store.watchers, 0);
+  const again = await app.request('/api/stream');
+  assert.equal(again.status, 200);
+  await again.body!.cancel();
 });
