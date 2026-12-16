@@ -152,6 +152,17 @@ export const config = {
     showNames: flag(env.SCRYPTED_SHOW_NAMES),
     intervalMs: Number(env.LABSKY_SCRYPTED_INTERVAL ?? 10000),
   },
+  /** Vault (markdown notes): a link graph of note names, never contents. */
+  vault: {
+    dir: env.VAULT_DIR ?? '',
+    folders: env.VAULT_FOLDERS ?? '',
+    exclude:
+      env.VAULT_EXCLUDE ??
+      'financ|bank|tax|health|invest|crypto|career|interview|travel|garmin|private|secret|password|medical|salary|journal|imessage|imsg|message|marathon|entry-level|job|resume|android',
+    maxNotes: Number(env.VAULT_MAX_NOTES ?? 120),
+    maxEdges: Number(env.VAULT_MAX_EDGES ?? 140),
+    intervalMs: Number(env.LABSKY_VAULT_INTERVAL ?? 60000),
+  },
   /** subgen (subtitle generation): job queue and completions. */
   subgen: {
     url: env.SUBGEN_URL ?? '',

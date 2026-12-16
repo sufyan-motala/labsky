@@ -17,6 +17,7 @@ import { unraidAdapter } from './unraid.ts';
 import { sabnzbdAdapter } from './sabnzbd.ts';
 import { scrutinyAdapter } from './scrutiny.ts';
 import { tautulliAdapter } from './tautulli.ts';
+import { vaultAdapter } from './vault.ts';
 
 /**
  * Every enabled data source. To add one: write adapters/<name>.ts returning an Adapter, then add a line here.
@@ -44,6 +45,7 @@ export function buildAdapters(config: Config, agents?: AgentRegistry): Adapter[]
   if (config.github.repos.trim()) list.push(githubAdapter(config.github));
   if (config.wireguard.url) list.push(wireguardAdapter(config.wireguard));
   if (config.scrypted.url) list.push(scryptedAdapter(config.scrypted));
+  if (config.vault.dir && config.vault.folders.trim()) list.push(vaultAdapter(config.vault));
   if (config.subgen.url) list.push(subgenAdapter(config.subgen));
   if (config.homeassistant.url && config.homeassistant.token) list.push(homeassistantAdapter(config.homeassistant));
   // Permanent agents from LABSKY_AGENTS, plus short-lived ones when the event token turns on POST /api/agents.

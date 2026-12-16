@@ -140,8 +140,10 @@ All configuration is environment variables. Everything is optional.
 | `SUBGEN_URL` | unset | subgen liveness and version only (it has no job API). |
 | `HASS_URL`, `HASS_TOKEN` | unset | Home Assistant long-lived token: summary metrics (people home, lights on, open doors, power) and state-change lines. |
 | `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Every entity state change becomes an activity line (numeric sensors only on a real move, 5 min apart; at most 8 lines per poll). Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on. |
+| `VAULT_DIR`, `VAULT_FOLDERS` | unset | Markdown vault link graph. Both required: `VAULT_FOLDERS` is a comma list of top-level folders to read (nothing else is touched). Notes become moons, `[[wikilinks]]` become links. Only file names are shown, never contents. Mount the vault read-only. |
+| `VAULT_EXCLUDE` | finance, health, career, travel, messages, job hunt, private... | Case-insensitive regex; matching note paths (and links to them) are dropped. `VAULT_MAX_NOTES` (120) and `VAULT_MAX_EDGES` (140) cap the graph. |
 | `SCRYPTED_SHOW_NAMES`, `SUBGEN_SHOW_NAMES` | off | `1` adds device or file names to those sources' lines. |
-| `LABSKY_<SOURCE>_INTERVAL` | per source | Every source has its own poll interval in ms: `DOCKER`, `PROMETHEUS`, `SCRUTINY`, `TAUTULLI`, `SABNZBD`, `UNRAID`, `ARR`, `SERVICES`, `KOMODO`, `GITHUB`, `WIREGUARD`, `SCRYPTED`, `SUBGEN`, `HA`. |
+| `LABSKY_<SOURCE>_INTERVAL` | per source | Every source has its own poll interval in ms: `DOCKER`, `PROMETHEUS`, `SCRUTINY`, `TAUTULLI`, `SABNZBD`, `UNRAID`, `ARR`, `SERVICES`, `KOMODO`, `GITHUB`, `WIREGUARD`, `SCRYPTED`, `SUBGEN`, `HA`, `VAULT`. |
 | `TZ` | system | Time zone for the clock and timestamps. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
 
