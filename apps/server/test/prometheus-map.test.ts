@@ -455,25 +455,41 @@ test('DNS cap keeps down servers first, then a stable order', () => {
   data.dns = [];
   for (let i = 0; i < 30; i++)
     data.dns.push(ser({ lsky_m: 'technitium.qps', job: 'dns', instance: `10.7.0.${i}:5380` }, 1));
-  data.down = ['10.7.0.28:5380', '10.7.0.29:5380'].map((instance) => ({ metric: { job: 'dns', instance }, value: [0, '0'] }));
+  data.down = ['10.7.0.28:5380', '10.7.0.29:5380'].map((instance) => ({
+    metric: { job: 'dns', instance },
+    value: [0, '0'],
+  }));
   const ids = () =>
     mapPrometheus(data)
       .entities.filter((e) => e.id.startsWith('prom:dns:'))
       .map((e) => e.id);
   const first = ids();
   assert.equal(first.length, 20);
-  assert.ok(first.includes('prom:dns:technitium/10.7.0.28:5380') && first.includes('prom:dns:technitium/10.7.0.29:5380'));
+  assert.ok(
+    first.includes('prom:dns:technitium/10.7.0.28:5380') && first.includes('prom:dns:technitium/10.7.0.29:5380'),
+  );
   assert.deepEqual(ids(), first, 'stable across polls');
 });
 
 test('device and gateway ids/keys never carry the raw MAC', () => {
   const data = load();
-  const raw = new Set(data.unifi!.concat(data.unifiDevices ?? []).map((s) => s.metric.mac).filter(Boolean));
+  const raw = new Set(
+    data
+      .unifi!.concat(data.unifiDevices ?? [])
+      .map((s) => s.metric.mac)
+      .filter(Boolean),
+  );
   const { entities } = mapPrometheus(data);
   for (const e of entities.filter((x) => x.kind === 'device' || x.kind === 'core'))
-    for (const text of [e.id, ...(e.keys ?? [])]) for (const mac of raw) assert.ok(!text.includes(mac!.toLowerCase()), text);
-  const again = mapPrometheus(data).entities.filter((x) => x.kind === 'device').map((x) => x.id);
-  assert.deepEqual(again, entities.filter((x) => x.kind === 'device').map((x) => x.id));
+    for (const text of [e.id, ...(e.keys ?? [])])
+      for (const mac of raw) assert.ok(!text.includes(mac!.toLowerCase()), text);
+  const again = mapPrometheus(data)
+    .entities.filter((x) => x.kind === 'device')
+    .map((x) => x.id);
+  assert.deepEqual(
+    again,
+    entities.filter((x) => x.kind === 'device').map((x) => x.id),
+  );
 });
 
 test('transitions: past the client memory cap joins are not re-announced every poll', () => {

@@ -612,7 +612,9 @@ export function mapPrometheus(
   for (const d of dns.values()) appCount.set(d.app, (appCount.get(d.app) ?? 0) + 1);
   // Over the cap, down servers survive first (they are the news), then a stable id order.
   const dnsRank = (d: { m: Record<string, string> }) => (down.has(`${d.m.job}|${d.m.instance}`) ? 0 : 1);
-  const dnsShown = [...dns].sort(([a, da], [b, db]) => dnsRank(da) - dnsRank(db) || a.localeCompare(b)).slice(0, MAX_DNS);
+  const dnsShown = [...dns]
+    .sort(([a, da], [b, db]) => dnsRank(da) - dnsRank(db) || a.localeCompare(b))
+    .slice(0, MAX_DNS);
   for (const [id, d] of dnsShown) {
     const ip = ipOf(d.m.instance);
     const { name: hostName } = resolveHost(d.m);
