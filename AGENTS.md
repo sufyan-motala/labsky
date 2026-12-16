@@ -29,7 +29,8 @@ packages/model/src/index.ts   types only: Entity, Edge, LabEvent, SourceStatus, 
 apps/server/src/
   config.ts                   env -> config (only place that reads process.env)
   store.ts                    in-memory universe; applyResult/addEvent/flush -> Delta to subscribers
-  poller.ts                   per-adapter timers, timeouts, idle slow-down, last-good on failure
+  poller.ts                   per-adapter timers, hard timeout (race, so a hung adapter cannot stall), idle slow-down, last-good on failure
+  sanitise.ts                 clamps/validates every adapter result before the store sees it (adapter isolation)
   adapters/types.ts           Adapter interface
   adapters/*.ts               one file per source (demo, docker, ...); adapters/index.ts builds the enabled list
   http.ts                     Hono app (API, SSE, static)
