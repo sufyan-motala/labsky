@@ -346,13 +346,23 @@ def shell_class(command: Any) -> Optional[str]:
     return SHELL_CLASSES.get(m.group(1).lower()) if m else None
 
 
+VAULT_PATH_RE = re.compile(r"/vault/((?:[\w .+@-]+/)*[\w .+@-]+\.md)(?![\w.])")
 VAULT_FILE_TOOLS = {"read_file", "write_file", "patch"}
 
 
 def vault_target(tool: str, args: dict, index: "TargetIndex") -> Optional[str]:
     """Entity id of the vault note (or folder, for a search) a file tool touches. Local path math only: the path
     never leaves; excluded or unmounted notes are not in the graph, so they get no beam."""
-    if not index.vault_ids or not (tool in VAULT_FILE_TOOLS or tool == "search_files"):
+    if not index.vault_ids:
+        return None
+    if tool == "terminal":   # the vault is read through the shell (read_file refuses it): first note path in the command
+        cmd = args.get("command")
+        for m in VAULT_PATH_RE.finditer(cmd if isinstance(cmd, str) else ""):
+            hit = f"vault:note:{m.group(1)}"
+            if hit in index.vault_ids:
+                return hit
+        return None
+    if not (tool in VAULT_FILE_TOOLS or tool == "search_files"):
         return None
     path = args.get("path")
     if not isinstance(path, str) or "/vault/" not in path + "/":

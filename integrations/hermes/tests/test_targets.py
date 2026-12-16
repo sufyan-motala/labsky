@@ -156,7 +156,6 @@ class VaultTargetTests(unittest.TestCase):
         self.assertIsNone(self.x("read_file", path="/opt/data/vault/Private/Messages/Bob.md"))
         self.assertIsNone(self.x("read_file", path="/opt/data/vault/Knowledge/../Private/x.md"))
         self.assertIsNone(self.x("read_file", path="/opt/data/work/Sonarr.md"))
-        self.assertIsNone(self.x("terminal", command="cat /opt/data/vault/Knowledge/Sonarr.md"))
 
     def test_notes_are_not_text_match_terms(self):
         # the Sonarr NOTE must not steal beams from the sonarr container
@@ -168,3 +167,9 @@ class VaultTargetTests(unittest.TestCase):
         feed.index = self.idx
         _, t = f.phrase_for_tool(feed, "write_file", {"path": "/opt/data/vault/Knowledge/Sonarr.md", "content": "restart plex"})
         self.assertEqual(t, "vault:note:Knowledge/Sonarr.md")
+
+    def test_terminal_commands_naming_a_note_aim_at_it(self):
+        self.assertEqual(self.x("terminal", command="cat /opt/data/vault/Knowledge/Sonarr.md | head -5"), "vault:note:Knowledge/Sonarr.md")
+        self.assertEqual(self.x("terminal", command="sed -i s/a/b/ /opt/data/vault/Knowledge/Claude-Code/_Index.md"), "vault:note:Knowledge/Claude-Code/_Index.md")
+        self.assertIsNone(self.x("terminal", command="cat /opt/data/vault/Private/Messages/Bob.md"))
+        self.assertIsNone(self.x("terminal", command="ls /opt/data/vault/Knowledge"))
