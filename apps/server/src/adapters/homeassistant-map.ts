@@ -1,6 +1,6 @@
 // Home Assistant: pure mapping (GET /api/states -> entities) and the transition tracker that makes terminal lines.
 // Designed for any HA, from 5 entities to 5000: nothing assumes an integration, the summary body is useful with an
-// empty allowlist, and names (friendly_name, people) only leave this file when `showNames` is on.
+// empty allowlist, and names (friendly_name, people, text states) only leave this file when `showNames` is on.
 import { createHash } from 'node:crypto';
 import type { Entity } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
@@ -69,8 +69,22 @@ const isGone = (s: HaState): boolean => s.state === 'unavailable';
 const isContact = (s: HaState): boolean => domainOf(s.entity_id) === 'binary_sensor' && CONTACT_CLASSES.has(cls(s));
 /** Presence states are zone names ("Work", "School"): with names off they collapse to home/away. */
 const PRESENCE = new Set(['person', 'device_tracker']);
-const redact = (id: string, state: string, showNames: boolean): string =>
-  showNames || !PRESENCE.has(domainOf(id)) || ['home', 'unavailable', 'unknown'].includes(state) ? state : 'away';
+/** Free-text domains: a geocoded location or address sensor is just a string state; user-defined select options can be names too. */
+const TEXTY = new Set(['sensor', 'text', 'input_text', 'select', 'input_select']);
+/** not_home stays hidden for presence: it collapses to 'away' like any zone name. */
+const STRUCTURAL = ['home', 'on', 'off', 'unavailable', 'unknown'];
+const isNum = (v: string): boolean => v.trim() !== '' && Number.isFinite(Number(v));
+/** Text sensors the user has already tied to a fixed vocabulary (enum) or a timestamp cannot carry a place name. */
+const SAFE_TEXT_CLASSES = new Set(['enum', 'timestamp', 'date']);
+/** True when this state would reveal a name (zone, place, address) and must be hidden unless showNames is on. */
+const redacted = (s: HaState, state: string, showNames: boolean): boolean => {
+  if (showNames || STRUCTURAL.includes(state)) return false;
+  const d = domainOf(s.entity_id);
+  if (PRESENCE.has(d)) return true;
+  return TEXTY.has(d) && !isNum(state) && !SAFE_TEXT_CLASSES.has(cls(s));
+};
+const redact = (s: HaState, state: string, showNames: boolean): string =>
+  !redacted(s, state, showNames) ? state : PRESENCE.has(domainOf(s.entity_id)) ? 'away' : 'text';
 const num = (v: string): number | undefined => {
   if (v.trim() === '') return undefined;
   const n = Number(v);
@@ -143,7 +157,8 @@ function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
     parent: SUMMARY_REF,
     detail: isGone(s)
       ? 'unavailable'
-      : `${redact(s.entity_id, s.state, showNames)}${unit ? ` ${unit}` : ''}`.slice(0, 60),
+      : // a redacted text state has no meaningful unit; keep the detail from implying a measurement
+        `${redact(s, s.state, showNames)}${unit && !redacted(s, s.state, showNames) ? ` ${unit}` : ''}`.slice(0, 60),
     ...(Object.keys(metrics).length ? { metrics } : {}),
   };
 }
@@ -238,9 +253,10 @@ export class HaTracker {
     now: number,
     showNames: boolean,
   ): { level: 'info' | 'warn'; text: string } | undefined {
-    from = redact(s.entity_id, from, showNames);
-    to = redact(s.entity_id, to, showNames);
-    if (from === to) return undefined; // zone -> zone (or not_home -> zone) is invisible once redacted
+    from = redact(s, from, showNames);
+    to = redact(s, to, showNames);
+    // two different hidden strings look identical once redacted: "text → text" is noise, not activity
+    if (from === to) return undefined;
     const bad = (v: string) => v === 'unavailable' || v === 'unknown';
     if (bad(to)) return bad(from) ? undefined : { level: 'warn', text: `${who} went ${to}` };
     if (bad(from)) return { level: 'info', text: `${who} is back (${to})` };
