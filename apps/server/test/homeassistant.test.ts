@@ -268,10 +268,7 @@ test('ha: zone names never leak with showNames off', () => {
   assert.ok(!/Hometown|Pat/.test(text), text);
   assert.ok(es.some((e) => e.label === 'zone 1'));
   assert.equal(es.find((e) => e.label === 'person 1')?.detail, 'away');
-  assert.deepEqual(
-    ev.map((e) => e.text).sort(),
-    ['a device tracker: home → away', 'someone arrived home'],
-  );
+  assert.deepEqual(ev.map((e) => e.text).sort(), ['a device tracker: home → away', 'someone arrived home']);
   // with names on, the real state is shown
   assert.equal(mapHa(s, { entities: 'person.*', showNames: true })[1].detail, 'Hometown Office');
 });

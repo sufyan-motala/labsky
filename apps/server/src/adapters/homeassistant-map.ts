@@ -143,7 +143,9 @@ function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
     source: 'homeassistant',
     category: 'home',
     parent: SUMMARY_REF,
-    detail: isGone(s) ? 'unavailable' : `${redact(s.entity_id, s.state, showNames)}${unit ? ` ${unit}` : ''}`.slice(0, 60),
+    detail: isGone(s)
+      ? 'unavailable'
+      : `${redact(s.entity_id, s.state, showNames)}${unit ? ` ${unit}` : ''}`.slice(0, 60),
     ...(Object.keys(metrics).length ? { metrics } : {}),
   };
 }
