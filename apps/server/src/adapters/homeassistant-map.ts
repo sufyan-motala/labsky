@@ -76,12 +76,23 @@ const STRUCTURAL = ['home', 'on', 'off', 'unavailable', 'unknown'];
 const isNum = (v: string): boolean => v.trim() !== '' && Number.isFinite(Number(v));
 /** Text sensors the user has already tied to a fixed vocabulary (enum) or a timestamp cannot carry a place name. */
 const SAFE_TEXT_CLASSES = new Set(['enum', 'timestamp', 'date']);
+const isMeasurement = (s: HaState): boolean =>
+  cls(s) !== '' ||
+  (typeof s.attributes?.unit_of_measurement === 'string' && s.attributes.unit_of_measurement !== '') ||
+  typeof s.attributes?.state_class === 'string';
+/** Sensors whose numeric state locates the home (coordinates, postcode, phone) even with a unit attached. */
+const LOCATIONISH = /(^|[._])(latitude|longitude|lat|lon|lng|zip|zipcode|postal|postcode|phone|address)($|[._])/i;
 /** True when this state would reveal a name (zone, place, address) and must be hidden unless showNames is on. */
 const redacted = (s: HaState, state: string, showNames: boolean): boolean => {
   if (showNames || STRUCTURAL.includes(state)) return false;
   const d = domainOf(s.entity_id);
   if (PRESENCE.has(d)) return true;
-  return TEXTY.has(d) && !isNum(state) && !SAFE_TEXT_CLASSES.has(cls(s));
+  if (!TEXTY.has(d) || SAFE_TEXT_CLASSES.has(cls(s))) return false;
+  if (!isNum(state)) return true;
+  // A number is only a measurement when HA says so (device_class, unit or state_class); a bare numeric string is a zip code,
+  // a coordinate, a phone number. Entity ids that name such things are hidden even when they claim a unit (lat/lon degrees).
+  // a declared device_class (battery, power, ...) is a real measurement whatever the id says ("pixel_phone_battery")
+  return !isMeasurement(s) || (cls(s) === '' && LOCATIONISH.test(s.entity_id));
 };
 const redact = (s: HaState, state: string, showNames: boolean): string =>
   !redacted(s, state, showNames) ? state : PRESENCE.has(domainOf(s.entity_id)) ? 'away' : 'text';
@@ -140,7 +151,7 @@ function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
   const d = domainOf(s.entity_id);
   const unit =
     typeof s.attributes?.unit_of_measurement === 'string' ? (s.attributes.unit_of_measurement as string) : '';
-  const v = isGone(s) ? undefined : num(s.state);
+  const v = isGone(s) || redacted(s, s.state, showNames) ? undefined : num(s.state);
   const metrics: Record<string, number> = {};
   if (v !== undefined) {
     metrics.value = v;

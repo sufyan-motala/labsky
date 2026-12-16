@@ -330,3 +330,61 @@ test('ha: select options (user-defined names) are hidden with showNames off', ()
   assert.ok(!/Sample|Other/.test(text), text);
   assert.equal(mapHa(s, off)[1].detail, 'text');
 });
+
+test('ha: numeric-looking text (zip, coordinates, phone) is hidden with showNames off; real measurements stay', () => {
+  const s: HaState[] = [
+    { entity_id: 'sensor.zip', state: '90210', attributes: {} },
+    { entity_id: 'sensor.lat', state: '37.7749', attributes: { unit_of_measurement: '°' } },
+    { entity_id: 'sensor.home_longitude', state: '-122.4194', attributes: { state_class: 'measurement' } },
+    { entity_id: 'sensor.temp', state: '21.5', attributes: { device_class: 'temperature', unit_of_measurement: '°C' } },
+    { entity_id: 'sensor.count', state: '7', attributes: { state_class: 'total' } },
+  ];
+  const off = { entities: 'sensor.*', showNames: false };
+  const es = mapHa(s, off);
+  const text = JSON.stringify(es);
+  assert.ok(!/90210|37\.7749|122\.4194/.test(text), text);
+  const bodies = es.slice(1);
+  assert.equal(bodies.filter((e) => e.detail === 'text').length, 3);
+  assert.ok(
+    bodies.every((e) => e.detail !== 'text' || e.metrics === undefined),
+    'no metric for a hidden number',
+  );
+  assert.equal(bodies.find((e) => e.detail === '21.5 °C')?.metrics?.temp, 21.5);
+  assert.equal(bodies.find((e) => e.detail === '7')?.metrics?.value, 7);
+
+  // changes to hidden numbers never reach the terminal
+  const t = new HaTracker();
+  t.update(s, off, 0);
+  const next = structuredClone(s);
+  next[0].state = '10001';
+  next[1].state = '40.7128';
+  const ev = t.update(next, off, 1000);
+  assert.ok(!/10001|40\.7128/.test(JSON.stringify(ev)));
+
+  // opt-in shows them
+  const on = mapHa(s, { entities: 'sensor.*', showNames: true });
+  assert.ok(on.some((e) => e.detail === '90210'));
+});
+
+test('ha: location-ish ids hide numbers whatever the separator; classed measurements with such words in the id stay', () => {
+  const unit = { unit_of_measurement: '°' };
+  const s: HaState[] = [
+    { entity_id: 'sensor.home_lat', state: '37.7749', attributes: unit },
+    { entity_id: 'sensor.gps_lon', state: '-122.4194', attributes: unit },
+    { entity_id: 'sensor.phone_lng', state: '-122.4194', attributes: unit },
+    {
+      entity_id: 'sensor.pixel_phone_battery_level',
+      state: '81',
+      attributes: { device_class: 'battery', unit_of_measurement: '%' },
+    },
+    { entity_id: 'sensor.zipato_hub_signal', state: '55', attributes: { unit_of_measurement: '%' } },
+  ];
+  const off = { entities: 'sensor.*', showNames: false };
+  const es = mapHa(s, off);
+  assert.ok(!/37\.7749|122\.4194/.test(JSON.stringify(es)));
+  assert.equal(es.filter((e) => e.detail === 'text').length, 3);
+  assert.equal(es.find((e) => e.detail === '81 %')?.metrics?.value, 81);
+  assert.equal(es.find((e) => e.detail === '55 %')?.metrics?.value, 55);
+  // showNames on: coordinates are the user's choice
+  assert.ok(mapHa(s, { entities: 'sensor.*', showNames: true }).some((e) => e.metrics?.value === 37.7749));
+});
