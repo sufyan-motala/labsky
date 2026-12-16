@@ -375,6 +375,7 @@ test('numeric env: valid values are honoured', async () => {
 });
 
 test('LABSKY_EVENT_MAX_AGE_HOURS: negative, zero and junk fall back to 24 (a negative age would drop every event)', async () => {
-  for (const v of ['-5', '0', 'abc', '']) assert.equal((await load({ LABSKY_EVENT_MAX_AGE_HOURS: v })).eventMaxAgeHours, 24, v);
+  for (const v of ['-5', '0', 'abc', ''])
+    assert.equal((await load({ LABSKY_EVENT_MAX_AGE_HOURS: v })).eventMaxAgeHours, 24, v);
   assert.equal((await load({ LABSKY_EVENT_MAX_AGE_HOURS: '6' })).eventMaxAgeHours, 6);
 });

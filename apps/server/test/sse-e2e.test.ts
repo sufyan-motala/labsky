@@ -53,7 +53,9 @@ class StreamClient {
 
   static async open(base: string): Promise<StreamClient> {
     const c = new StreamClient();
-    c.res = await fetch(`${base}/api/stream`, { signal: AbortSignal.any([c.ac.signal, AbortSignal.timeout(WAIT_MS * 3)]) });
+    c.res = await fetch(`${base}/api/stream`, {
+      signal: AbortSignal.any([c.ac.signal, AbortSignal.timeout(WAIT_MS * 3)]),
+    });
     void c.pump();
     return c;
   }
@@ -165,14 +167,25 @@ test('SSE e2e: snapshot first, then upsert/patch deltas, then a fresh snapshot o
     assert.deepEqual(snap.entities.map((e) => e.id).sort(), ['fixture:alpha', 'fixture:beta']);
 
     // (2a) a brand-new entity arrives as an upsert
-    s.store.applyResult('fixture', [host('fixture:alpha', 'alpha'), host('fixture:beta', 'beta'), host('fixture:gamma', 'gamma')]);
+    s.store.applyResult('fixture', [
+      host('fixture:alpha', 'alpha'),
+      host('fixture:beta', 'beta'),
+      host('fixture:gamma', 'gamma'),
+    ]);
     const d1 = JSON.parse((await a.next((m) => m.event === 'delta')).data) as Delta;
     assert.ok(d1.rev > snap.rev);
-    assert.deepEqual(d1.upsert?.map((e) => e.id), ['fixture:gamma']);
+    assert.deepEqual(
+      d1.upsert?.map((e) => e.id),
+      ['fixture:gamma'],
+    );
     assert.equal(d1.patch, undefined);
 
     // (2b) a change to a known entity arrives as a field-level patch
-    s.store.applyResult('fixture', [host('fixture:alpha', 'alpha', 'warn'), host('fixture:beta', 'beta'), host('fixture:gamma', 'gamma')]);
+    s.store.applyResult('fixture', [
+      host('fixture:alpha', 'alpha', 'warn'),
+      host('fixture:beta', 'beta'),
+      host('fixture:gamma', 'gamma'),
+    ]);
     const d2 = JSON.parse((await a.next((m) => m.event === 'delta')).data) as Delta;
     assert.ok(d2.rev > d1.rev);
     assert.equal(d2.upsert, undefined);
@@ -234,7 +247,10 @@ test('SSE e2e: a client that stops reading is cut off once its backlog passes MA
       await fast.next((m) => m.event === 'delta');
     }
     assert.equal(s.store.watchers, 1, 'only the slow client was dropped');
-    assert.ok(sent > MAX_BACKLOG, `dropped after ${sent} deltas, which is more than the cap of ${MAX_BACKLOG} (buffers absorbed some)`);
+    assert.ok(
+      sent > MAX_BACKLOG,
+      `dropped after ${sent} deltas, which is more than the cap of ${MAX_BACKLOG} (buffers absorbed some)`,
+    );
 
     // The healthy client is unaffected and still live.
     s.store.applyResult('fixture', [host('fixture:alpha', 'alpha', 'warn'), host('fixture:beta', 'beta')]);
