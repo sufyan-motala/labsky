@@ -67,6 +67,10 @@ const cls = (s: HaState): string => String(s.attributes?.device_class ?? '');
 const isNoisy = (s: HaState): boolean => NOISY.has(domainOf(s.entity_id));
 const isGone = (s: HaState): boolean => s.state === 'unavailable';
 const isContact = (s: HaState): boolean => domainOf(s.entity_id) === 'binary_sensor' && CONTACT_CLASSES.has(cls(s));
+/** Presence states are zone names ("Work", "School"): with names off they collapse to home/away. */
+const PRESENCE = new Set(['person', 'device_tracker']);
+const redact = (id: string, state: string, showNames: boolean): string =>
+  showNames || !PRESENCE.has(domainOf(id)) || ['home', 'unavailable', 'unknown'].includes(state) ? state : 'away';
 const num = (v: string): number | undefined => {
   if (v.trim() === '') return undefined;
   const n = Number(v);
@@ -137,7 +141,9 @@ function mapAllowed(s: HaState, n: number, showNames: boolean): Entity {
     source: 'homeassistant',
     category: 'home',
     parent: SUMMARY_REF,
-    detail: isGone(s) ? 'unavailable' : `${s.state}${unit ? ` ${unit}` : ''}`.slice(0, 60),
+    detail: isGone(s)
+      ? 'unavailable'
+      : `${redact(s.entity_id, s.state, showNames)}${unit ? ` ${unit}` : ''}`.slice(0, 60),
     ...(Object.keys(metrics).length ? { metrics } : {}),
   };
 }
@@ -169,7 +175,7 @@ export function mapHa(all: HaState[], opts: HaOpts): Entity[] {
   }
   if (lights.length) metrics.lightsOn = lights.filter((s) => s.state === 'on').length;
   if (contacts.length) metrics.openContacts = contacts.filter((s) => s.state === 'on').length;
-  if (wattSensors) metrics.power = Math.round(watts);
+  if (wattSensors && Number.isFinite(watts)) metrics.power = Math.round(watts);
   if (autos.length) metrics.automations = autos.filter((s) => s.state === 'on').length;
 
   const sick = unavailable >= 5 && unavailable / Math.max(total, 1) > 0.25;
@@ -230,7 +236,11 @@ export class HaTracker {
     to: string,
     who: string,
     now: number,
+    showNames: boolean,
   ): { level: 'info' | 'warn'; text: string } | undefined {
+    from = redact(s.entity_id, from, showNames);
+    to = redact(s.entity_id, to, showNames);
+    if (from === to) return undefined; // zone -> zone (or not_home -> zone) is invisible once redacted
     const bad = (v: string) => v === 'unavailable' || v === 'unknown';
     if (bad(to)) return bad(from) ? undefined : { level: 'warn', text: `${who} went ${to}` };
     if (bad(from)) return { level: 'info', text: `${who} is back (${to})` };
@@ -291,7 +301,7 @@ export class HaTracker {
       } else if (d === 'automation' && now_.triggered && old.triggered !== now_.triggered) {
         push(id, 'info', opts.showNames ? `automation ${name(s, '')} triggered` : 'an automation triggered');
       } else if (old.state !== now_.state) {
-        const line = this.generic(s, old.state, now_.state, name(s, `a ${d.replace(/_/g, ' ')}`), now);
+        const line = this.generic(s, old.state, now_.state, name(s, `a ${d.replace(/_/g, ' ')}`), now, opts.showNames);
         if (line) lines.push(line);
       }
     }
