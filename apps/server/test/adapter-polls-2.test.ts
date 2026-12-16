@@ -34,7 +34,8 @@ function stubFetch(t: { after: (fn: () => void) => void }, handler: Handler) {
   t.after(() => m.mock.restore());
   return seen;
 }
-const header = (init: RequestInit | undefined, name: string) => (init?.headers as Record<string, string> | undefined)?.[name];
+const header = (init: RequestInit | undefined, name: string) =>
+  (init?.headers as Record<string, string> | undefined)?.[name];
 
 // ---------- Home Assistant ----------
 const haCfg: Config['homeassistant'] = {
@@ -105,7 +106,11 @@ test('homeassistant poll: failures throw short errors without the token or URL',
   const cases: [string, Handler, RegExp][] = [
     ['HTTP 401', () => json({ message: `bad ${TOKEN}` }, 401), /^homeassistant: HTTP 401$/],
     ['HTTP 500', () => json('boom', 500), /^homeassistant: HTTP 500$/],
-    ['HTML instead of JSON', () => new Response('<html>login</html>', { status: 200 }), /^homeassistant: response is not JSON$/],
+    [
+      'HTML instead of JSON',
+      () => new Response('<html>login</html>', { status: 200 }),
+      /^homeassistant: response is not JSON$/,
+    ],
     ['truncated JSON', () => new Response('[{"entity_id":', { status: 200 }), /^homeassistant: response is not JSON$/],
     ['connection refused', () => Promise.reject(netError('ECONNREFUSED')), /^homeassistant: ECONNREFUSED$/],
   ];
@@ -135,17 +140,23 @@ const unCfg: Config['unraid'] = { url: 'http://tower.example.test/', apiKey: TOK
 const queryOf = (init?: RequestInit) => String((JSON.parse(String(init?.body)) as { query: string }).query);
 
 /** Routes by which optional document was sent: the main array query is the fallthrough. */
-const unRoute = (over: { vms?: Handler; extras?: Handler; parity?: Handler; main?: Handler } = {}): Handler => (u, init) => {
-  const q = queryOf(init);
-  if (q.includes('parityHistory')) return (over.parity ?? (() => json({ data: { parityHistory: [] } })))(u, init);
-  if (q.includes('vms')) {
-    return (over.vms ?? (() => json({ data: { vms: { domains: [{ id: 'vm-1', name: 'Example VM', state: 'RUNNING' }] } } })))(u, init);
-  }
-  if (q.includes('shareMoverActive')) {
-    return (over.extras ?? (() => json({ data: { vars: { shareMoverActive: false }, shares: [], notifications: null } })))(u, init);
-  }
-  return (over.main ?? (() => json({ data: JSON.parse(raw('unraid-array.json')) })))(u, init);
-};
+const unRoute =
+  (over: { vms?: Handler; extras?: Handler; parity?: Handler; main?: Handler } = {}): Handler =>
+  (u, init) => {
+    const q = queryOf(init);
+    if (q.includes('parityHistory')) return (over.parity ?? (() => json({ data: { parityHistory: [] } })))(u, init);
+    if (q.includes('vms')) {
+      return (
+        over.vms ?? (() => json({ data: { vms: { domains: [{ id: 'vm-1', name: 'Example VM', state: 'RUNNING' }] } } }))
+      )(u, init);
+    }
+    if (q.includes('shareMoverActive')) {
+      return (
+        over.extras ?? (() => json({ data: { vars: { shareMoverActive: false }, shares: [], notifications: null } }))
+      )(u, init);
+    }
+    return (over.main ?? (() => json({ data: JSON.parse(raw('unraid-array.json')) })))(u, init);
+  };
 
 test('unraid poll: array fixture -> host + disks (+ VM), POST /graphql with the key as a header only', async (t) => {
   const seen = stubFetch(t, unRoute());
@@ -216,10 +227,16 @@ test('unraid poll: empty payloads throw clear errors (the poller keeps last good
     ['200 with GraphQL errors', () => json({ errors: [{ message: 'Invalid API key' }] }), /^unraid: Invalid API key$/],
     ['200 with empty object', () => json({}), /^unraid: empty response$/],
     ['array null', () => json({ data: { server: { name: 'tower' }, array: null } }), /^unraid: empty response$/],
-    ['array without a server name', () => json({ data: { array: { state: 'STARTED' } } }), /^unraid: server has no name$/],
+    [
+      'array without a server name',
+      () => json({ data: { array: { state: 'STARTED' } } }),
+      /^unraid: server has no name$/,
+    ],
   ];
   for (const [name, main, want] of cases) {
-    const m = mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => unRoute({ main })(new URL(String(input)), init));
+    const m = mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) =>
+      unRoute({ main })(new URL(String(input)), init),
+    );
     try {
       await assert.rejects(unraidAdapter(unCfg).poll(sig()), (e: Error) => {
         assert.match(e.message, want, name);
@@ -235,7 +252,11 @@ test('unraid poll: HTTP errors, HTML, bad JSON and network failures never carry 
   const cases: [string, Handler, RegExp][] = [
     ['HTTP 401', () => json({ error: `bad key ${TOKEN}` }, 401), /^unraid: HTTP 401$/],
     ['HTTP 502', () => json('bad gateway', 502), /^unraid: HTTP 502$/],
-    ['HTML instead of JSON', () => new Response('<html>login</html>', { status: 200 }), /^unraid: response is not JSON$/],
+    [
+      'HTML instead of JSON',
+      () => new Response('<html>login</html>', { status: 200 }),
+      /^unraid: response is not JSON$/,
+    ],
     ['truncated JSON', () => new Response('{"data":', { status: 200 }), /^unraid: response is not JSON$/],
     ['connection refused', () => Promise.reject(netError('ECONNREFUSED')), /^unraid: ECONNREFUSED$/],
     ['DNS failure', () => Promise.reject(netError('ENOTFOUND')), /^unraid: ENOTFOUND$/],
