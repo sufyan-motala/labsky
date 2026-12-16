@@ -36,9 +36,16 @@ function stubFetch(t: { after: (fn: () => void) => void }, handler: Handler) {
 const netError = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
 // ---------- SABnzbd ----------
-const sabCfg: Config['sabnzbd'] = { url: 'http://sab.example.test:8080/', apiKey: KEY, showNames: false, intervalMs: 10000 };
-const sabRoute = (queue: string, history: string): Handler => (u) =>
-  u.searchParams.get('mode') === 'queue' ? json(raw(`sabnzbd/${queue}`)) : json(raw(`sabnzbd/${history}`));
+const sabCfg: Config['sabnzbd'] = {
+  url: 'http://sab.example.test:8080/',
+  apiKey: KEY,
+  showNames: false,
+  intervalMs: 10000,
+};
+const sabRoute =
+  (queue: string, history: string): Handler =>
+  (u) =>
+    u.searchParams.get('mode') === 'queue' ? json(raw(`sabnzbd/${queue}`)) : json(raw(`sabnzbd/${history}`));
 
 test('sabnzbd poll: queue + history fixtures -> one service, events once, key only in the request', async (t) => {
   const urls = stubFetch(t, sabRoute('queue-busy.json', 'history.json'));
@@ -61,9 +68,17 @@ test('sabnzbd poll: queue + history fixtures -> one service, events once, key on
 
 test('sabnzbd poll: failures throw short errors that never contain the key or URL', async () => {
   const cases: [string, Handler, RegExp][] = [
-    ['bad key answered with HTTP 200', () => json({ status: false, error: 'API Key Incorrect' }), /^sabnzbd: API Key Incorrect$/],
+    [
+      'bad key answered with HTTP 200',
+      () => json({ status: false, error: 'API Key Incorrect' }),
+      /^sabnzbd: API Key Incorrect$/,
+    ],
     ['HTTP 500', () => json('boom', 500), /^sabnzbd: HTTP 500$/],
-    ['HTML instead of JSON', () => new Response('<html>login</html>', { status: 200 }), /^sabnzbd: response is not JSON$/],
+    [
+      'HTML instead of JSON',
+      () => new Response('<html>login</html>', { status: 200 }),
+      /^sabnzbd: response is not JSON$/,
+    ],
     ['200 without a queue', () => json({}), /^sabnzbd: no queue in response$/],
     ['connection refused', () => Promise.reject(netError('ECONNREFUSED')), /^sabnzbd: ECONNREFUSED$/],
     ['overlong upstream error is truncated', () => json({ status: false, error: 'x'.repeat(500) }), /^sabnzbd: x{80}$/],
@@ -105,7 +120,10 @@ const scrCfg: Config['scrutiny'] = { url: 'http://scrutiny.example.test:8080', h
 test('scrutiny poll: summary fixture -> disks parented to the configured host; hits /api/summary', async (t) => {
   const urls = stubFetch(t, () => json(raw('scrutiny/summary.json')));
   const r = await scrutinyAdapter(scrCfg).poll(sig());
-  assert.deepEqual(urls.map((u) => u.pathname), ['/api/summary']);
+  assert.deepEqual(
+    urls.map((u) => u.pathname),
+    ['/api/summary'],
+  );
   assert.ok(r.entities.length > 0);
   for (const e of r.entities) {
     assert.equal(e.kind, 'disk');
@@ -164,14 +182,21 @@ test('scrutiny poll: a drive turning failing then recovering emits one line each
 });
 
 // ---------- Docker (tcp socket-proxy path, stubbed fetch) ----------
-const dockCfg: Config['docker'] = { enabled: true, url: 'http://docker-proxy.example.test:2375', socket: '', intervalMs: 10000 };
-const dockRoute = (over: Record<string, Handler> = {}): Handler => (u) => {
-  for (const [prefix, h] of Object.entries(over)) if (u.pathname.startsWith(prefix)) return h(u);
-  if (u.pathname === '/info') return json(raw('docker-info.json'));
-  if (u.pathname === '/containers/json') return json(raw('docker-containers.json'));
-  if (u.pathname.endsWith('/stats')) return json(raw('docker-stats-1.json'));
-  return json('', 404);
+const dockCfg: Config['docker'] = {
+  enabled: true,
+  url: 'http://docker-proxy.example.test:2375',
+  socket: '',
+  intervalMs: 10000,
 };
+const dockRoute =
+  (over: Record<string, Handler> = {}): Handler =>
+  (u) => {
+    for (const [prefix, h] of Object.entries(over)) if (u.pathname.startsWith(prefix)) return h(u);
+    if (u.pathname === '/info') return json(raw('docker-info.json'));
+    if (u.pathname === '/containers/json') return json(raw('docker-containers.json'));
+    if (u.pathname.endsWith('/stats')) return json(raw('docker-stats-1.json'));
+    return json('', 404);
+  };
 
 test('docker poll: info + containers + stats fixtures -> host, stacks and containers; GET only', async (t) => {
   const seen: string[] = [];
@@ -189,11 +214,22 @@ test('docker poll: info + containers + stats fixtures -> host, stacks and contai
   assert.equal(r.entities.length, 1 + 2 + 6, 'host + 2 compose stacks + 6 containers');
   // only running containers are asked for stats (a4 exited, a6 restarting)
   const statCalls = seen.filter((p) => p.endsWith('/stats')).sort();
-  assert.deepEqual(statCalls, ['/containers/a1/stats', '/containers/a2/stats', '/containers/a3/stats', '/containers/a5/stats']);
+  assert.deepEqual(statCalls, [
+    '/containers/a1/stats',
+    '/containers/a2/stats',
+    '/containers/a3/stats',
+    '/containers/a5/stats',
+  ]);
 });
 
 test('docker poll: one container whose stats fail never fails the poll', async (t) => {
-  stubFetch(t, dockRoute({ '/containers/a2/stats': () => json('gone', 404), '/containers/a3/stats': () => new Response('{oops', { status: 200 }) }));
+  stubFetch(
+    t,
+    dockRoute({
+      '/containers/a2/stats': () => json('gone', 404),
+      '/containers/a3/stats': () => new Response('{oops', { status: 200 }),
+    }),
+  );
   const r = await dockerAdapter(dockCfg).poll(sig());
   assert.equal(r.entities.length, 9);
 });
@@ -201,7 +237,10 @@ test('docker poll: one container whose stats fail never fails the poll', async (
 test('docker poll: no containers -> just the host', async (t) => {
   stubFetch(t, dockRoute({ '/containers/json': () => json([]) }));
   const r = await dockerAdapter(dockCfg).poll(sig());
-  assert.deepEqual(r.entities.map((e) => e.id), ['docker:box']);
+  assert.deepEqual(
+    r.entities.map((e) => e.id),
+    ['docker:box'],
+  );
 });
 
 test('docker poll: failures are plain errors (HTTP status, connection code, bad JSON)', async (t) => {
