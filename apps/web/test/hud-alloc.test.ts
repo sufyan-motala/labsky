@@ -122,7 +122,10 @@ export async function setup() {
   ents.set('h1', ent('h1', 'host', { metrics: { cpu: 0.4, mem: 0.6, temp: 55 } }));
   ents.set('h2', ent('h2', 'host', { metrics: { cpu: 0.2, mem: 0.3 } }));
   for (let i = 0; i < 20; i++) ents.set('s' + i, ent('s' + i, 'service', { parent: 'h1', metrics: { dl: 100 } }));
-  const sources: SourceStatus[] = [{ id: 'a', label: 'A', ok: true } as SourceStatus, { id: 'b', ok: false, error: 'x' } as SourceStatus];
+  const sources: SourceStatus[] = [
+    { id: 'a', label: 'A', ok: true } as SourceStatus,
+    { id: 'b', ok: false, error: 'x' } as SourceStatus,
+  ];
   const store = { entities: ents, sources, site: 'lab', tz: 'UTC' };
   const hud = new Hud(store as never);
   hud.layout();
@@ -221,5 +224,7 @@ if (process.env.BENCH) {
   c.writes = 0;
   const h0 = process.memoryUsage().heapUsed;
   for (let i = 0; i < 2000; i++) tick(hud);
-  console.log(`BENCH ticks=2000 writes=${c.writes} heapBytes/tick=${((process.memoryUsage().heapUsed - h0) / 2000).toFixed(0)}`);
+  console.log(
+    `BENCH ticks=2000 writes=${c.writes} heapBytes/tick=${((process.memoryUsage().heapUsed - h0) / 2000).toFixed(0)}`,
+  );
 }
