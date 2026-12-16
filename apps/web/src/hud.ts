@@ -20,11 +20,20 @@ const $ = (id: string): HTMLElement => {
 };
 const MAX_LINES = 40;
 
-function line(l: Element, x1: number, y1: number, x2: number, y2: number): void {
-  l.setAttribute('x1', x1.toFixed(1));
-  l.setAttribute('y1', y1.toFixed(1));
-  l.setAttribute('x2', x2.toFixed(1));
-  l.setAttribute('y2', y2.toFixed(1));
+/** The leader is two stacked lines (outline + stroke) with identical geometry: format each number once, write both. */
+function line2(a: Element, b: Element, x1: number, y1: number, x2: number, y2: number): void {
+  const s1 = x1.toFixed(1);
+  const t1 = y1.toFixed(1);
+  const s2 = x2.toFixed(1);
+  const t2 = y2.toFixed(1);
+  a.setAttribute('x1', s1);
+  a.setAttribute('y1', t1);
+  a.setAttribute('x2', s2);
+  a.setAttribute('y2', t2);
+  b.setAttribute('x1', s1);
+  b.setAttribute('y1', t1);
+  b.setAttribute('x2', s2);
+  b.setAttribute('y2', t2);
 }
 
 function setText(el: HTMLElement, s: string): void {
@@ -78,6 +87,12 @@ export class Hud {
   private lastX = -1;
   private lastY = -1;
   private lastR = -1;
+  /** Last values written by place(): numbers that did not change are not re-formatted or re-written (same output). */
+  private wRing = -1;
+  private wCx = NaN;
+  private wCy = NaN;
+  private wAx = NaN;
+  private wAy = NaN;
   /** Most recent event per target, so the spotlight card can say *why* something is lit up. */
   private lastEvent = new Map<string, LabEvent>();
   private cardW = 300;
@@ -158,15 +173,17 @@ export class Hud {
     let g = this.tags.get(id);
     if (!g) {
       let el = document.getElementById(id);
+      if (!el && !on) return;
+      // Reserve the placer slot before touching the DOM: when it is full nothing is created (an element made first
+      // was orphaned, and made again every frame).
+      const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
+      if (i < 0) return;
       if (!el) {
-        if (!on) return;
         el = document.createElement('div');
         el.id = id;
         el.className = 'tag host';
         $('stage').append(el);
       }
-      const i = this.placer.add(pri ?? TAG_PRI[id] ?? 1);
-      if (i < 0) return;
       g = { el, i, vis: false, pick: -1, dx: 0, dy: 0, px: -1e4, py: -1e4 };
       this.tags.set(id, g);
       this.tagList.push(g);
@@ -427,6 +444,7 @@ export class Hud {
     this.card.classList.toggle('on', this.cardOn);
     this.lead.classList.toggle('on', this.cardOn);
     this.lastX = this.lastY = -1;
+    this.wRing = this.wCx = this.wCy = this.wAx = this.wAy = NaN; // leader/card may have been moved while off
     this.cardCls = ''; // classes were just toggled directly
     this.refreshCard();
   }
@@ -488,11 +506,20 @@ export class Hud {
     }
     this.cardX = cx;
     this.cardY = cy;
-    this.card.style.transform = `translate3d(${Math.round(cx)}px,${Math.round(cy)}px,0)`;
+    const rx = Math.round(cx);
+    const ry = Math.round(cy);
+    if (rx !== this.wCx || ry !== this.wCy) {
+      this.wCx = rx;
+      this.wCy = ry;
+      this.card.style.transform = `translate3d(${rx}px,${ry}px,0)`;
+    }
     const sx = x.toFixed(1);
     const sy = y.toFixed(1);
-    this.leadC.setAttribute('r', ring.toFixed(1));
-    this.leadO.setAttribute('r', (ring + 7).toFixed(1));
+    if (ring !== this.wRing) {
+      this.wRing = ring;
+      this.leadC.setAttribute('r', ring.toFixed(1));
+      this.leadO.setAttribute('r', (ring + 7).toFixed(1));
+    }
     this.leadC.setAttribute('cx', sx);
     this.leadC.setAttribute('cy', sy);
     this.leadO.setAttribute('cx', sx);
@@ -501,10 +528,13 @@ export class Hud {
     const ax = cx + cw / 2 < x ? cx + cw : cx;
     const ay = cy + ch / 2 < y ? cy + ch : cy;
     const ang = Math.atan2(ay - y, ax - x);
-    line(this.leadU, x + Math.cos(ang) * (ring + 7), y + Math.sin(ang) * (ring + 7), ax, ay);
-    line(this.leadL, x + Math.cos(ang) * (ring + 7), y + Math.sin(ang) * (ring + 7), ax, ay);
-    this.leadD.setAttribute('cx', ax.toFixed(1));
-    this.leadD.setAttribute('cy', ay.toFixed(1));
+    line2(this.leadU, this.leadL, x + Math.cos(ang) * (ring + 7), y + Math.sin(ang) * (ring + 7), ax, ay);
+    if (ax !== this.wAx || ay !== this.wAy) {
+      this.wAx = ax;
+      this.wAy = ay;
+      this.leadD.setAttribute('cx', ax.toFixed(1));
+      this.leadD.setAttribute('cy', ay.toFixed(1));
+    }
   }
 
   /** No-WebGL fallback: a calm grid of host tiles. */
