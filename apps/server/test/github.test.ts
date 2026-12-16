@@ -24,7 +24,7 @@ test('github: repo entity is a weak service with metrics; failing default-branch
   assert.equal(e.id, 'github:example-owner/widget');
   assert.equal(e.kind, 'service');
   assert.equal(e.weak, true);
-  assert.deepEqual(e.keys, ['app:github-widget']);
+  assert.deepEqual(e.keys, ['app:github-example-owner/widget']);
   assert.equal(e.category, 'infra');
   // CI: latest completed main run failed (feature-branch success and in-progress run are ignored); Docs passed
   assert.deepEqual(e.metrics, { openPrs: 1, failingRuns: 1, stars: 42 });
@@ -45,6 +45,21 @@ test('github: candidate lines for runs, PRs, releases (titles on public repos on
   assert.ok(!texts.some((t) => /in_progress|#101/.test(t)));
   const priv = repoCandidates({ ...data(), repo: { ...fx('repo.json'), private: true } }).map((c) => c.ev.text);
   assert.ok(priv.includes('widget PR #12 opened'));
+  assert.ok(priv.includes('widget CI: workflow failed'));
+  assert.ok(priv.includes('widget release published'));
+  assert.ok(!priv.some((t) => /main|feature|v1\.2\.0|Add the thing/.test(t)));
+  const opt = repoCandidates({ ...data(), repo: { ...fx('repo.json'), private: true } }, { showPrivate: true }).map(
+    (c) => c.ev.text,
+  );
+  assert.ok(opt.includes('widget CI: CI failed on main'));
+  assert.ok(opt.includes('widget release v1.2.0 published'));
+  assert.ok(opt.includes('widget PR #12 opened: Add the thing'));
+});
+
+test('github: same-named repos of different owners get distinct stitching keys', () => {
+  const a = mapRepo(data());
+  const b = mapRepo({ ...data(), repo: { ...fx('repo.json'), full_name: 'other-owner/widget' } });
+  assert.notDeepEqual(a.keys, b.keys);
 });
 
 test('github: first poll seeds 3 newest with real ts; later polls only new ones', () => {
@@ -111,7 +126,7 @@ test('github: ETag revalidation (304 serves the cache), token sent only as beare
       : json(route(url)),
   );
   try {
-    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1 });
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1, showPrivate: false });
     const got: NewEvent[] = [];
     a.start?.((e) => got.push(e));
     const r1 = await a.poll(new AbortController().signal);
@@ -136,7 +151,7 @@ test('github: rate limit keeps last good, backs off without fetching, never thro
       : json(route(url)),
   );
   try {
-    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1 });
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1, showPrivate: false });
     const r1 = await a.poll(new AbortController().signal);
     limited = true;
     // the cached etags are sent -> a 403 limit response while revalidating
@@ -154,7 +169,7 @@ test('github: rate limit keeps last good, backs off without fetching, never thro
 test('github: low remaining triggers back off after a successful poll; no-token error never leaks', async () => {
   const s = stubFetch((url) => json(route(url), { 'x-ratelimit-remaining': '2' }));
   try {
-    const a = githubAdapter({ repos: 'example-owner/widget', token: 'sekrit', intervalMs: 1 });
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'sekrit', intervalMs: 1, showPrivate: false });
     await a.poll(new AbortController().signal);
     const n = s.urls.length;
     await a.poll(new AbortController().signal);
@@ -164,7 +179,7 @@ test('github: low remaining triggers back off after a successful poll; no-token 
   }
   const s2 = stubFetch(() => new Response('{}', { status: 404 }));
   try {
-    const a = githubAdapter({ repos: 'example-owner/gone', token: 'sekrit', intervalMs: 1 });
+    const a = githubAdapter({ repos: 'example-owner/gone', token: 'sekrit', intervalMs: 1, showPrivate: false });
     await assert.rejects(
       a.poll(new AbortController().signal),
       (e: Error) => /not found/.test(e.message) && !/sekrit/.test(e.message),
@@ -177,7 +192,7 @@ test('github: low remaining triggers back off after a successful poll; no-token 
 test('github: rate limited with nothing cached throws a clear error', async () => {
   const s = stubFetch(() => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }));
   try {
-    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1 });
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1, showPrivate: false });
     await assert.rejects(a.poll(new AbortController().signal), /rate limited/);
   } finally {
     s.restore();

@@ -143,6 +143,8 @@ export const config = {
   github: {
     repos: env.LABSKY_GITHUB_REPOS ?? '',
     token: env.LABSKY_GITHUB_TOKEN ?? '',
+    /** off: branch, tag, workflow and PR text from private repos never reaches the wall */
+    showPrivate: flag(env.LABSKY_GITHUB_SHOW_PRIVATE),
     intervalMs: ms(env.LABSKY_GITHUB_INTERVAL, 120000),
   },
   /** wg-easy (WireGuard): peers and transfer. Auth is whatever wg-easy needs (basic user+password, or an API key). */

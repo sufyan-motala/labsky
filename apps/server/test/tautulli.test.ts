@@ -37,6 +37,19 @@ test('tautulli: streams, transcodes and bandwidth (kbit/s -> bytes/s)', () => {
   assert.equal(mapTautulli({ ...busy, stream_count: '1', stream_count_transcode: 0 }).entity.detail, '1 stream');
 });
 
+test('tautulli: non-finite bandwidth never reaches metrics or edges', () => {
+  const bad = {
+    ...busy,
+    total_bandwidth: Number.POSITIVE_INFINITY,
+    wan_bandwidth: Number.NaN,
+    sessions: (busy.sessions ?? []).map((s) => ({ ...s, bandwidth: 'Infinity', location: 'wan' })),
+  };
+  const { entity, edges, streams } = mapTautulli(bad);
+  assert.equal(entity.metrics?.tx, 0);
+  for (const e of streams) assert.equal(e.metrics?.tx, 0);
+  for (const e of edges) assert.ok(Number.isFinite(e.rate ?? 0));
+});
+
 test('tautulli: start/stop events carry no user or title by default', () => {
   const { sessions } = mapTautulli(busy);
   assert.deepEqual(sessionEvents(undefined, sessions, false), [], 'first poll is the baseline');

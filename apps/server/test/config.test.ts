@@ -254,6 +254,8 @@ test('keyless probes and komodo (+ LABSKY_KOMODO_HOSTS), github, agents', async 
     intervalMs: 15000,
   });
   assert.deepEqual([c.github.repos, c.github.token], ['a/b,c/d', 'gt']);
+  assert.equal(c.github.showPrivate, false);
+  assert.equal((await load({ LABSKY_GITHUB_SHOW_PRIVATE: '1' })).github.showPrivate, true);
   assert.equal(c.agents, 'jarvis@~atlas,ci@host:build');
 });
 
