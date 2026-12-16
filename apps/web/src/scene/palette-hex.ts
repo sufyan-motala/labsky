@@ -7,7 +7,7 @@
 /** CSS custom property name (without `--`) -> colour. */
 export const CSS_COLORS = {
   bg: '#02040a',
-  faint: '#38445a',
+  faint: '#6f83a6', // >= 4.5:1 on the darkest and the brightest stage backdrop (test/contrast.test.ts)
   accent: '#7fd8ff',
   ok: '#5fe0a8',
   warn: '#ffb547',
