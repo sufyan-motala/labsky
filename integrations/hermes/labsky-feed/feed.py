@@ -346,8 +346,32 @@ def shell_class(command: Any) -> Optional[str]:
     return SHELL_CLASSES.get(m.group(1).lower()) if m else None
 
 
+VAULT_FILE_TOOLS = {"read_file", "write_file", "patch"}
+
+
+def vault_target(tool: str, args: dict, index: "TargetIndex") -> Optional[str]:
+    """Entity id of the vault note (or folder, for a search) a file tool touches. Local path math only: the path
+    never leaves; excluded or unmounted notes are not in the graph, so they get no beam."""
+    if not index.vault_ids or not (tool in VAULT_FILE_TOOLS or tool == "search_files"):
+        return None
+    path = args.get("path")
+    if not isinstance(path, str) or "/vault/" not in path + "/":
+        return None
+    rel = (path + "/").split("/vault/", 1)[1].rstrip("/")
+    if not rel or ".." in rel.split("/"):
+        return None
+    if tool == "search_files":
+        top = f"vault:dir:{rel.split('/')[0]}"
+        return top if top in index.vault_ids else None
+    note = f"vault:note:{rel}"
+    return note if note in index.vault_ids else None
+
+
 def extract(tool: str, args: dict, index: "TargetIndex") -> tuple[str, dict[str, Any], Optional[str]]:
     """(phrase key, fields, forced target id) for a tool call."""
+    vt = vault_target(tool, args, index)
+    if vt:
+        return tool, {}, vt
     if tool == "terminal":
         h = ssh_host(args.get("command"))
         if h:
@@ -396,11 +420,15 @@ class TargetIndex:
         self.hosts: dict[str, tuple[str, str]] = {}        # term -> (id, label)
         self.ranks: dict[str, int] = {}                     # id -> rank
         self.labels: dict[str, str] = {}                    # id -> label
+        self.vault_ids: set[str] = set()                    # vault note/folder entities: aimed at by file path only
         self.regex: Optional[re.Pattern] = None
         for e in entities or []:
             if not isinstance(e, dict):
                 continue
             kind, eid, label = e.get("kind"), e.get("id"), e.get("label")
+            if e.get("source") == "vault" and isinstance(eid, str):
+                self.vault_ids.add(eid)   # a note called "Unraid" must not steal beams meant for the Unraid host
+                continue
             if kind not in TARGET_KINDS or not isinstance(eid, str) or not eid or eid == actor:
                 continue
             rank = TARGET_KINDS.index(kind)
@@ -807,7 +835,7 @@ def phrase_for_tool(feed: Feed, tool_name: Any, args: Any) -> tuple[Optional[str
     if template is None:
         return None, None
     text = render(template, fields)
-    if text and _in_set(tool, TARGET_TOOLS) and len(feed.index):
+    if text and _in_set(tool, TARGET_TOOLS) and len(feed.index) and target not in feed.index.vault_ids:
         hit = feed.index.match(_strings(args))
         if hit and (target is None or feed.index.rank(hit) < feed.index.rank(target)):
             target = hit

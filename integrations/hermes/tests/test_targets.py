@@ -131,3 +131,40 @@ class SubagentNameTests(unittest.TestCase):
         self.assertEqual(self.idx and f.subagent_name("hmm", "leaf", self.idx, set(), 3, "labsky"), "labsky-w")
         self.assertEqual(f.subagent_name("hmm", "leaf", self.idx, {"labsky-w"}, 3, "labsky"), "labsky-w2")
         self.assertLessEqual(len(f.subagent_name("hmm", "leaf", self.idx, set(), 3, "transaction")), f.NAME_MAX)
+
+
+class VaultTargetTests(unittest.TestCase):
+    ENTS = ENTITIES + [
+        {"id": "vault:root", "kind": "host", "label": "vault", "source": "vault"},
+        {"id": "vault:dir:Knowledge", "kind": "stack", "label": "Knowledge", "source": "vault"},
+        {"id": "vault:note:Knowledge/Sonarr.md", "kind": "service", "label": "Sonarr", "source": "vault"},
+        {"id": "vault:note:Knowledge/Claude-Code/_Index.md", "kind": "service", "label": "_Index", "source": "vault"},
+    ]
+
+    def setUp(self):
+        self.idx = f.TargetIndex(self.ENTS, actor="agent:jarvis")
+
+    def x(self, tool, **args):
+        return f.extract(tool, args, self.idx)[2]
+
+    def test_file_tools_aim_at_the_note(self):
+        self.assertEqual(self.x("read_file", path="/opt/data/vault/Knowledge/Sonarr.md"), "vault:note:Knowledge/Sonarr.md")
+        self.assertEqual(self.x("patch", path="/opt/data/vault/Knowledge/Claude-Code/_Index.md"), "vault:note:Knowledge/Claude-Code/_Index.md")
+        self.assertEqual(self.x("search_files", path="/opt/data/vault/Knowledge"), "vault:dir:Knowledge")
+
+    def test_unknown_excluded_or_escaping_paths_get_no_beam(self):
+        self.assertIsNone(self.x("read_file", path="/opt/data/vault/Private/Messages/Bob.md"))
+        self.assertIsNone(self.x("read_file", path="/opt/data/vault/Knowledge/../Private/x.md"))
+        self.assertIsNone(self.x("read_file", path="/opt/data/work/Sonarr.md"))
+        self.assertIsNone(self.x("terminal", command="cat /opt/data/vault/Knowledge/Sonarr.md"))
+
+    def test_notes_are_not_text_match_terms(self):
+        # the Sonarr NOTE must not steal beams from the sonarr container
+        self.assertEqual(self.idx.match(["restart sonarr"]), "svc:sonarr")
+        self.assertIsNone(f.TargetIndex(self.ENTS).match(["Index vault Knowledge"]))
+
+    def test_note_beam_is_not_overridden_by_words_in_the_text(self):
+        feed = f.Feed(config_getter=lambda: f.Config())
+        feed.index = self.idx
+        _, t = f.phrase_for_tool(feed, "write_file", {"path": "/opt/data/vault/Knowledge/Sonarr.md", "content": "restart plex"})
+        self.assertEqual(t, "vault:note:Knowledge/Sonarr.md")
