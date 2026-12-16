@@ -26,7 +26,7 @@ export interface TautulliSession {
 
 export interface TautulliActivity {
   stream_count?: string | number;
-  stream_count_transcode?: number;
+  stream_count_transcode?: string | number;
   total_bandwidth?: number; // kbit/s
   wan_bandwidth?: number; // kbit/s
   sessions?: TautulliSession[];
@@ -94,11 +94,14 @@ export interface MapOpts {
 const MAX_STREAM_BODIES = 12;
 const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
 
-/** kbit/s -> bytes/s; anything non-finite (NaN, Infinity, junk strings) is 0 so it never reaches a metric. */
-const kbitToBytes = (v: unknown): number => {
+/** Number(v) when finite and >= 0, else 0. `Number(x) || 0` is not enough: Number('Infinity') is truthy and would reach a metric; a negative count/rate is junk too. */
+const finiteOr0 = (v: unknown): number => {
   const n = Number(v);
-  return Number.isFinite(n) ? Math.round((n * 1000) / 8) : 0;
+  return Number.isFinite(n) && n > 0 ? n : 0;
 };
+
+/** kbit/s -> bytes/s; anything non-finite (NaN, Infinity, junk strings) is 0 so it never reaches a metric. */
+const kbitToBytes = (v: unknown): number => Math.round((finiteOr0(v) * 1000) / 8);
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
@@ -106,8 +109,8 @@ export function mapTautulli(
   a: TautulliActivity,
   opts: MapOpts = {},
 ): { entity: Entity; sessions: Map<string, SessionInfo>; streams: Entity[]; edges: Edge[] } {
-  const streams = Number(a.stream_count ?? a.sessions?.length ?? 0) || 0;
-  const transcodes = Number(a.stream_count_transcode ?? 0) || 0;
+  const streams = finiteOr0(a.stream_count ?? a.sessions?.length ?? 0);
+  const transcodes = finiteOr0(a.stream_count_transcode ?? 0);
   const sessions = new Map<string, SessionInfo>();
   const bodies: Entity[] = [];
   for (const s of a.sessions ?? []) {
@@ -159,7 +162,7 @@ export function mapTautulli(
   }
   const keys = ['app:plex', 'svc:plex'];
   if (opts.container) keys.push(`svc:${opts.container.toLowerCase()}`);
-  const plays = opts.playsToday;
+  const plays = opts.playsToday === undefined ? undefined : finiteOr0(opts.playsToday);
   const entity: Entity = {
     id: PLEX_ID,
     kind: 'service',
@@ -345,7 +348,8 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(
           api('get_history', `&length=1&after=${localDay()}`),
         );
-        if (typeof h?.response?.data?.recordsFiltered === 'number') plays = h.response.data.recordsFiltered;
+        const n = h?.response?.data?.recordsFiltered;
+        if (typeof n === 'number' && Number.isFinite(n) && n >= 0) plays = n;
       }
       if (now - recentAt >= RECENT_EVERY_MS) {
         recentAt = now;
