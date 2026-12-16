@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Entity } from '@labsky/model';
 import type { Adapter, PollResult } from '../src/adapters/types.ts';
 import { Poller } from '../src/poller.ts';
+import { MAX_EDGES, MAX_ENTITIES, sanitiseResult } from '../src/sanitise.ts';
 import { Store } from '../src/store.ts';
 
 const settle = () => new Promise<void>((r) => setImmediate(r));
@@ -263,6 +264,101 @@ test('isolation: after failure, hang and garbage together the snapshot still bui
   } finally {
     poller.stop();
     mock.timers.reset();
+    warn.mock.restore();
+  }
+});
+
+test('isolation: a result that arrives after the cutoff is ignored, even when it is valid', async () => {
+  const warn = mock.method(console, 'warn', () => {});
+  const { bad, store, poller, done, ids } = rig();
+  try {
+    let late: ((r: PollResult) => void) | undefined;
+    bad.state.next = () => new Promise((res) => (late = res)); // ignores the signal, answers only when told
+    poller.start();
+    await settle();
+    mock.timers.tick(1000); // cutoff fires
+    await settle();
+    assert.equal(store.getSource('bad')?.ok, false);
+
+    bad.state.next = () => new Promise(() => {}); // later polls hang, so only the stale answer could change state
+    late?.({ entities: [ent('bad:late', 'bad')] }); // the first poll finally answers
+    await settle();
+    mock.timers.tick(1000); // and across a reschedule nothing changes either
+    await settle();
+    assert.equal(store.getSource('bad')?.ok, false, 'late answer must not flip the source back to ok');
+    assert.ok(!ids().includes('bad:late'), 'late entities never reach the store');
+  } finally {
+    done();
+    warn.mock.restore();
+  }
+});
+
+test('isolation: truncation by the entity cap is logged once, and again after a clean poll', async () => {
+  const warn = mock.method(console, 'warn', () => {});
+  const { bad, poller, done } = rig();
+  try {
+    const big = (n: number): PollResult => ({ entities: Array.from({ length: n }, (_, i) => ent(`bad:${i}`, 'bad')) });
+    const lines = () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((l) => l.includes('truncated'));
+    bad.state.next = () => Promise.resolve(big(MAX_ENTITIES + 5));
+    poller.start();
+    await settle();
+    assert.equal(lines().length, 1);
+    assert.match(lines()[0]!, /\[bad\] result truncated: \d+ entities/);
+    mock.timers.tick(1000);
+    await settle();
+    assert.equal(lines().length, 1, 'no repeat while it stays capped');
+    bad.state.next = () => Promise.resolve(big(3));
+    mock.timers.tick(1000);
+    await settle();
+    bad.state.next = () => Promise.resolve(big(MAX_ENTITIES + 5));
+    mock.timers.tick(1000);
+    await settle();
+    assert.equal(lines().length, 2, 'a new episode logs again');
+  } finally {
+    done();
+    warn.mock.restore();
+  }
+});
+
+test('sanitise: unknown kind becomes service, unknown category is dropped, known values pass', () => {
+  const r = sanitiseResult({
+    entities: [
+      { id: 'a', kind: 'spaceship', category: 'weird' },
+      { id: 'b', kind: 'host', category: 'media' },
+      { id: 'c', kind: 42, category: {} },
+    ],
+  });
+  const [a, b, c] = r.entities;
+  assert.equal(a!.kind, 'service');
+  assert.equal(a!.category, undefined);
+  assert.equal(b!.kind, 'host');
+  assert.equal(b!.category, 'media');
+  assert.equal(c!.kind, 'service');
+  assert.equal(c!.category, undefined);
+});
+
+test('isolation: the edge cap is logged too, in the same line as the entity cap', async () => {
+  const warn = mock.method(console, 'warn', () => {});
+  const { bad, poller, done, store } = rig();
+  try {
+    bad.state.next = () =>
+      Promise.resolve({
+        entities: [ent('bad:a', 'bad'), ent('bad:b', 'bad')],
+        edges: Array.from({ length: MAX_EDGES + 1 }, (_, i) => ({
+          id: `e${i}`,
+          from: 'bad:a',
+          to: 'bad:b',
+          kind: 'net' as const,
+        })),
+      });
+    poller.start();
+    await settle();
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0])).filter((l) => l.includes('truncated'));
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /\[bad\] result truncated: \d+ edges, keeping the first 20000/);
+    assert.equal(store.getSource('bad')?.ok, true, 'truncation is not a failure');
+  } finally {
+    done();
     warn.mock.restore();
   }
 });

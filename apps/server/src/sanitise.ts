@@ -13,6 +13,9 @@ const LABEL_MAX = 200;
 const DETAIL_MAX = 1000;
 const STATUSES = new Set(['ok', 'warn', 'crit', 'down', 'unknown']);
 const EDGE_KINDS = new Set(['net', 'flow', 'link']);
+// Mirrors packages/model Kind/Category. An unknown value from an adapter must not reach the renderer as-is.
+const KINDS = new Set<string>(['core', 'host', 'stack', 'service', 'device', 'client', 'disk', 'agent', 'probe']);
+const CATEGORIES = new Set<string>(['media', 'ai', 'network', 'monitor', 'storage', 'home', 'web', 'data', 'infra']);
 
 const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' ? v.slice(0, max) : undefined);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -23,7 +26,7 @@ function cleanEntity(v: unknown): Entity | null {
   if (!id) return null;
   const e: Entity = {
     id,
-    kind: (str(v.kind, 32) || 'service') as Kind,
+    kind: (typeof v.kind === 'string' && KINDS.has(v.kind) ? v.kind : 'service') as Kind, // unknown -> plain workload
     label: str(v.label, LABEL_MAX) || id,
     status: (typeof v.status === 'string' && STATUSES.has(v.status) ? v.status : 'unknown') as Status,
     source: str(v.source, ID_MAX) ?? '',
@@ -35,8 +38,8 @@ function cleanEntity(v: unknown): Entity | null {
     if (keys.length) e.keys = keys;
   }
   if (v.weak === true) e.weak = true;
-  const category = str(v.category, 16);
-  if (category) e.category = category as Category;
+  // unknown category is dropped, not guessed: the server then infers one from the name
+  if (typeof v.category === 'string' && CATEGORIES.has(v.category)) e.category = v.category as Category;
   const detail = str(v.detail, DETAIL_MAX);
   if (detail !== undefined) e.detail = detail;
   if (isObj(v.metrics)) {
@@ -64,14 +67,18 @@ function cleanEdge(v: unknown): Edge | null {
 }
 
 /** Throws (so the poller marks the source failed and keeps last-good) when the result has no entity array at all. */
-export function sanitiseResult(res: unknown): PollResult {
+export function sanitiseResult(res: unknown, onTruncate?: (what: string) => void): PollResult {
   if (!isObj(res) || !Array.isArray(res.entities)) throw new Error('adapter returned no entities array');
+  if (res.entities.length > MAX_ENTITIES)
+    onTruncate?.(`${res.entities.length} entities, keeping the first ${MAX_ENTITIES}`);
   const entities: Entity[] = [];
   for (const raw of res.entities.slice(0, MAX_ENTITIES)) {
     const e = cleanEntity(raw);
     if (e) entities.push(e);
   }
   // A malformed edges field is treated as "not reported" (the store then keeps the previous edges).
+  if (Array.isArray(res.edges) && res.edges.length > MAX_EDGES)
+    onTruncate?.(`${res.edges.length} edges, keeping the first ${MAX_EDGES}`);
   const edges = Array.isArray(res.edges)
     ? res.edges.slice(0, MAX_EDGES).flatMap((x) => {
         const e = cleanEdge(x);
