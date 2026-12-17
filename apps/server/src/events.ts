@@ -1,16 +1,18 @@
 // POST /api/events: validation, token check and a global rate limit. Pure where possible so it is easy to test.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Fx, Level } from '@labsky/model';
+import {
+  cleanText as clean,
+  EVENT_FX as FX_VALUES,
+  EVENT_LEVELS as LEVELS,
+  EVENT_REF_MAX,
+  EVENT_SOURCE_MAX,
+  EVENT_TEXT_MAX,
+} from './sanitise.ts';
 import type { NewEvent } from './store.ts';
 
 export const MAX_BATCH = 50;
-const LEVELS: readonly Level[] = ['info', 'warn', 'crit'];
 const ALLOWED = new Set(['text', 'source', 'level', 'actor', 'target', 'fx']);
-const FX_VALUES: readonly Fx[] = ['deploy', 'nova'];
-
-// C0/C1 control characters (incl. newlines and ESC) would break the one-line terminal or smuggle ANSI sequences.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-const clean = (s: string) => s.replace(CONTROL, ' ').trim();
 
 export type Validated = { ok: true; events: NewEvent[] } | { ok: false; error: string };
 
@@ -31,13 +33,15 @@ export function validateEvents(body: unknown): Validated {
 
     if (typeof o.text !== 'string') return { ok: false, error: `${at}text is required` };
     const text = clean(o.text);
-    if (text.length < 1 || text.length > 300) return { ok: false, error: `${at}text must be 1-300 characters` };
+    if (text.length < 1 || text.length > EVENT_TEXT_MAX)
+      return { ok: false, error: `${at}text must be 1-${EVENT_TEXT_MAX} characters` };
 
     let source = 'api';
     if (o.source !== undefined) {
       if (typeof o.source !== 'string') return { ok: false, error: `${at}source must be a string` };
       source = clean(o.source);
-      if (source.length > 40) return { ok: false, error: `${at}source must be at most 40 characters` };
+      if (source.length > EVENT_SOURCE_MAX)
+        return { ok: false, error: `${at}source must be at most ${EVENT_SOURCE_MAX} characters` };
       if (!source) source = 'api';
     }
 
@@ -57,7 +61,8 @@ export function validateEvents(body: unknown): Validated {
       if (v === undefined) continue;
       if (typeof v !== 'string') return { ok: false, error: `${at}${k} must be a string` };
       const id = clean(v);
-      if (id.length > 200) return { ok: false, error: `${at}${k} must be at most 200 characters` };
+      if (id.length > EVENT_REF_MAX)
+        return { ok: false, error: `${at}${k} must be at most ${EVENT_REF_MAX} characters` };
       if (id) ev[k] = id;
     }
     events.push(ev);
