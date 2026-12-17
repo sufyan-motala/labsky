@@ -50,16 +50,19 @@ export async function getJson<T>(url: string, signal: AbortSignal, name: string,
  * A URL safe to show on a wall: scheme, host and path only. Userinfo (`user:pass@`), query (`?token=`) and fragment
  * are where secrets live in configured URLs and health-check targets; none of them help a viewer. Anything without
  * those parts comes back unchanged (byte for byte), so ids and labels built from clean URLs stay stable.
+ * Schemeless targets (blackbox `user:pass@host/path?token=`) are cut by hand: `new URL` would misread them.
  */
 export function redactUrl(url: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || !/[@?#]/.test(url)) return url;
+  if (!/[@?#]/.test(url)) return url;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return url.replace(/^[^/?#]*@/, '').replace(/[?#].*$/, '');
   try {
     const u = new URL(url);
     if (!u.username && !u.password && !u.search && !u.hash) return url;
     return `${u.protocol}//${u.host}${u.pathname}`;
   } catch {
-    // Unparseable (bad port, stray characters): cut by hand rather than echo it.
-    return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/, '');
+    // Unparseable (bad port, a raw `/` or `#` in the password): cut by hand rather than echo it. Up to the LAST `@`,
+    // so a password holding `/` or `#` goes too, then drop any query/fragment.
+    return url.replace(/^([a-z][a-z0-9+.-]*:\/\/).*@/i, '$1').replace(/[?#].*$/, '');
   }
 }
 
@@ -73,7 +76,7 @@ export function fetchReason(err: unknown): string {
   const raw = String(e.cause?.code ?? e.cause?.message ?? e.message);
   return (
     raw
-      .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '')
+      .replace(/["'`<(]?\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '') // with any opening quote: no stray `"` left behind
       .replace(/[\s:]+$/, '')
       .trim() || 'request failed'
   );

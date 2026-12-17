@@ -102,3 +102,48 @@ test('blackbox: an unnamed probe with secrets in its URL leaks them nowhere', ()
   assert.ok(events.length > 0, 'the failing probe still emits');
   for (const e of events) assert.doesNotMatch(`${e.text} ${e.target ?? ''}`, SECRET);
 });
+
+test('redactUrl: schemeless blackbox targets lose userinfo and query; clean host:port stays byte for byte', () => {
+  assert.equal(redactUrl('user:secret@example.test/health?token=tok123'), 'example.test/health');
+  assert.equal(redactUrl('example.test:443?token=tok'), 'example.test:443');
+  assert.equal(redactUrl('example.test:443#tok'), 'example.test:443');
+  assert.equal(redactUrl('example.test:443'), 'example.test:443');
+  assert.equal(redactUrl('[2001:db8::1]:9100'), '[2001:db8::1]:9100');
+  assert.equal(redactUrl('example.test/a@b'), 'example.test/a@b', 'an @ in the path is not userinfo');
+});
+
+test('redactUrl: unparseable URLs with a raw / or # in the password leak nothing', () => {
+  assert.equal(redactUrl('http://user:pa/ss@h.test/'), 'http://h.test/');
+  assert.equal(redactUrl('http://user:pa#ss@h.test/'), 'http://h.test/');
+  assert.equal(redactUrl('http://user:pa#ss@h.test/x?token=tok123'), 'http://h.test/x');
+});
+
+test('fetchReason: a quoted URL leaves no stray quote', () => {
+  assert.equal(fetchReason(new Error('Invalid URL "http://user:secret@h.test/"')), 'Invalid URL');
+});
+
+test('prometheus: DNS ids and host fallbacks never carry the raw instance secrets', () => {
+  const inst = 'user:secret@dns.test:53?token=tok123';
+  const other = 'user:secret@dns.test:53?token=other';
+  const data: PromData = {
+    dns: [
+      { metric: { lsky_m: 'pihole.queries', job: 'dns', instance: inst }, value: [0, '5'] },
+      { metric: { lsky_m: 'pihole.queries', job: 'dns', instance: other }, value: [0, '6'] },
+      { metric: { lsky_m: 'technitium.queries', job: 'dns', instance: 'dns.test:5380' }, value: [0, '1'] },
+    ],
+    nodeInfo: [{ metric: { lsky_m: 'info', job: 'node', instance: 'user:secret@box?token=tok123' }, value: [0, '1'] }],
+  };
+  const ents = mapPrometheus(data).entities;
+  const dns = ents.filter((e) => e.id.startsWith('prom:dns:'));
+  assert.ok(dns.length >= 3, `dns entities: ${dns.map((e) => e.id)}`);
+  assert.equal(new Set(dns.map((e) => e.id)).size, dns.length, 'ids stay unique');
+  assert.ok(
+    dns.some((e) => e.id === 'prom:dns:technitium/dns.test:5380'),
+    'clean instance keeps its id',
+  );
+  assert.ok(
+    ents.some((e) => e.id === 'prom:host:box'),
+    'host falls back to the redacted instance',
+  );
+  for (const e of ents) assert.doesNotMatch(`${e.id} ${e.label} ${e.detail ?? ''} ${e.parent ?? ''}`, SECRET);
+});
