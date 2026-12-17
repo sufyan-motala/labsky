@@ -47,7 +47,7 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   const allowed = new Set(o.folders.map((f) => f.toLowerCase()));
   const kept = files.filter((f) => {
     const top = f.path.split('/')[0].toLowerCase();
-    return f.path.includes('/') && allowed.has(top) && !(o.exclude && o.exclude.test(f.path));
+    return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
   });
 
   // Resolve link targets by file stem; on a clash the first path (sorted) wins, like a stable guess.
@@ -174,6 +174,9 @@ export function vaultAdapter(c: Config['vault']): Adapter {
         try {
           await walk(c.dir, f, files, signal);
         } catch (err) {
+          // A time-budget abort is a timeout, not 'read failed'. Fresh error: an fs error raced with
+          // the abort carries a vault path in its message, which must not reach the status text.
+          if (signal.aborted) throw new Error('vault: timed out');
           if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
             throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
         }
