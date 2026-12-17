@@ -13,6 +13,7 @@ POSTs with a 2 s timeout, swallows every error and backs off while the server is
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -250,7 +251,22 @@ def domain_of(url: Any) -> Optional[str]:
     host = host.lower().rstrip(".")
     if host.startswith("www."):
         host = host[4:]
+    if _is_lan_host(host):
+        return None
     return safe_field("domain", host)
+
+
+# Names that only mean something on a home network: a LAN address or a .lan/.local name says which machine, not which site.
+LAN_SUFFIXES = (".lan", ".local", ".localdomain", ".home", ".home.arpa", ".internal", ".intranet", ".corp", ".private")
+
+
+def _is_lan_host(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        return True  # any IP literal (urlsplit already strips IPv6 brackets)
+    except ValueError:
+        pass
+    return host == "localhost" or host.endswith(LAN_SUFFIXES)
 
 
 def _first_url(args: dict) -> Optional[str]:
@@ -527,6 +543,8 @@ def _read_dotenv(path: str) -> dict[str, str]:
                 v = v.strip()
                 if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
                     v = v[1:-1]
+                else:
+                    v = re.split(r"\s#", v, maxsplit=1)[0].rstrip()  # `KEY=value  # note`: the note is not the value
                 out[k.strip()] = v
     except Exception:
         pass
@@ -534,8 +552,10 @@ def _read_dotenv(path: str) -> dict[str, str]:
 
 
 class Config:
-    def __init__(self, url: str = "", token: str = "", actor: str = "", source: str = "", enabled: bool = False):
+    def __init__(self, url: str = "", token: str = "", actor: str = "", source: str = "", enabled: bool = False,
+                 profile_feed: bool = True):
         self.url, self.token, self.actor, self.source, self.enabled = url, token, actor, source, enabled
+        self.profile_feed = profile_feed
 
     @classmethod
     def resolve(cls, getter: Callable[[str], Optional[str]]) -> "Config":
@@ -553,7 +573,8 @@ class Config:
         agent = g("LABSKY_AGENT") or "jarvis"
         agent = agent if re.match(r"^[A-Za-z0-9_.-]{1,40}$", agent) else "jarvis"
         actor = g("LABSKY_ACTOR") or f"agent:{agent}"
-        return cls(url, token, actor[:200], agent[:40], True)
+        profile_feed = g("LABSKY_PROFILE_FEED").lower() not in ("0", "false", "no", "off")
+        return cls(url, token, actor[:200], agent[:40], True, profile_feed)
 
 
 def default_getter() -> Callable[[str], Optional[str]]:
@@ -577,6 +598,13 @@ def default_getter() -> Callable[[str], Optional[str]]:
 # --------------------------------------------------------------------------------------------------------------
 # Feed: queue + worker
 # --------------------------------------------------------------------------------------------------------------
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: the 3xx surfaces as an HTTPError (a failed post), the Location is never requested."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Feed:
     def __init__(self, config_getter: Optional[Callable[[], Config]] = None, clock: Callable[[], float] = time.monotonic,
                  start_thread: bool = True):
@@ -725,6 +753,13 @@ class Feed:
             if code == 404:
                 self._agents_supported = False  # this labsky has no agents API: stop asking, keep sending lines
                 break
+            if code is None or code in (401, 429) or code >= 500 or 300 <= code < 400:
+                # unreachable or refusing: one timeout per step, not one per queued op; drop the rest (they go
+                # stale) and back off like a failed event POST
+                with self._lock:
+                    self._agent_ops.clear()
+                self._fail(now, code)
+                return
         batch = []
         with self._lock:
             while self._queue and len(batch) < BATCH_MAX:
@@ -740,15 +775,20 @@ class Feed:
         elif status == 400:
             self.stats["dropped"] += len(batch)  # malformed: retrying will not help
         else:
-            # down, timeout, 401, 429, 5xx: drop this batch (live activity goes stale fast) and back off
-            self.stats["failed_posts"] += 1
-            self._backoff_s = min(BACKOFF_MAX_S, max(2.0, self._backoff_s * 2))
-            if status == 401:
-                self._backoff_s = BACKOFF_MAX_S
-            self._backoff_until = now + self._backoff_s
-            self._index_at = min(self._index_at, now - SNAPSHOT_TTL_S + self._backoff_s)
+            # down, timeout, redirect, 401, 429, 5xx: drop this batch (live activity goes stale fast) and back off
+            self._fail(now, status)
 
-    _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # labsky is on the LAN: no proxies
+    def _fail(self, now: float, status: Optional[int]) -> None:
+        self.stats["failed_posts"] += 1
+        self._backoff_s = min(BACKOFF_MAX_S, max(2.0, self._backoff_s * 2))
+        if status == 401:
+            self._backoff_s = BACKOFF_MAX_S
+        self._backoff_until = now + self._backoff_s
+        self._index_at = min(self._index_at, now - SNAPSHOT_TTL_S + self._backoff_s)
+
+    # labsky is on the LAN: no proxies. Never follow redirects: urllib would re-send the bearer token to whatever
+    # host (or plain-http URL) the Location header names, and a POST turned into a GET loses the event anyway.
+    _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def _post(self, cfg: Config, batch: list) -> Optional[int]:
         return self._post_json(cfg, "/api/events", batch)
@@ -782,6 +822,12 @@ class Feed:
             snap = json.loads(body.decode("utf-8"))
             self.index = TargetIndex(snap.get("entities") or [], actor=cfg.actor)
             return True
+        except urllib.error.HTTPError as e:  # includes a refused redirect
+            try:
+                e.close()
+            except Exception:
+                pass
+            return False
         except Exception:
             return False
 
@@ -890,9 +936,11 @@ class Handlers:
         if not cfg.enabled or str(tool_name or "").split("__")[-1] != "terminal" or not isinstance(args, dict):
             return
         m = PROFILE_CALL.search(str(args.get("command") or "")[:2000])
-        if not m or _feature_off(self.feed, "LABSKY_PROFILE_FEED"):
+        if not m or not getattr(cfg, "profile_feed", True):
             return
         profile = m.group(1)
+        if looks_secret(profile):
+            return
         agent_id = "agent:" + profile.lower()
         me = actor or cfg.actor
         if not done:
@@ -1054,9 +1102,3 @@ def safe_role(role: Any) -> Optional[str]:
     except Exception:
         return None
 
-
-def _feature_off(feed: "Feed", name: str) -> bool:
-    try:
-        return (default_getter()(name) or "").strip().lower() in ("0", "false", "no", "off")
-    except Exception:
-        return False
