@@ -235,6 +235,25 @@ test('tautulli: new library items print once; baseline silent; titles only when 
   assert.equal(recentEvents(new Set(), [rows[1]], true).events[0].text, 'new on Plex: Show B · Pilot');
 });
 
+test('tautulli: the seen set of library items stays bounded over a long uptime', () => {
+  // A busy library: every minute's get_recently_added window (10 items) has one new item at the top.
+  const window = (top: number) =>
+    Array.from({ length: 10 }, (_, i) => ({ rating_key: String(top - i), media_type: 'episode' }));
+  let seen = recentEvents(undefined, window(10), false).seen;
+  let fired = 0;
+  for (let top = 11; top <= 5000; top++) {
+    const r = recentEvents(seen, window(top), false);
+    fired += r.events.length;
+    seen = r.seen;
+  }
+  assert.equal(fired, 4990, 'each new item still prints exactly once');
+  assert.ok(seen.size <= 200, `seen grew to ${seen.size}`);
+  for (const r of window(5000)) assert.ok(seen.has(r.rating_key), 'the current window is always remembered');
+  // An item that scrolled out of the window and comes back (another one was deleted) does not print again.
+  const back = [{ rating_key: '4980', media_type: 'episode' }, ...window(5000).slice(0, 9)];
+  assert.deepEqual(recentEvents(seen, back, false).events, []);
+});
+
 test("tautulli: adapter fetches activity, today's plays and recent items; extras failing never fail the poll", async () => {
   const seen: string[] = [];
   const recent: object[] = [{ rating_key: '1', media_type: 'movie', title: 'Old' }];

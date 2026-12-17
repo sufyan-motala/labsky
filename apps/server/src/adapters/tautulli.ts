@@ -280,6 +280,9 @@ const MEDIA_WORD: Record<string, string> = {
   track: 'track',
 };
 
+/** Library keys remembered between polls (the API window is 10; the rest is margin for items that scroll back in). */
+export const RECENT_SEEN_MAX = 200;
+
 /** "new on Plex" lines for items not seen before. First call (prev undefined) is a silent baseline. Returns the new seen-set too. */
 export function recentEvents(
   prev: Set<string> | undefined,
@@ -301,7 +304,11 @@ export function recentEvents(
         target: PLEX_ID,
       };
     });
-  return { seen: new Set([...prev, ...seen]), events };
+  // Remember items that scrolled out of the window too (a deletion can bring one back), but only the newest
+  // RECENT_SEEN_MAX: a growing library would otherwise grow this set for as long as the server runs.
+  const older = [...prev].filter((k) => !seen.has(k));
+  const kept = older.slice(Math.max(0, older.length - Math.max(0, RECENT_SEEN_MAX - seen.size)));
+  return { seen: new Set([...kept, ...seen]), events };
 }
 
 const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
