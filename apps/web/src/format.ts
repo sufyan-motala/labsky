@@ -7,25 +7,34 @@ export function fmtRate(bytesPerSec: number): string {
 
 /** Network throughput (WAN, links) in bits per second with decimal prefixes, as routers and Grafana print it: 1_250_000 B/s -> "10 Mb/s". */
 export function fmtBitRate(bytesPerSec: number, short = false): string {
-  const u = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
-  let n = bytesPerSec * 8;
-  let i = 0;
-  while (n >= 1000 && i < u.length - 1) {
-    n /= 1000;
-    i++;
-  }
-  return (n >= (short ? 10 : 100) || i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + u[i] + '/s';
+  return scaled(bytesPerSec * 8, 1000, BITS, short) + '/s';
 }
 
 /** `short` drops the decimal from 10 up (header: "11 KB/s" rather than "11.0 KB/s"). */
 export function fmtBytes(b: number, short = false): string {
-  const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  return scaled(b, 1024, BYTES, short);
+}
+
+const BITS = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
+const BYTES = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+
+/** `n` in the largest unit below `base`, judged on the printed (rounded) digits: 1023.96 KB is "1.0 MB", not "1024 KB". */
+function scaled(n: number, base: number, u: string[], short: boolean): string {
   let i = 0;
-  while (b >= 1024 && i < u.length - 1) {
-    b /= 1024;
+  while (n >= base && i < u.length - 1) {
+    n /= base;
     i++;
   }
-  return (b >= (short ? 10 : 100) || i === 0 ? b.toFixed(0) : b.toFixed(1)) + ' ' + u[i];
+  let s = digits(n, i, short);
+  if (i < u.length - 1 && Number(s) >= base) s = digits((n /= base), ++i, short);
+  return s + ' ' + u[i];
+}
+
+/** One decimal below 100 (10 when short), none in the base unit; 99.96 prints "100", never "100.0". */
+function digits(n: number, i: number, short: boolean): string {
+  if (i === 0) return n.toFixed(0);
+  const s = n.toFixed(1);
+  return Number(s) >= (short ? 10 : 100) ? n.toFixed(0) : s;
 }
 
 // Times are shown 12-hour in the SERVER's time zone (its TZ), so a wall kiosk with a stray browser zone still agrees.
@@ -52,7 +61,10 @@ export const zoneAbbr = (t: number) =>
   fmtZone!.formatToParts(t).find((p) => p.type === 'timeZoneName')?.value ?? 'local';
 
 export function fmtWatts(w: number): string {
-  return w >= 1000 ? (w / 1000).toFixed(w >= 10000 ? 0 : 1) + ' kW' : Math.round(w) + ' W';
+  const r = Math.round(w);
+  if (r < 1000 || Number.isNaN(r)) return r + ' W'; // 999.6 W rounds to 1000: that is printed as 1.0 kW
+  const s = (w / 1000).toFixed(1);
+  return (Number(s) >= 10 ? (w / 1000).toFixed(0) : s) + ' kW';
 }
 
 export function fmtDur(s: number): string {
@@ -64,5 +76,5 @@ export function fmtDur(s: number): string {
 /** Contract says seconds; values above 30 are almost certainly milliseconds from a sloppy adapter. */
 export function fmtLatency(v: number): string {
   const ms = v > 30 ? v : v * 1000;
-  return ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms) + ' ms';
+  return Math.round(ms) >= 1000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms) + ' ms';
 }
