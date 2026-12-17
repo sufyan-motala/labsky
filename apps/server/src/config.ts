@@ -172,9 +172,10 @@ export const config = {
     exclude:
       env.VAULT_EXCLUDE ??
       'financ|bank|tax|health|invest|crypto|career|interview|travel|garmin|private|secret|password|medical|salary|journal|imessage|imsg|message|marathon|entry-level|job|resume|android',
-    maxNotes: Number(env.VAULT_MAX_NOTES ?? 120),
-    maxEdges: Number(env.VAULT_MAX_EDGES ?? 140),
-    intervalMs: Number(env.LABSKY_VAULT_INTERVAL ?? 60000),
+    // Through num()/ms() like every other source: Number('abc') is NaN, and slice(0, NaN) would hide every note.
+    maxNotes: num(env.VAULT_MAX_NOTES, 120),
+    maxEdges: num(env.VAULT_MAX_EDGES, 140),
+    intervalMs: ms(env.LABSKY_VAULT_INTERVAL, 60000),
   },
   /** subgen (subtitle generation): job queue and completions. */
   subgen: {
