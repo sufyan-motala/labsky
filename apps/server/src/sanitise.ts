@@ -102,12 +102,20 @@ export const EVENT_FX: readonly Fx[] = ['deploy', 'nova'];
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 export const cleanText = (s: string): string => s.replace(CONTROL, ' ').trim();
 
-const clip = (v: unknown, max: number): string => (typeof v === 'string' ? cleanText(v).slice(0, max).trim() : '');
+// Pre-slice so a multi-megabyte string never goes through the regex (the generous x4 leaves room for stripped
+// whitespace); the cut must not split a surrogate pair, or the terminal shows a lone U+D83D.
+const clip = (v: unknown, max: number): string =>
+  typeof v === 'string'
+    ? cleanText(v.slice(0, max * 4))
+        .slice(0, max)
+        .replace(/[\ud800-\udbff]$/, '')
+        .trim()
+    : '';
 
 /** Clamp any event before it is stored: strip control chars, cap lengths, drop unknown level/fx and a bad ts. */
-export function sanitiseEvent(e: NewEvent): NewEvent {
+export function sanitiseEvent(e: NewEvent): NewEvent & { level: Level } {
   const o = (e && typeof e === 'object' ? e : {}) as Partial<Record<keyof NewEvent, unknown>>;
-  const out: NewEvent = {
+  const out: NewEvent & { level: Level } = {
     source: clip(o.source, EVENT_SOURCE_MAX) || 'unknown',
     text: clip(o.text, EVENT_TEXT_MAX),
     level: EVENT_LEVELS.includes(o.level as Level) ? (o.level as Level) : 'info',

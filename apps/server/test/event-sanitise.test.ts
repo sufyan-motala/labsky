@@ -4,6 +4,7 @@ import type { Level } from '@labsky/model';
 import type { Adapter } from '../src/adapters/types.ts';
 import { validateEvents } from '../src/events.ts';
 import { Poller } from '../src/poller.ts';
+import { sanitiseEvent } from '../src/sanitise.ts';
 import { type NewEvent, Store } from '../src/store.ts';
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -39,6 +40,12 @@ test('adapter start(emit): newline, ANSI and oversized text are clamped before t
     assert.ok(ev.text.startsWith('line1 line2 [31m red'));
     assert.ok(!CONTROL.test(ev.source) && ev.source.length <= 40, `source ${JSON.stringify(ev.source)}`);
     assert.equal(ev.level, 'info');
+    assert.equal(ev.actor, undefined, 'an unresolvable actor ref is dropped');
+    const actor = sanitiseEvent({ source: 'gh', text: 't', actor: `\x1b]0;title\x07${'a'.repeat(500)}` }).actor ?? '';
+    assert.ok(
+      !CONTROL.test(actor) && actor.length === 200 && actor.startsWith(']0;title'),
+      `actor ${actor.slice(0, 20)}`,
+    );
   } finally {
     poller.stop();
     mock.timers.reset();
@@ -78,4 +85,32 @@ test('API route behaviour unchanged: over-long input is still rejected, not clip
   const v = validateEvents({ text: 'a\nb' });
   assert.ok(v.ok);
   assert.equal(v.events[0].text, 'a b');
+});
+
+test('clip never splits a surrogate pair at the length cap', () => {
+  const e = sanitiseEvent({ source: 'x', text: `${'a'.repeat(299)}\u{1F600}tail` });
+  assert.equal(e.text, 'a'.repeat(299), 'the half emoji is dropped');
+  assert.ok(!/[\ud800-\udbff]$/.test(e.text));
+  const whole = sanitiseEvent({ source: 'x', text: `${'a'.repeat(298)}\u{1F600}` });
+  assert.equal(whole.text, `${'a'.repeat(298)}\u{1F600}`, 'an emoji that fits is kept whole');
+  const ref = sanitiseEvent({ source: 'x', text: 't', actor: `${'b'.repeat(199)}\u{1F600}` });
+  assert.equal(ref.actor, 'b'.repeat(199));
+});
+
+test('huge strings are pre-sliced and still clamped', () => {
+  const e = sanitiseEvent({ source: 'x', text: `${' '.repeat(10)}${'q'.repeat(5_000_000)}` });
+  assert.equal(e.text, 'q'.repeat(300));
+});
+
+test('Store.addEvent skips an event whose text is empty after cleaning', () => {
+  const store = new Store('lab', []);
+  store.addEvent({ source: 'gh', text: '\x1b\r\n\t \u2028' });
+  store.addEvent({ source: 'gh', text: '' });
+  assert.equal(store.flush()?.events?.length ?? 0, 0, 'nothing sent');
+  assert.equal(store.snapshot().events.length, 0, 'nothing stored');
+  store.addEvent({ source: 'gh', text: 'real' });
+  assert.deepEqual(
+    store.flush()?.events?.map((e) => e.text),
+    ['real'],
+  );
 });

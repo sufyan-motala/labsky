@@ -180,13 +180,14 @@ export class Store {
       id: this.nextEventId++,
       ts,
       source: e.source,
-      level: e.level ?? 'info',
+      level: e.level,
       text: e.text,
       ...(actor ? { actor } : {}),
       ...(target ? { target } : {}),
       ...(e.fx ? { fx: e.fx } : {}),
     };
     if (now - ts > MAX_EVENT_AGE_MS) return ev; // too old to show: never stored, never sent
+    if (!ev.text) return ev; // nothing left after cleaning (only control chars/blanks): no blank terminal line
     // Keep the log in time order: seeded history arrives after newer live lines. Scan back from the end (usually 0 steps).
     let at = this.events.length;
     while (at > 0 && this.events[at - 1].ts > ts) at--;
