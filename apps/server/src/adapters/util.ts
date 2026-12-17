@@ -28,8 +28,7 @@ export async function request(
     });
   } catch (err) {
     if (signal.aborted) throw new Error(`${name}: timed out`);
-    const e = err as Error & { cause?: { code?: string; message?: string } };
-    throw new Error(`${name}: ${e.cause?.code ?? e.cause?.message ?? e.message}`); // "fetch failed" alone says nothing
+    throw new Error(`${name}: ${fetchReason(err)}`);
   }
 }
 
@@ -45,6 +44,39 @@ export async function getJson<T>(url: string, signal: AbortSignal, name: string,
   } catch {
     throw new Error(`${name}: response is not JSON`);
   }
+}
+
+/**
+ * A URL safe to show on a wall: scheme, host and path only. Userinfo (`user:pass@`), query (`?token=`) and fragment
+ * are where secrets live in configured URLs and health-check targets; none of them help a viewer. Anything without
+ * those parts comes back unchanged (byte for byte), so ids and labels built from clean URLs stay stable.
+ */
+export function redactUrl(url: string): string {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || !/[@?#]/.test(url)) return url;
+  try {
+    const u = new URL(url);
+    if (!u.username && !u.password && !u.search && !u.hash) return url;
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    // Unparseable (bad port, stray characters): cut by hand rather than echo it.
+    return url.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/, '');
+  }
+}
+
+/**
+ * Why a fetch failed, in a few words and without any URL: "fetch failed" alone says nothing, and the raw message may
+ * embed the URL (Node: "Request cannot be constructed from a URL that includes credentials: <url>"). The URL can carry
+ * user:pass@ or a ?token=, and even its host:port is not the wall's business.
+ */
+export function fetchReason(err: unknown): string {
+  const e = err as Error & { cause?: { code?: string; message?: string } };
+  const raw = String(e.cause?.code ?? e.cause?.message ?? e.message);
+  return (
+    raw
+      .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S*/gi, '')
+      .replace(/[\s:]+$/, '')
+      .trim() || 'request failed'
+  );
 }
 
 /** Base URL without trailing slashes, so `${base}/api` never doubles them. */

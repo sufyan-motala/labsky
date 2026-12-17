@@ -14,6 +14,7 @@ import {
   seedFromEventLines,
   statsToMetrics,
 } from './docker-map.ts';
+import { fetchReason } from './util.ts';
 
 // Unversioned paths: the engine answers with its own current API version. A fixed /v1.xx prefix breaks on engines
 // that dropped old versions (Engine 29 rejects < 1.44) and socket proxies accept both forms.
@@ -31,12 +32,11 @@ interface Target {
 function dockerRaw(t: Target, path: string, signal: AbortSignal, onChunk: (s: string) => void): Promise<void> {
   if (t.url) {
     return (async () => {
-      const res = await fetch(new URL(path, t.url), { signal }).catch(
-        (err: Error & { cause?: { code?: string; message?: string } }) => {
-          if (signal.aborted) throw err;
-          throw new Error(`docker ${t.url}: ${err.cause?.code ?? err.cause?.message ?? err.message}`); // "fetch failed" alone says nothing
-        },
-      );
+      const res = await fetch(new URL(path, t.url), { signal }).catch((err: unknown) => {
+        if (signal.aborted) throw err;
+        // Never the URL itself: DOCKER_HOST may carry user:pass@, and this text reaches every browser via the status.
+        throw new Error(`docker: ${fetchReason(err)}`);
+      });
       if (!res.ok || !res.body) throw new Error(`docker ${path.split('?')[0]}: HTTP ${res.status}`);
       const dec = new TextDecoder();
       for await (const chunk of res.body) onChunk(dec.decode(chunk, { stream: true }));

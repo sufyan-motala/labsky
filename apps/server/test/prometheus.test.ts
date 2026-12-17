@@ -71,7 +71,7 @@ test('adapter: unreachable server throws (poller keeps last good data)', async (
   await new Promise((r) => setTimeout(r, 20));
   await assert.rejects(
     createPrometheusAdapter({ url, intervalMs: 1000 }).poll(AbortSignal.timeout(2000)),
-    /prometheus 127\.0\.0\.1/,
+    (e: Error) => /^prometheus: ECONNREFUSED$/.test(e.message) && !e.message.includes('127.0.0.1'), // no host on the wall
   );
 });
 

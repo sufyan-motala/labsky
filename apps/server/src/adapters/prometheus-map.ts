@@ -8,6 +8,7 @@ import type { Edge, Entity, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { guessCategory } from './category.ts';
 import { shortHost } from './keys.ts';
+import { redactUrl } from './util.ts';
 
 export interface PromSeries {
   metric: Record<string, string>;
@@ -260,6 +261,16 @@ interface Host {
 
 /** Stable, obscured stand-in (unsalted 40-bit: hides the MAC from casual viewers, not a determined brute-force) for a client MAC (10 hex of sha256): ids/keys reach every browser on a public wall. */
 export const macHash = (mac: string) => createHash('sha256').update(mac.toLowerCase()).digest('hex').slice(0, 10);
+
+/**
+ * A probe's id from its raw `instance`. Health-check URLs may carry `user:pass@` or `?token=`, and ids reach every
+ * browser: those keep only the redacted URL plus a short hash of the raw one (two probes differing only in their token
+ * stay distinct). Plain targets keep their readable id unchanged, so existing ids are stable.
+ */
+export function probeId(job: string | undefined, instance: string): string {
+  const safe = redactUrl(instance);
+  return safe === instance ? `prom:probe:${job}/${instance}` : `prom:probe:${job}/${safe}#${macHash(instance)}`;
+}
 
 export const hostEntityId = (name: string) => `prom:host:${name}`;
 
@@ -646,7 +657,7 @@ export function mapPrometheus(
   for (const [key, list] of byMetric(data.probes)) {
     for (const s of list) {
       const m = s.metric;
-      const id = `prom:probe:${m.job}/${m.instance}`;
+      const id = probeId(m.job, m.instance ?? '');
       let p = probes.get(id);
       if (!p) probes.set(id, (p = { m }));
       if (key === 'up') p.up = num(s);
@@ -659,7 +670,7 @@ export function mapPrometheus(
     .sort(([a, x], [b, y]) => failing(x) - failing(y) || a.localeCompare(b))
     .slice(0, MAX_PROBES);
   for (const [id, p] of keptProbes.sort(([a], [b]) => a.localeCompare(b))) {
-    const target = p.m.instance ?? '';
+    const target = redactUrl(p.m.instance ?? ''); // label and parent logic never see userinfo or ?token=
     const name = p.m.name;
     const isHttp = /^https?:\/\//i.test(target);
     let parent = 'key:core';
