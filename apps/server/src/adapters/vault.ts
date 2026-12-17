@@ -174,8 +174,9 @@ export function vaultAdapter(c: Config['vault']): Adapter {
         try {
           await walk(c.dir, f, files, signal);
         } catch (err) {
-          // Our own time-budget abort already says what happened; don't relabel it 'read failed'.
-          if (signal.aborted) throw err;
+          // A time-budget abort is a timeout, not 'read failed'. Fresh error: an fs error raced with
+          // the abort carries a vault path in its message, which must not reach the status text.
+          if (signal.aborted) throw new Error('vault: timed out');
           if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
             throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
         }
