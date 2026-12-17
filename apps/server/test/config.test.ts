@@ -117,6 +117,7 @@ test('every LABSKY_<SOURCE>_INTERVAL is honoured', async () => {
     ['SCRYPTED', (c) => c.scrypted.intervalMs],
     ['SUBGEN', (c) => c.subgen.intervalMs],
     ['HA', (c) => c.homeassistant.intervalMs],
+    ['VAULT', (c) => c.vault.intervalMs],
   ];
   for (const [name, get] of map) assert.equal(get(await load({ [`LABSKY_${name}_INTERVAL`]: '1234' })), 1234, name);
 });
@@ -359,6 +360,24 @@ test('numeric env: garbage, zero and negative values fall back to defaults (no N
   assert.equal(c.idleFactor, 10);
   assert.equal(c.port, 8080);
   assert.equal(c.prometheus.maxClients, 40);
+});
+
+test('vault numeric env: junk/zero interval and junk/negative caps fall back to defaults', async () => {
+  // A NaN interval made the poller re-walk the vault every ~1 ms (and its hard timeout fire at ~1 ms); a NaN cap made
+  // slice(0, NaN) drop every note.
+  for (const v of ['abc', '0', '-5']) {
+    const c = await load({
+      LABSKY_VAULT_INTERVAL: v,
+      VAULT_MAX_NOTES: v === '0' ? 'x' : v,
+      VAULT_MAX_EDGES: v === '0' ? 'x' : v,
+    });
+    assert.equal(c.vault.intervalMs, 60000, v);
+    assert.equal(c.vault.maxNotes, 120, v);
+    assert.equal(c.vault.maxEdges, 140, v);
+  }
+  const ok = await load({ VAULT_MAX_NOTES: '30', VAULT_MAX_EDGES: '0' });
+  assert.equal(ok.vault.maxNotes, 30);
+  assert.equal(ok.vault.maxEdges, 0);
 });
 
 test('numeric env: valid values are honoured', async () => {
