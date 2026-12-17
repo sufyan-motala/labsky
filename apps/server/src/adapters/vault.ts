@@ -47,7 +47,7 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   const allowed = new Set(o.folders.map((f) => f.toLowerCase()));
   const kept = files.filter((f) => {
     const top = f.path.split('/')[0].toLowerCase();
-    return f.path.includes('/') && allowed.has(top) && !(o.exclude && o.exclude.test(f.path));
+    return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
   });
 
   // Resolve link targets by file stem; on a clash the first path (sorted) wins, like a stable guess.

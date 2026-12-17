@@ -134,7 +134,7 @@ export function logWho(
   ents: ReadonlyMap<string, Entity>,
 ): { name: string; hue?: number; to?: string } | undefined {
   const a = e.actor ? ents.get(e.actor) : undefined;
-  if (!a || a.kind !== 'agent') return undefined;
+  if (a?.kind !== 'agent') return undefined;
   const label = e.target ? ents.get(e.target)?.label : undefined;
   const to = label && !e.text.includes(label) ? label : undefined; // no arrow when the text already says it
   if (a.label === e.source && !to) return undefined;
