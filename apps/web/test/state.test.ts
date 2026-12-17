@@ -61,11 +61,11 @@ test('reconnect snapshot does not replay already printed events; stale deltas ar
   assert.equal(st.entities.has('z'), false);
 });
 
-test('a restarted server (event ids reset) still prints its events', () => {
+test('a restarted server (rev and event ids reset) still prints its events', () => {
   const st = new Store();
   const seen: Change[] = [];
   st.on((c) => seen.push(c));
-  st.applySnapshot(snap({ events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
+  st.applySnapshot(snap({ rev: 5, events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
   st.applySnapshot(snap({ rev: 1, events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'fresh' }] }));
   assert.deepEqual(
     seen[1].events.map((e) => e.text),

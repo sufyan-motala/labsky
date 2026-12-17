@@ -136,3 +136,40 @@ test('A20: a patch for an entity the client does not have forces a resync (recon
     assert.ok(es.closed);
   });
 });
+
+test('A3: reconnect when the highest ids fall outside the newest-60 snapshot prints nothing new', () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  // 61 live events (ids 0-60, ts 1000+), then seeded history with higher ids but older timestamps (ids 61-65).
+  const live = Array.from({ length: 61 }, (_, i) => ev(i, 1000 + i));
+  const seeded = Array.from({ length: 5 }, (_, i) => ev(61 + i, i));
+  const all = [...seeded, ...live]; // server order: by time
+  st.applySnapshot(snap({ rev: 10, events: all.slice(-60) }));
+  // The client saw the seeded ones too (via deltas).
+  st.applyDelta({ rev: 11, events: seeded });
+  assert.equal(seen.at(-1)?.events.length, 5);
+  // Reconnect to the same server: the newest 60 by time hold none of ids 61-65.
+  const again = all.slice(-60);
+  assert.ok(Math.max(...again.map((e) => e.id)) < 65, 'highest id is outside the snapshot');
+  st.applySnapshot(snap({ rev: 12, events: again }));
+  assert.deepEqual(seen.at(-1)?.events, [], 'a plain reconnect reprints nothing');
+  // A new event after the reconnect still prints.
+  st.applySnapshot(snap({ rev: 13, events: [...again.slice(1), ev(66, 2000)] }));
+  assert.deepEqual(
+    seen.at(-1)?.events.map((e) => e.id),
+    [66],
+  );
+});
+
+test("A3: a restart (rev and ids lower) still prints the new server's events", () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  st.applySnapshot(snap({ rev: 50, events: Array.from({ length: 60 }, (_, i) => ev(100 + i, 1000 + i)) }));
+  st.applySnapshot(snap({ rev: 2, events: [ev(0, 5000), ev(1, 5001)] }));
+  assert.deepEqual(
+    seen.at(-1)?.events.map((e) => e.id),
+    [0, 1],
+  );
+});

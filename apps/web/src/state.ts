@@ -84,6 +84,10 @@ export class Store {
 
   applySnapshot(s: Snapshot): void {
     const prevKeys = this.topoKey();
+    // A restarted server starts its rev (and event ids) from 0 again: only then forget which events were printed.
+    // The newest ids alone cannot tell: the snapshot carries only the 60 newest events *by time*, and seeded history
+    // gets new ids with old timestamps, so the highest ids may be missing from a plain reconnect's snapshot.
+    if (s.rev < this.rev) this.lastEventId = -1;
     this.rev = s.rev;
     this.site = s.site;
     this.tz = s.tz || '';
@@ -91,13 +95,7 @@ export class Store {
     this.entities = new Map(s.entities.map((e) => [e.id, e]));
     this.edges = s.edges || [];
     this.sources = s.sources || [];
-    // Events already printed before a reconnect are skipped; a restarted server (ids reset) is
-    // detected by the newest id going backwards. The server orders events by time, not id (seeded
-    // history gets new ids with old timestamps), so take the max over all of them.
     const evs = s.events || [];
-    let maxId = -1;
-    for (const e of evs) if (e.id > maxId) maxId = e.id;
-    if (maxId < this.lastEventId) this.lastEventId = -1;
     const events = this.freshEvents(evs);
     this.emit({
       topo: prevKeys !== this.topoKey(),
