@@ -77,3 +77,13 @@ test('vault: adapter reads only allowed folders, skips symlinks and hidden, tole
 test('vault: bad exclude regex fails loudly', () => {
   assert.throws(() => parseExclude('('), /VAULT_EXCLUDE/);
 });
+
+test('vault: an aborted walk reports a timeout, not a read failure', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'vault-'));
+  mkdirSync(join(d, 'Notes'));
+  writeFileSync(join(d, 'Notes', 'A.md'), '');
+  const a = vaultAdapter({ dir: d, folders: 'Notes', exclude: '', maxNotes: 50, maxEdges: 50, intervalMs: 1 });
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(a.poll(ac.signal), /vault: timed out/);
+});

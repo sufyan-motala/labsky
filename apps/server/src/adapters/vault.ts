@@ -174,6 +174,8 @@ export function vaultAdapter(c: Config['vault']): Adapter {
         try {
           await walk(c.dir, f, files, signal);
         } catch (err) {
+          // Our own time-budget abort already says what happened; don't relabel it 'read failed'.
+          if (signal.aborted) throw err;
           if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
             throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
         }
