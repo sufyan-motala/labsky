@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Snapshot } from '@labsky/model';
-import { Store, connect, STALL_MS, type Change } from '../src/state.ts';
+import { Store, connect, Desync, STALL_MS, type Change } from '../src/state.ts';
 
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   rev: 1,
@@ -132,13 +132,18 @@ test('applyDelta applies patches: metrics merge, drops, unset, topology on paren
     parent: 'h',
     metrics: { cpu: 0.5 },
   });
-  st.applyDelta({
-    rev: 3,
-    patch: [
-      { id: 'a', parent: 'g' },
-      { id: 'ghost', status: 'down' },
-    ],
-  });
+  // A patch for an unknown entity is a desync: the rest still applies and is emitted, then the caller is told.
+  assert.throws(
+    () =>
+      st.applyDelta({
+        rev: 3,
+        patch: [
+          { id: 'ghost', status: 'down' },
+          { id: 'a', parent: 'g' },
+        ],
+      }),
+    Desync,
+  );
   assert.equal(st.entities.get('a')!.parent, 'g');
   assert.equal(st.entities.has('ghost'), false);
   assert.deepEqual(seen, [false, true]);
