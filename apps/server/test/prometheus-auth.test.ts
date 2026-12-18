@@ -42,6 +42,7 @@ test('prometheus: user:pass@ in the URL becomes basic auth (percent-escapes deco
     const series = await instantQuery(base, 'up', signal());
     assert.equal(series.length, 1);
     assert.equal(seen[0].url, '/prom/api/v1/query', 'path prefix kept, no userinfo on the wire');
+    assert.equal(seen[0].headers.authorization, `Basic ${Buffer.from('lab user:p@ss:w/rd').toString('base64')}`);
     assert.equal(base.username, 'lab%20user', 'the caller-owned base URL is not mutated');
   } finally {
     server.close();
