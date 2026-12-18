@@ -19,18 +19,48 @@ export async function request(
   name: string,
   opts: RequestOpts = {},
 ): Promise<Response> {
-  try {
-    return await fetch(url, {
-      signal,
-      method: opts.method,
-      body: opts.body,
-      headers: { accept: 'application/json', ...opts.headers },
-    });
-  } catch (err) {
-    if (signal.aborted) throw new Error(`${name}: timed out`);
-    throw new Error(`${name}: ${fetchReason(err)}`);
+  // Redirects are followed by hand. fetch strips only `Authorization` when a redirect changes origin; custom
+  // credential headers (X-Api-Key for the *arrs and Unraid, x-api-key + x-api-secret for Komodo) would go on to
+  // whatever host the Location names. So caller headers travel to the configured origin only.
+  let origin: string | undefined;
+  let method = opts.method;
+  let body = opts.body;
+  for (let hop = 0; ; hop++) {
+    let res: Response;
+    try {
+      // Inside the try: a bad configured URL reports as "<name>: Invalid URL", as fetch alone did.
+      const here = new URL(url).origin;
+      origin ??= here;
+      res = await fetch(url, {
+        signal,
+        method,
+        body,
+        redirect: 'manual',
+        headers: { accept: 'application/json', ...(here === origin ? opts.headers : {}) },
+      });
+    } catch (err) {
+      if (signal.aborted) throw new Error(`${name}: timed out`);
+      throw new Error(`${name}: ${fetchReason(err)}`);
+    }
+    const location = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
+    if (location === null) return res;
+    await res.body?.cancel();
+    if (hop >= MAX_REDIRECTS) throw new Error(`${name}: too many redirects`);
+    try {
+      url = new URL(location, url).href;
+    } catch {
+      throw new Error(`${name}: bad redirect`);
+    }
+    // As fetch does: 303 always, and 301/302 after a POST, continue as a body-less GET.
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
+      method = 'GET';
+      body = undefined;
+    }
   }
 }
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 10;
 
 /** request() that insists on a 2xx JSON answer. */
 export async function getJson<T>(url: string, signal: AbortSignal, name: string, opts: RequestOpts = {}): Promise<T> {
