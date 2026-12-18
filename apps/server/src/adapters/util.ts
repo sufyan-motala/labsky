@@ -19,17 +19,68 @@ export async function request(
   name: string,
   opts: RequestOpts = {},
 ): Promise<Response> {
-  try {
-    return await fetch(url, {
-      signal,
-      method: opts.method,
-      body: opts.body,
-      headers: { accept: 'application/json', ...opts.headers },
-    });
-  } catch (err) {
-    if (signal.aborted) throw new Error(`${name}: timed out`);
-    throw new Error(`${name}: ${fetchReason(err)}`);
+  // Redirects are followed by hand. fetch strips only `Authorization` when a redirect changes origin; custom
+  // credential headers (X-Api-Key for the *arrs and Unraid, x-api-key + x-api-secret for Komodo) would go on to
+  // whatever host the Location names. So caller headers travel to the configured host only (see keepsHeaders).
+  let first: URL | undefined;
+  let method = opts.method;
+  let body = opts.body;
+  let headers = opts.headers ?? {};
+  for (let hop = 0; ; hop++) {
+    let res: Response;
+    try {
+      // Inside the try: a bad configured URL reports as "<name>: Invalid URL", as fetch alone did.
+      const here = new URL(url);
+      first ??= here;
+      res = await fetch(url, {
+        signal,
+        method,
+        body,
+        redirect: 'manual',
+        headers: { accept: 'application/json', ...(keepsHeaders(first, here) ? headers : {}) },
+      });
+    } catch (err) {
+      if (signal.aborted) throw new Error(`${name}: timed out`);
+      throw new Error(`${name}: ${fetchReason(err)}`);
+    }
+    const location = REDIRECTS.has(res.status) ? res.headers.get('location') : null;
+    if (location === null) return res;
+    await res.body?.cancel().catch(() => {});
+    if (hop >= MAX_REDIRECTS) throw new Error(`${name}: too many redirects`);
+    let next: URL;
+    try {
+      next = new URL(location, url);
+    } catch {
+      throw new Error(`${name}: bad redirect`);
+    }
+    // fetch follows http(s) only; a `data:` Location would otherwise hand back a body the upstream never served.
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new Error(`${name}: bad redirect`);
+    url = next.href;
+    // As fetch does: 303 (except HEAD), and 301/302 after a POST, continue as a GET without body or body headers.
+    const m = method?.toUpperCase();
+    if (
+      (res.status === 303 && m !== 'GET' && m !== 'HEAD') ||
+      ((res.status === 301 || res.status === 302) && m === 'POST')
+    ) {
+      method = 'GET';
+      body = undefined;
+      headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !BODY_HEADERS.has(k.toLowerCase())));
+    }
   }
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 10;
+const BODY_HEADERS = new Set(['content-type', 'content-encoding', 'content-language', 'content-location']);
+
+/**
+ * Whether a redirect hop may carry the caller's (credential) headers: the configured origin, or the same hostname over
+ * https on any port (a reverse proxy's http -> https redirect; that host already has the key). Never another
+ * hostname, never plain http on another port or after a downgrade.
+ */
+export function keepsHeaders(configured: URL, next: URL): boolean {
+  if (next.origin === configured.origin) return true;
+  return next.hostname === configured.hostname && next.protocol === 'https:';
 }
 
 /** request() that insists on a 2xx JSON answer. */
