@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { config } from './config.ts';
 import type {
   Delta,
@@ -77,6 +78,8 @@ export class Store {
   tz: string;
   display: Display;
   rev = 0;
+  /** Per process: lets a client tell a restart (rev and event ids from 0 again) from a plain reconnect. */
+  readonly boot = randomUUID();
   private order: string[]; // adapter registration order: earlier sources win stitching ties
   private raw = new Map<string, { entities: Entity[]; edges: Edge[]; json: string; edgesJson: string }>();
   private view: Stitched = stitch([]);
@@ -211,6 +214,7 @@ export class Store {
     const cut = this.pendingEvents.length ? Math.min(...this.pendingEvents.map((e) => e.id)) : Infinity;
     return {
       rev: this.rev,
+      boot: this.boot,
       site: this.site,
       ...(this.tz ? { tz: this.tz } : {}),
       ...(Object.keys(this.display).length ? { display: this.display } : {}),

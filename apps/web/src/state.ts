@@ -45,6 +45,7 @@ export class Store {
   /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
   recent: LabEvent[] = [];
   private lastEventId = -1;
+  private boot: string | undefined;
   private listeners: Listener[] = [];
   private broken = new Set<Listener>();
 
@@ -84,10 +85,13 @@ export class Store {
 
   applySnapshot(s: Snapshot): void {
     const prevKeys = this.topoKey();
-    // A restarted server starts its rev (and event ids) from 0 again: only then forget which events were printed.
-    // The newest ids alone cannot tell: the snapshot carries only the 60 newest events *by time*, and seeded history
-    // gets new ids with old timestamps, so the highest ids may be missing from a plain reconnect's snapshot.
-    if (s.rev < this.rev) this.lastEventId = -1;
+    // A restarted server starts its rev and event ids from 0 again: only then forget which events were printed.
+    // The boot id says so even when the new server's rev has already passed the old one (client offline for longer
+    // than the old server's uptime); `rev` going backwards covers a server without it. The newest ids cannot tell:
+    // the snapshot carries only the 60 newest events *by time*, and seeded history gets new ids with old timestamps,
+    // so the highest ids may be missing from a plain reconnect's snapshot.
+    if (s.boot !== this.boot || s.rev < this.rev) this.lastEventId = -1;
+    this.boot = s.boot;
     this.rev = s.rev;
     this.site = s.site;
     this.tz = s.tz || '';

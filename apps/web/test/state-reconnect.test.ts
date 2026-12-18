@@ -173,3 +173,19 @@ test("A3: a restart (rev and ids lower) still prints the new server's events", (
     [0, 1],
   );
 });
+
+test("A3: a restart whose rev already passed the old one still prints the new server's events (boot id)", () => {
+  const st = new Store();
+  const seen: Change[] = [];
+  st.on((c) => seen.push(c));
+  st.applySnapshot(snap({ rev: 5, boot: 'a', events: [ev(100, 1000), ev(101, 1001)] }));
+  // Same server, later: nothing new is reprinted.
+  st.applySnapshot(snap({ rev: 9, boot: 'a', events: [ev(100, 1000), ev(101, 1001)] }));
+  assert.deepEqual(seen.at(-1)?.events, []);
+  // Offline longer than the old server's uptime: the new one's rev is higher, its event ids lower.
+  st.applySnapshot(snap({ rev: 40, boot: 'b', events: [ev(1, 5000), ev(2, 5001)] }));
+  assert.deepEqual(
+    seen.at(-1)?.events.map((e) => e.id),
+    [1, 2],
+  );
+});

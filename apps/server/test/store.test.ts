@@ -251,3 +251,11 @@ test('event actor/target refs resolve to merged ids; unresolvable ones are dropp
   assert.equal(e2.target, 'a:vega');
   assert.equal(e2.text, 'b', 'the line is still printed');
 });
+
+test('snapshot carries a boot id: stable for one store, new for another (a restart)', () => {
+  const s = new Store('lab');
+  const b = s.snapshot().boot;
+  assert.ok(b);
+  assert.equal(s.snapshot().boot, b);
+  assert.notEqual(new Store('lab').snapshot().boot, b);
+});
