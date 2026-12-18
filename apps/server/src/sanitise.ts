@@ -1,8 +1,9 @@
 // The poller's gatekeeper: whatever an adapter returns is rebuilt into well-formed Entity/Edge values before the
 // store sees it. Adapters are third-party-fed (HTTP bodies), so one bad field must cost one entity, never the
 // snapshot of every other source. Only known fields are copied, which also drops circular or oversized extras.
-import type { Category, Edge, Entity, Kind, Status } from '@labsky/model';
+import type { Category, Edge, Entity, Fx, Kind, Level, Status } from '@labsky/model';
 import type { PollResult } from './adapters/types.ts';
+import type { NewEvent } from './store.ts';
 
 export const MAX_ENTITIES = 5000;
 export const MAX_EDGES = 20000;
@@ -86,4 +87,44 @@ export function sanitiseResult(res: unknown, onTruncate?: (what: string) => void
       })
     : undefined;
   return edges ? { entities, edges } : { entities };
+}
+
+// ---- events ----
+// Shared by POST /api/events (which rejects out-of-range input) and Store.addEvent (which clamps whatever an
+// adapter, scene or the API hands it), so the one-line terminal gets the same guarantees from every producer.
+export const EVENT_TEXT_MAX = 300;
+export const EVENT_SOURCE_MAX = 40;
+export const EVENT_REF_MAX = 200;
+export const EVENT_LEVELS: readonly Level[] = ['info', 'warn', 'crit'];
+export const EVENT_FX: readonly Fx[] = ['deploy', 'nova'];
+
+// C0/C1 control characters (incl. newlines and ESC) would break the one-line terminal or smuggle ANSI sequences.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+export const cleanText = (s: string): string => s.replace(CONTROL, ' ').trim();
+
+// Pre-slice so a multi-megabyte string never goes through the regex (the generous x4 leaves room for stripped
+// whitespace); the cut must not split a surrogate pair, or the terminal shows a lone U+D83D.
+const clip = (v: unknown, max: number): string =>
+  typeof v === 'string'
+    ? cleanText(v.slice(0, max * 4))
+        .slice(0, max)
+        .replace(/[\ud800-\udbff]$/, '')
+        .trim()
+    : '';
+
+/** Clamp any event before it is stored: strip control chars, cap lengths, drop unknown level/fx and a bad ts. */
+export function sanitiseEvent(e: NewEvent): NewEvent & { level: Level } {
+  const o = (e && typeof e === 'object' ? e : {}) as Partial<Record<keyof NewEvent, unknown>>;
+  const out: NewEvent & { level: Level } = {
+    source: clip(o.source, EVENT_SOURCE_MAX) || 'unknown',
+    text: clip(o.text, EVENT_TEXT_MAX),
+    level: EVENT_LEVELS.includes(o.level as Level) ? (o.level as Level) : 'info',
+  };
+  if (typeof o.ts === 'number' && Number.isFinite(o.ts)) out.ts = o.ts;
+  if (EVENT_FX.includes(o.fx as Fx)) out.fx = o.fx as Fx;
+  for (const k of ['actor', 'target'] as const) {
+    const v = clip(o[k], EVENT_REF_MAX);
+    if (v) out[k] = v;
+  }
+  return out;
 }

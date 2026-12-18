@@ -13,6 +13,7 @@ import {
   newTransitionState,
   transitions,
 } from './prometheus-map.ts';
+import { fetchReason } from './util.ts';
 
 /** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
 export class QueryError extends Error {}
@@ -23,9 +24,10 @@ export async function instantQuery(base: URL, expr: string, signal: AbortSignal)
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ query: expr }),
     signal,
-  }).catch((err: Error & { cause?: { code?: string; message?: string } }) => {
+  }).catch((err: unknown) => {
     if (signal.aborted) throw err;
-    throw new Error(`prometheus ${base.host}: ${err.cause?.code ?? err.cause?.message ?? err.message}`);
+    // No host or URL in the text: it is shown on the wall, and a URL may carry user:pass@ (see util.fetchReason).
+    throw new Error(`prometheus: ${fetchReason(err)}`);
   });
   const body = (await res.json().catch(() => null)) as {
     status?: string;
@@ -33,7 +35,7 @@ export async function instantQuery(base: URL, expr: string, signal: AbortSignal)
     data?: { resultType?: string; result?: PromSeries[] };
   } | null;
   if (body?.status === 'error') throw new QueryError(body.error ?? `HTTP ${res.status}`);
-  if (!res.ok || !body) throw new Error(`prometheus ${base.host}: HTTP ${res.status}`);
+  if (!res.ok || !body) throw new Error(`prometheus: HTTP ${res.status}`);
   return body.data?.resultType === 'vector' ? (body.data.result ?? []) : [];
 }
 

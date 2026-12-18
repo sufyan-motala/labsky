@@ -13,6 +13,7 @@ import type {
 } from '@labsky/model';
 import { type SourceData, type Stitched, stitch } from './stitch.ts';
 import { quantiseEdge, quantiseEntity } from './quantise.ts';
+import { sanitiseEvent } from './sanitise.ts';
 
 export interface NewEvent {
   source: string;
@@ -164,8 +165,12 @@ export class Store {
     this.sources.set(status.id, status);
   }
 
-  /** actor/target may be refs (id of any merged member, `key:<k>`, `~text`); ones that do not resolve are dropped. */
-  addEvent(e: NewEvent): LabEvent {
+  /**
+   * actor/target may be refs (id of any merged member, `key:<k>`, `~text`); ones that do not resolve are dropped.
+   * The single way into the event log, so every producer (API, adapters' start() emitters, showtime) is clamped here.
+   */
+  addEvent(input: NewEvent): LabEvent {
+    const e = sanitiseEvent(input);
     this.sync();
     const actor = e.actor ? this.view.resolve(e.actor) : undefined;
     const target = e.target ? this.view.resolve(e.target) : undefined;
@@ -175,13 +180,14 @@ export class Store {
       id: this.nextEventId++,
       ts,
       source: e.source,
-      level: e.level ?? 'info',
+      level: e.level,
       text: e.text,
       ...(actor ? { actor } : {}),
       ...(target ? { target } : {}),
       ...(e.fx ? { fx: e.fx } : {}),
     };
     if (now - ts > MAX_EVENT_AGE_MS) return ev; // too old to show: never stored, never sent
+    if (!ev.text) return ev; // nothing left after cleaning (only control chars/blanks): no blank terminal line
     // Keep the log in time order: seeded history arrives after newer live lines. Scan back from the end (usually 0 steps).
     let at = this.events.length;
     while (at > 0 && this.events[at - 1].ts > ts) at--;
