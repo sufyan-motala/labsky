@@ -84,7 +84,7 @@ test('poller: a failing poll keeps the last good entities, marks the source fail
     assert.equal(warn.mock.callCount(), 1, 'a repeat failure is not logged again');
 
     state.next = () => Promise.resolve({ entities: [ent('a:y')] });
-    mock.timers.tick(5000);
+    mock.timers.tick(10000); // two failures in a row: the delay has doubled (backoff)
     await settle();
     assert.equal(store.getSource('a')!.ok, true);
     assert.equal(store.getSource('a')!.error, undefined);

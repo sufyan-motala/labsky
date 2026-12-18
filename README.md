@@ -275,6 +275,8 @@ fakes temperatures, and it ends by itself. See [docs/showtime.md](docs/showtime.
 - Parameters combine: `http://labsky.local:8080/?quality=low&fps=30`.
 - Any screen shape works (portrait half-screens included), and the layout follows live resizes.
 - When nobody has the page open, labsky polls its sources less often (`LABSKY_IDLE_FACTOR`).
+- A source that keeps failing is retried less and less often (doubling, up to 5 minutes, or its own interval if longer;
+  times `LABSKY_IDLE_FACTOR` while nobody watches). Opening the page polls every source straight away.
 
 ## Development
 

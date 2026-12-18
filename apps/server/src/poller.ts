@@ -3,15 +3,32 @@ import { sanitiseResult } from './sanitise.ts';
 import type { Store } from './store.ts';
 
 const TIMEOUT_CAP_MS = 15000;
+// A dead source (wrong URL, service down) should be retried, not hammered. Five minutes keeps a recovered service
+// visible again within a coffee break while cutting a 5 s adapter's timeout spam ~60x. Slow adapters whose own
+// interval is already longer than this are never polled faster than their interval.
+export const BACKOFF_CAP_MS = 5 * 60_000;
+
+/**
+ * Delay before the next poll. After `failures` consecutive failed polls the interval doubles per extra failure
+ * (1st failure: one interval, 2nd: 2x, 3rd: 4x, ...) up to max(interval, BACKOFF_CAP_MS); the idle factor then
+ * multiplies on top. No jitter: adapters already run on independent timers, and it keeps the schedule testable.
+ */
+export function nextDelay(intervalMs: number, failures: number, idleFactor: number): number {
+  const exp = Math.min(Math.max(0, failures - 1), 30); // clamp: 2^30 is far past any cap, and avoids Infinity
+  const backoff = Math.min(intervalMs * 2 ** exp, Math.max(intervalMs, BACKOFF_CAP_MS));
+  return backoff * idleFactor;
+}
 
 /**
  * Runs every adapter on its own timer. A failing adapter only marks its source as down; its last good entities stay.
  * While no browser is connected, polls slow down by `idleFactor` so the lab is not woken for nobody.
+ * Consecutive failures back off (see nextDelay); wake()/wakeOne() still poll at once, since a viewer just arrived.
  */
 export class Poller {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running = new Set<string>();
   private truncated = new Set<string>(); // sources already warned about: one line per capped stretch; only a clean (uncapped) poll ends it, a failed poll does not
+  private failures = new Map<string, number>(); // consecutive failed polls per adapter; absent = last poll ok
   private stopped = false;
   private adapters: Adapter[];
   private store: Store;
@@ -81,7 +98,9 @@ export class Poller {
       }
       this.store.applyResult(a.id, res.entities, res.edges);
       this.store.setSource({ id: a.id, label: a.label, ok: true, lastOk: Date.now() });
+      this.failures.delete(a.id);
     } catch (err) {
+      this.failures.set(a.id, (this.failures.get(a.id) ?? 0) + 1);
       const prev = this.store.getSource(a.id);
       const msg = err instanceof Error ? err.message : String(err);
       this.store.setSource({ id: a.id, label: a.label, ok: false, error: msg.slice(0, 160), lastOk: prev?.lastOk });
@@ -91,7 +110,11 @@ export class Poller {
       this.running.delete(a.id);
     }
     if (this.stopped) return;
-    const delay = a.intervalMs * (this.store.watchers === 0 ? this.idleFactor : 1);
+    const delay = nextDelay(
+      a.intervalMs,
+      this.failures.get(a.id) ?? 0,
+      this.store.watchers === 0 ? this.idleFactor : 1,
+    );
     this.timers.set(
       a.id,
       setTimeout(() => void this.run(a), delay),
