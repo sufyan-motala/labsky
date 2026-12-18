@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { getJson, request } from '../src/adapters/util.ts';
+import { getJson, keepsHeaders, request } from '../src/adapters/util.ts';
 
 interface Hit {
   method: string;
@@ -10,6 +10,7 @@ interface Hit {
   key?: string;
   secret?: string;
   auth?: string;
+  type?: string;
   body: string;
 }
 
@@ -26,6 +27,7 @@ async function serve(reply: (path: string) => [number, Record<string, string>, s
         key: q.headers['x-api-key'] as string | undefined,
         secret: q.headers['x-api-secret'] as string | undefined,
         auth: q.headers.authorization,
+        type: q.headers['content-type'],
         body,
       });
       const [status, headers, text] = reply(q.url ?? '');
@@ -92,6 +94,7 @@ test('request: hopping back to the configured origin restores the headers', asyn
       key: 'K',
       secret: 'S',
       auth: 'Bearer T',
+      type: undefined,
       body: '',
     });
   } finally {
@@ -139,6 +142,52 @@ test('request: 304 (GitHub ETag hit) and a 3xx without Location are returned as-
   } finally {
     await home.close();
   }
+});
+
+test('request: a non-http(s) Location (data:, file:) is refused without echoing it', async () => {
+  const home = await serve((p) =>
+    p === '/data'
+      ? [302, { location: 'data:application/json,{"injected":1}' }, '']
+      : [302, { location: 'file:///etc/SECRET' }, ''],
+  );
+  try {
+    await assert.rejects(getJson(`${home.base}/data`, sig(), 'arr'), { message: 'arr: bad redirect' });
+    await assert.rejects(request(`${home.base}/file`, sig(), 'arr'), { message: 'arr: bad redirect' });
+  } finally {
+    await home.close();
+  }
+});
+
+test('request: a POST turned into a GET drops content-type with the body; credentials stay', async () => {
+  const home = await serve((p) =>
+    p === '/q' ? [303, { location: '/done' }, ''] : [200, { 'content-type': 'application/json' }, '{}'],
+  );
+  try {
+    await getJson(`${home.base}/q`, sig(), 'komodo', {
+      method: 'POST',
+      body: '{}',
+      headers: { 'content-type': 'application/json', 'x-api-key': 'K' },
+    });
+    assert.deepEqual(
+      home.hits.map((h) => [h.method, h.type, h.key]),
+      [
+        ['POST', 'application/json', 'K'],
+        ['GET', undefined, 'K'],
+      ],
+    );
+  } finally {
+    await home.close();
+  }
+});
+
+test('keepsHeaders: same origin, or same host upgraded to https; never another host or a downgrade', () => {
+  const u = (s: string) => new URL(s);
+  assert.equal(keepsHeaders(u('http://arr.example:8989/api'), u('http://arr.example:8989/api/')), true);
+  assert.equal(keepsHeaders(u('http://arr.example:8989/'), u('https://arr.example/')), true);
+  assert.equal(keepsHeaders(u('https://arr.example/'), u('http://arr.example/')), false);
+  assert.equal(keepsHeaders(u('http://arr.example/'), u('http://arr.example:8080/')), false);
+  assert.equal(keepsHeaders(u('http://arr.example/'), u('https://login.example/')), false);
+  assert.equal(keepsHeaders(u('http://arr.example/'), u('https://arr.example.evil.test/')), false);
 });
 
 test('request: a bad configured URL is a named error that does not echo the URL', async () => {
