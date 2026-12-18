@@ -74,9 +74,9 @@ const MAX_REDIRECTS = 10;
 const BODY_HEADERS = new Set(['content-type', 'content-encoding', 'content-language', 'content-location']);
 
 /**
- * Whether a redirect hop may carry the caller's (credential) headers: the configured origin, or the same host
- * upgraded to https (a reverse proxy's http -> https redirect; the key already went to that host). Never another
- * host, never a downgrade to http.
+ * Whether a redirect hop may carry the caller's (credential) headers: the configured origin, or the same hostname over
+ * https on any port (a reverse proxy's http -> https redirect; that host already has the key). Never another
+ * hostname, never plain http on another port or after a downgrade.
  */
 export function keepsHeaders(configured: URL, next: URL): boolean {
   if (next.origin === configured.origin) return true;
