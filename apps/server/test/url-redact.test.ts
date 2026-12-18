@@ -110,6 +110,9 @@ test('redactUrl: schemeless blackbox targets lose userinfo and query; clean host
   assert.equal(redactUrl('example.test:443'), 'example.test:443');
   assert.equal(redactUrl('[2001:db8::1]:9100'), '[2001:db8::1]:9100');
   assert.equal(redactUrl('example.test/a@b'), 'example.test/a@b', 'an @ in the path is not userinfo');
+  assert.equal(redactUrl('user:pa/ss@example.test/p?t=1'), 'example.test/p', 'a / in the password goes too');
+  assert.equal(redactUrl('user:pa#ss@example.test'), 'example.test', 'a # in the password goes too');
+  assert.equal(redactUrl('user@example.test:9100'), 'example.test:9100');
 });
 
 test('redactUrl: unparseable URLs with a raw / or # in the password leak nothing', () => {

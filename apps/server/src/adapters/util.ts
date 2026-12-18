@@ -54,7 +54,13 @@ export async function getJson<T>(url: string, signal: AbortSignal, name: string,
  */
 export function redactUrl(url: string): string {
   if (!/[@?#]/.test(url)) return url;
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) return url.replace(/^[^/?#]*@/, '').replace(/[?#].*$/, '');
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+    // A clean host[:port] before the first / ? # means any later `@` is in the path. Otherwise the password may hold
+    // a raw `/` or `#` (`user:pa/ss@host`): cut up to the LAST `@`, as the catch branch below does.
+    const head = /^[^/?#]*/.exec(url)![0];
+    const cleanHost = /^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:\d+)?$/i.test(head);
+    return (cleanHost ? url : url.replace(/^.*@/, '')).replace(/[?#].*$/, '');
+  }
   try {
     const u = new URL(url);
     if (!u.username && !u.password && !u.search && !u.hash) return url;
