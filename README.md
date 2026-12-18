@@ -112,7 +112,7 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_EVENT_MAX_AGE_HOURS` | `24` | How far back real history (recent imports, parity checks, ...) may be replayed into the activity log at startup. |
 | `LABSKY_FLUSH_MS` | `1000` | Minimum time between live updates sent to browsers, in ms. |
 | `LABSKY_WEB_DIST` | bundled | Path to the built web app. Only needed for development setups. |
-| `PROMETHEUS_URL` | unset | Prometheus base URL (e.g. `http://prometheus:9090`). Enables the Prometheus source. |
+| `PROMETHEUS_URL` | unset | Prometheus base URL (e.g. `http://prometheus:9090`). Enables the Prometheus source. Behind basic auth: `http://user:pass@prometheus:9090` (percent-encode special characters). |
 | `LABSKY_PROMETHEUS_INTERVAL` | `15000` | Prometheus poll interval in ms. |
 | `LABSKY_PROMETHEUS_HOST_LABEL` | `host` | A label (added in your scrape config) naming the machine a target belongs to. Without it, node_exporter's `nodename` is used. |
 | `LABSKY_PROMETHEUS_CLIENT_NAMES` | off | `1` shows UniFi client names instead of vendor + MAC tail. Off by default because the wall may be public. |
