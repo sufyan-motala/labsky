@@ -9,6 +9,8 @@ for the metric names of one well-known exporter and contributes only when those 
   (default off) and `maxClients` (default 40). The last two are adapter options; wiring them to env vars is up to
   `config.ts`.
 - Read-only: it only calls `POST /api/v1/query` (instant queries, form-encoded).
+- Basic auth (Prometheus `web.yml`): put it in the URL, `http://user:pass@prometheus:9090`, percent-encoding special
+  characters. It is sent as an `Authorization` header (prefer https: basic auth over plain http is cleartext).
 
 ## Cost per poll
 

@@ -18,10 +18,29 @@ import { fetchReason } from './util.ts';
 /** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
 export class QueryError extends Error {}
 
+/** URL userinfo is percent-encoded; a stray `%` that is not an escape is taken literally rather than thrown. */
+function decode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 export async function instantQuery(base: URL, expr: string, signal: AbortSignal): Promise<PromSeries[]> {
-  const res = await fetch(new URL('api/v1/query', base), {
+  const url = new URL('api/v1/query', base);
+  const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
+  // Prometheus behind basic auth (web.yml) is configured as http://user:pass@host:9090, but fetch refuses any URL
+  // with credentials in it. Send them as an Authorization header instead (fetch drops it on a cross-origin redirect).
+  if (url.username || url.password) {
+    const creds = `${decode(url.username)}:${decode(url.password)}`;
+    headers.authorization = `Basic ${Buffer.from(creds).toString('base64')}`;
+    url.username = '';
+    url.password = '';
+  }
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers,
     body: new URLSearchParams({ query: expr }),
     signal,
   }).catch((err: unknown) => {
