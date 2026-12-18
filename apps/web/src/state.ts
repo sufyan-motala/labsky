@@ -28,6 +28,9 @@ export function applyPatch(prev: Entity, p: EntityPatch): Entity {
   return next;
 }
 
+/** The client has missed part of the stream; the transport reconnects for a fresh snapshot. */
+export class Desync extends Error {}
+
 export class Store {
   rev = 0;
   site = '';
@@ -42,7 +45,9 @@ export class Store {
   /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
   recent: LabEvent[] = [];
   private lastEventId = -1;
+  private boot: string | undefined;
   private listeners: Listener[] = [];
+  private broken = new Set<Listener>();
 
   on(fn: Listener): void {
     this.listeners.push(fn);
@@ -50,7 +55,18 @@ export class Store {
 
   private emit(c: Change): void {
     if (c.topo) this.topoVersion++;
-    for (const fn of this.listeners) fn(c);
+    // A renderer bug must not skip later listeners or reach the transport, where it would look like a bad
+    // delta and reconnect forever (the fresh snapshot throws again). Logged once per listener.
+    for (const fn of this.listeners) {
+      try {
+        fn(c);
+      } catch (err) {
+        if (!this.broken.has(fn)) {
+          this.broken.add(fn);
+          console.error('labsky: store listener failed', err);
+        }
+      }
+    }
   }
 
   private freshEvents(evs: LabEvent[] | undefined): LabEvent[] {
@@ -69,6 +85,13 @@ export class Store {
 
   applySnapshot(s: Snapshot): void {
     const prevKeys = this.topoKey();
+    // A restarted server starts its rev and event ids from 0 again: only then forget which events were printed.
+    // The boot id says so even when the new server's rev has already passed the old one (client offline for longer
+    // than the old server's uptime); `rev` going backwards covers a server without it. The newest ids cannot tell:
+    // the snapshot carries only the 60 newest events *by time*, and seeded history gets new ids with old timestamps,
+    // so the highest ids may be missing from a plain reconnect's snapshot.
+    if (s.boot !== this.boot || s.rev < this.rev) this.lastEventId = -1;
+    this.boot = s.boot;
     this.rev = s.rev;
     this.site = s.site;
     this.tz = s.tz || '';
@@ -76,11 +99,7 @@ export class Store {
     this.entities = new Map(s.entities.map((e) => [e.id, e]));
     this.edges = s.edges || [];
     this.sources = s.sources || [];
-    // Events already printed before a reconnect are skipped; a restarted server (ids reset) is
-    // detected by the newest id going backwards.
     const evs = s.events || [];
-    const maxId = evs.length ? evs[evs.length - 1].id : -1;
-    if (maxId < this.lastEventId) this.lastEventId = -1;
     const events = this.freshEvents(evs);
     this.emit({
       topo: prevKeys !== this.topoKey(),
@@ -92,11 +111,13 @@ export class Store {
     });
   }
 
+  /** Throws `Desync` (after applying and emitting the rest) when the delta assumes state this client lacks. */
   applyDelta(d: Delta): void {
     if (d.rev && d.rev < this.rev) return; // stale (arrived after a newer snapshot)
     this.rev = d.rev || this.rev;
     let topo = false;
     let metrics = false;
+    let missing: string | undefined;
     for (const e of d.upsert || []) {
       const prev = this.entities.get(e.id);
       if (!prev || prev.kind !== e.kind || prev.parent !== e.parent) topo = true;
@@ -105,7 +126,10 @@ export class Store {
     }
     for (const p of d.patch || []) {
       const prev = this.entities.get(p.id);
-      if (!prev) continue; // cannot happen on an in-order stream; a reconnect brings a full snapshot anyway
+      if (!prev) {
+        missing ??= p.id; // cannot happen on an in-order stream: we are out of step, resync below
+        continue;
+      }
       const e = applyPatch(prev, p);
       if (e.kind !== prev.kind || e.parent !== prev.parent) topo = true;
       this.entities.set(p.id, e);
@@ -124,6 +148,7 @@ export class Store {
       reset: false,
       events: this.freshEvents(d.events),
     });
+    if (missing !== undefined) throw new Desync(`patch for unknown entity ${missing}`);
   }
 
   private topoKey(): string {
@@ -182,7 +207,7 @@ export function connect(store: Store, onLink: (up: boolean) => void): void {
       try {
         store.applyDelta(JSON.parse((m as MessageEvent<string>).data) as Delta);
       } catch (err) {
-        console.warn('labsky: bad delta', err);
+        console.warn(err instanceof Desync ? 'labsky: resync' : 'labsky: bad delta', err);
         fail(); // state may now be out of step: reconnect for a fresh snapshot
       }
     });

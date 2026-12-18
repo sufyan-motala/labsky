@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Snapshot } from '@labsky/model';
-import { Store, connect, STALL_MS, type Change } from '../src/state.ts';
+import { Store, connect, Desync, STALL_MS, type Change } from '../src/state.ts';
 
 const snap = (over: Partial<Snapshot> = {}): Snapshot => ({
   rev: 1,
@@ -61,11 +61,11 @@ test('reconnect snapshot does not replay already printed events; stale deltas ar
   assert.equal(st.entities.has('z'), false);
 });
 
-test('a restarted server (event ids reset) still prints its events', () => {
+test('a restarted server (rev and event ids reset) still prints its events', () => {
   const st = new Store();
   const seen: Change[] = [];
   st.on((c) => seen.push(c));
-  st.applySnapshot(snap({ events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
+  st.applySnapshot(snap({ rev: 5, events: [{ id: 40, ts: 0, source: 'd', level: 'info', text: 'old' }] }));
   st.applySnapshot(snap({ rev: 1, events: [{ id: 1, ts: 0, source: 'd', level: 'info', text: 'fresh' }] }));
   assert.deepEqual(
     seen[1].events.map((e) => e.text),
@@ -132,13 +132,18 @@ test('applyDelta applies patches: metrics merge, drops, unset, topology on paren
     parent: 'h',
     metrics: { cpu: 0.5 },
   });
-  st.applyDelta({
-    rev: 3,
-    patch: [
-      { id: 'a', parent: 'g' },
-      { id: 'ghost', status: 'down' },
-    ],
-  });
+  // A patch for an unknown entity is a desync: the rest still applies and is emitted, then the caller is told.
+  assert.throws(
+    () =>
+      st.applyDelta({
+        rev: 3,
+        patch: [
+          { id: 'ghost', status: 'down' },
+          { id: 'a', parent: 'g' },
+        ],
+      }),
+    Desync,
+  );
   assert.equal(st.entities.get('a')!.parent, 'g');
   assert.equal(st.entities.has('ghost'), false);
   assert.deepEqual(seen, [false, true]);

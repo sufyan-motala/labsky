@@ -96,6 +96,8 @@ export interface Display {
 
 export interface Snapshot {
   rev: number;
+  /** Random id of the server process: a change means a restart, so `rev` and event ids started over. */
+  boot?: string;
   site: string;
   /** IANA time zone the server runs in (from TZ); the page shows times in it, not the browser's. */
   tz?: string;
