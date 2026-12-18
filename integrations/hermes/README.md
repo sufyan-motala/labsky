@@ -46,9 +46,12 @@ jarvis  cron job heartbeat finished
    | `LABSKY_AGENT` | no | agent name, default `jarvis`: actor `agent:jarvis`, also the line's `source` |
    | `LABSKY_ACTOR` | no | full actor entity id override (e.g. `demo:agent` against a `DEMO=1` server) |
    | `LABSKY_FEED` | no | `0` turns the feed off |
+   | `LABSKY_PROFILE_FEED` | no | `0` turns off the `hermes -p <profile>` lines |
 
    Without `LABSKY_URL` and `LABSKY_EVENT_TOKEN` the plugin does nothing at all (no thread, no network).
    Values are re-read every 30 s, including from `$HERMES_HOME/.env`, so no restart is needed to change them.
+   In `.env`, an unquoted value ends at ` #` (`LABSKY_URL=http://labsky:8080  # wall` works); quote a value to keep
+   a `#` in it.
 
 4. Enable it: `hermes plugins enable labsky-feed` (adds it to `plugins.enabled` in `config.yaml`). The command asks a
    running gateway to reload plugins; if it reports that a restart is required, restart the gateway. A new CLI
@@ -64,7 +67,7 @@ Every event is `{text, source, level, actor, target?}`. `text` is built only fro
 |---|---|
 | `terminal` | `ran a shell command`, plus ` on <host>` only when the command is `ssh <host>` and `<host>` is a host labsky already knows (its label is printed, not your text) |
 | `read_file` / `write_file` / `patch` / `search_files` | `read a file` / `wrote a file` / `edited a file` / `searched files` |
-| `web_search` / `web_extract` | `searched the web` / `read a web page (<domain>)` (bare hostname only) |
+| `web_search` / `web_extract` | `searched the web` / `read a web page (<domain>)` (bare public hostname only: IP addresses and `.lan`/`.local`/`.home.arpa`-style names are left out) |
 | browser tools | `browsed <domain>` or `used the browser` |
 | `delegate_task` | `spawned N subagents`; subagent results: `a subagent finished` / `a subagent failed` |
 | `memory`, `honcho_*` | `updated memory` / `recalled memory` |
@@ -95,7 +98,10 @@ conversations) are never scanned.
   `on_session_start`, `on_session_end`, `subagent_start` (silences the child's own session lines), `subagent_stop`.
 - A hook only formats a line and appends it to a bounded queue (200, oldest dropped). It never touches the network.
 - One daemon thread wakes every second, POSTs up to 20 events (2 s timeout), drops events older than 30 s, and
-  swallows every error. While the server is down it backs off 2 s → 60 s (60 s straight away on a 401).
+  swallows every error. While the server is down it backs off 2 s → 60 s (60 s straight away on a 401). A failed
+  agent registration backs off the same way instead of trying every queued one.
+- Redirects are never followed (the bearer token must not go to another host or over plain http): a 3xx answer
+  counts as a failed post. Point `LABSKY_URL` at the final URL.
 - Identical consecutive lines within 3 s collapse into one; lines are capped at ~2/s (warnings bypass the cap).
 
 ## Tests
