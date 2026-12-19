@@ -45,6 +45,7 @@ export interface Body {
   qps: number;
   blocked: number;
   sparkAcc: number;
+  meteorAcc: number;
 }
 
 export interface Galaxy {
@@ -131,11 +132,21 @@ export interface SparkPool {
   spCur: number;
 }
 
+/** Meteor pool (see meteors.ts): body -1 = free slot. */
+export interface MeteorPool {
+  mtBody: Int16Array;
+  mtAge: Float32Array;
+  mtDur: Float32Array;
+  mtEnd: Float32Array; // fraction of the gateway -> body path where it burns up
+  mtOff: Float32Array; // start offset around the gateway (xyz)
+  mtCur: number;
+}
+
 /**
  * Everything the per-frame / build modules read and write. `Universe` implements it; the fields are public only
  * so the modules under scene/universe/ can use them (nothing outside scene/ should).
  */
-export interface UniverseState extends RipplePool, SparkPool {
+export interface UniverseState extends RipplePool, SparkPool, MeteorPool {
   group: import('three').Group;
   store: Store;
   q: Quality;
@@ -156,7 +167,7 @@ export interface UniverseState extends RipplePool, SparkPool {
   moons: InstancedMesh;
   sun: Mesh;
   corona: Mesh;
-  // glow sprites (one shared Points: bodies, packets, comets, beams, downloads, sparks, gateway)
+  // glow sprites (one shared Points: bodies, packets, comets, beams, downloads, sparks, meteors, gateway)
   glowGeo: BufferGeometry;
   glowPos: Float32Array;
   glowCol: Float32Array;
