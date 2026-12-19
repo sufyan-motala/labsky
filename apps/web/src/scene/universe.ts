@@ -25,6 +25,8 @@ import { emitSparks, writeSparks } from './universe/sparks.ts';
 import { emitMeteors, writeMeteors } from './universe/meteors.ts';
 import { updateRipples } from './universe/ripples.ts';
 import { refreshUniverse } from './universe/refresh.ts';
+import { fadeFromSearch, noteTool } from './universe/constellation.ts';
+import { makeConstState, stepConstellations } from './universe/constellation-draw.ts';
 
 export type { Body, Quality };
 import { buildUniverse } from './universe/layout.ts';
@@ -54,6 +56,7 @@ export class Universe implements UniverseState {
   emberHl = halfLifeFromSearch(typeof location === 'undefined' ? '' : location.search);
   emberDirty = false;
   emberIdle = 0;
+  cn: UniverseState['cn'];
   pkts: Pkt[] = [];
   comets: Comet[] = [];
   nextAmbient = 0;
@@ -115,6 +118,7 @@ export class Universe implements UniverseState {
   constructor(store: Store, q: Quality) {
     this.store = store;
     this.q = q;
+    this.cn = makeConstState(store, fadeFromSearch(typeof location === 'undefined' ? '' : location.search));
     this.dlBody = new Int16Array(q.downloads).fill(-1);
     this.dlPhase = new Float32Array(q.downloads);
     this.dlSpeed = new Float32Array(q.downloads);
@@ -139,7 +143,10 @@ export class Universe implements UniverseState {
   event(ev: LabEvent): boolean {
     const to = ev.target ? this.byId.get(ev.target) : undefined;
     let from = ev.actor ? this.byId.get(ev.actor) : undefined;
-    if (from !== undefined && this.bodies[from].kind === 'agent') this.bodies[from].think = 1;
+    if (from !== undefined && this.bodies[from].kind === 'agent') {
+      this.bodies[from].think = 1;
+      noteTool(this.cn.tr, this.bodies[from].id, ev.tool); // run constellations: only tool-tagged agent events count
+    }
     if (to === undefined) return from !== undefined && this.bodies[from].kind === 'agent';
     if (from === undefined || from === to) from = from === to && to !== 0 ? this.bodies[to].parent : 0;
     if (from < 0) from = 0;
@@ -216,6 +223,7 @@ export class Universe implements UniverseState {
     emitMeteors(this, dt);
     k = writeMeteors(this, dt, k);
     writeGateway(this, t, k);
+    stepConstellations(this, dt); // after everything else: its slots live past the gateway's, in grown buffers
     flushGlow(this);
     updateRipples(this, t);
   }

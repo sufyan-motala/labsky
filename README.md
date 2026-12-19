@@ -196,6 +196,12 @@ A DNS server that reports `qps` and a `blocked` share (Technitium, Pi-hole, or a
 throws off sparks as it answers, and its blocked queries fall from the internet as a meteor shower that burns up
 before reaching it: the busier the ad-blocker, the heavier the shower.
 
+When an agent finishes a run of tool calls (events tagged with a tool class: read, write, shell, net, agent, other),
+the sequence freezes into a small constellation that orbits the agent for about three minutes, then fades: one dot per
+call, coloured by class, joined in order. Repeating a class clusters the dots and changing class branches out, so a
+long varied run spreads wide and a short one stays a knot. Only the class is ever drawn, never what the call did.
+`?constellation=<minutes>` sets the fade; `0` turns it off.
+
 ## Feed it more
 
 ### Adapters

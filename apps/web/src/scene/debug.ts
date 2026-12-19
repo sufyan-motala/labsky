@@ -9,6 +9,7 @@ import type { Director } from './camera.ts';
 import type { SceneCtx } from './ctx.ts';
 import type { FrameLoop } from './frameloop.ts';
 import type { RenderRig } from './governor.ts';
+import { describeConstellations } from './universe/constellation-draw.ts';
 import { ndcToX, ndcToY } from './math.ts';
 
 export interface DebugOptions {
@@ -113,6 +114,7 @@ export function installSceneDump(ctx: SceneCtx, rig: RenderRig, dir: Director, l
     fx: ctx.uni.bodies
       .filter((b) => b.nova > 0 || b.deploy > 0)
       .map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),
+    constellations: describeConstellations(ctx.uni),
     beams: ctx.uni.beams.filter((b) => b.on).map((b) => `${ctx.uni.bodies[b.from].e.label}:#${b.color.getHexString()}`),
     extent: ctx.uni.extent,
     phase: dir.phase,
