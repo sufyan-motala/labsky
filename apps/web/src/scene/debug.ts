@@ -106,6 +106,8 @@ export function installSceneDump(ctx: SceneCtx, rig: RenderRig, dir: Director, l
     dist: +dir.cur.dist.toFixed(1),
     bodies: ctx.uni.bodies.length,
     activity: +ctx.uni.activity.toFixed(2),
+    embers: ctx.uni.bodies.filter((b) => b.ember > 0).map((b) => `${b.e.label}:${b.ember.toFixed(3)}`),
+    emberHalfLifeH: +(ctx.uni.emberHl / 3600).toFixed(2),
     hot: ctx.uni.edges.filter((e) => e.heat > 0).length,
     fx: ctx.uni.bodies
       .filter((b) => b.nova > 0 || b.deploy > 0)

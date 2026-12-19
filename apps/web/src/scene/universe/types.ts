@@ -36,6 +36,7 @@ export interface Body {
   tint: number; // galaxy palette index (hosts)
   halo?: Mesh[]; // agent rings
   think: number; // agent: 1 right after it acted, decays
+  ember: number; // afterglow: 0..1 warmth left by recent agent work, decays over hours
   lift0: number;
   ang: number; // current orbit angle (orbit trails read it)
   // Optional metrics, cached on refresh (0 = absent).
@@ -168,6 +169,10 @@ export interface UniverseState extends RipplePool, SparkPool {
   /** Smoothed 0..1 "the lab is busy" level (drives the core glow) and the decaying pulse any drawn event leaves. */
   activity: number;
   pulse: number;
+  /** Afterglow: half-life in seconds (0 = off), unsaved-change flag and seconds since the last persistence write. */
+  emberHl: number;
+  emberDirty: boolean;
+  emberIdle: number;
   pkts: Pkt[];
   tethers: string[];
   // orbit trails

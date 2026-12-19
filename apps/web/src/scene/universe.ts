@@ -16,6 +16,7 @@ import { updateGalaxyUniforms, writeInstances } from './universe/instances.ts';
 import { flushGlow, writeBodyGlow, writeGateway, writeSunAndGpuGlow } from './universe/glow.ts';
 import { updateTrails } from './universe/trails.ts';
 import { updateLinks, writePackets } from './universe/links.ts';
+import { halfLifeFromSearch, loadEmbers, stepEmbers, touchBody } from './universe/afterglow.ts';
 import { heatBody, stepActivityFrame } from './universe/activity.ts';
 import { launch, spawnAmbient, writeComets } from './universe/comets.ts';
 import { beam, writeBeams } from './universe/beams.ts';
@@ -49,6 +50,9 @@ export class Universe implements UniverseState {
   edges: EdgeRec[] = [];
   activity = 0;
   pulse = 0;
+  emberHl = halfLifeFromSearch(typeof location === 'undefined' ? '' : location.search);
+  emberDirty = false;
+  emberIdle = 0;
   pkts: Pkt[] = [];
   comets: Comet[] = [];
   nextAmbient = 0;
@@ -109,6 +113,7 @@ export class Universe implements UniverseState {
     this.dlSpeed = new Float32Array(q.downloads);
     this.dlOff = new Float32Array(q.downloads * 3);
     buildUniverse(this, q);
+    loadEmbers(this, Date.now());
   }
 
   // ---------------------------------------------------------------- build
@@ -151,6 +156,7 @@ export class Universe implements UniverseState {
     this.pulse = Math.max(this.pulse, agent ? 1 : 0.6);
     heatBody(this, from, this.hostOf(from));
     heatBody(this, to, this.hostOf(to));
+    if (agent) touchBody(this, to, this.hostOf(to)); // only agent work leaves an afterglow
     const c = launch(this, from, to, col, true);
     if (c && fx) {
       c.fx = fx;
@@ -185,6 +191,7 @@ export class Universe implements UniverseState {
     this.spotHost = sh;
     stepBodies(this, t, dt, dt * motion);
     stepActivityFrame(this, dt);
+    stepEmbers(this, dt);
     writeInstances(this, t, dt);
     updateGalaxyUniforms(this, t, sp, sh, focus);
     updateTrails(this);

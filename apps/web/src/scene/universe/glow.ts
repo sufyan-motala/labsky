@@ -5,6 +5,7 @@ import type { UniverseState } from './types.ts';
 import { COOL, GPU_C, HOT, MESH_PLANET, PROBE_C, WARM } from '../palette.ts';
 import { clamp } from '../util.ts';
 import { AGENT_PX, GPU_IDLE, IDLE_CPU } from './tuning.ts';
+import { EMBER_C, EMBER_INTEN, EMBER_SIZE } from './afterglow.ts';
 import { dimOf } from './focus.ts';
 
 const tmpCol = new Color();
@@ -105,9 +106,13 @@ export function writeBodyGlow(uni: UniverseState, t: number, sp: number): number
     if (i === sp) size *= b.size < 0.3 ? 1.5 : 1.1;
     inten *= dimOf(uni, i);
     size *= 1 + b.flash * 2.5;
-    gc[k * 3] = (cc.r + b.flashColor.r * b.flash * 1.5) * inten;
-    gc[k * 3 + 1] = (cc.g + b.flashColor.g * b.flash * 1.5) * inten;
-    gc[k * 3 + 2] = (cc.b + b.flashColor.b * b.flash * 1.5) * inten;
+    // Afterglow: recent agent work leaves a warm ember in the body's own halo (no extra sprite). At 0: +0, *1.
+    const em = b.ember;
+    size *= 1 + EMBER_SIZE * em;
+    inten *= 1 + EMBER_INTEN * em;
+    gc[k * 3] = (cc.r + b.flashColor.r * b.flash * 1.5 + EMBER_C.r * em) * inten;
+    gc[k * 3 + 1] = (cc.g + b.flashColor.g * b.flash * 1.5 + EMBER_C.g * em) * inten;
+    gc[k * 3 + 2] = (cc.b + b.flashColor.b * b.flash * 1.5 + EMBER_C.b * em) * inten;
     gs[k] = size;
   }
   return k;

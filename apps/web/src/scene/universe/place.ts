@@ -70,6 +70,7 @@ export function addBody(
     fixed: false,
     tint: 0,
     think: 0,
+    ember: 0,
     lift0: 0,
     ang: theta,
     streams: 0,
