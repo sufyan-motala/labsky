@@ -13,7 +13,7 @@ import {
   newTransitionState,
   transitions,
 } from './prometheus-map.ts';
-import { fetchReason } from './util.ts';
+import { request } from './util.ts';
 
 /** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
 export class QueryError extends Error {}
@@ -31,22 +31,20 @@ export async function instantQuery(base: URL, expr: string, signal: AbortSignal)
   const url = new URL('api/v1/query', base);
   const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded' };
   // Prometheus behind basic auth (web.yml) is configured as http://user:pass@host:9090, but fetch refuses any URL
-  // with credentials in it. Send them as an Authorization header instead (fetch drops it on a cross-origin redirect).
+  // with credentials in it. Send them as an Authorization header instead. request() (not bare fetch) so the header
+  // follows the same redirect rule as every other adapter: kept on the configured origin and on a same-host https
+  // upgrade (a reverse proxy's http -> https redirect; bare fetch drops it there and Prometheus answers 401), never sent
+  // to another host. Its errors carry no URL, which may hold user:pass@.
   if (url.username || url.password) {
     const creds = `${decode(url.username)}:${decode(url.password)}`;
     headers.authorization = `Basic ${Buffer.from(creds).toString('base64')}`;
     url.username = '';
     url.password = '';
   }
-  const res = await fetch(url, {
+  const res = await request(url.href, signal, 'prometheus', {
     method: 'POST',
     headers,
-    body: new URLSearchParams({ query: expr }),
-    signal,
-  }).catch((err: unknown) => {
-    if (signal.aborted) throw err;
-    // No host or URL in the text: it is shown on the wall, and a URL may carry user:pass@ (see util.fetchReason).
-    throw new Error(`prometheus: ${fetchReason(err)}`);
+    body: new URLSearchParams({ query: expr }).toString(),
   });
   const body = (await res.json().catch(() => null)) as {
     status?: string;
