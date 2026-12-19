@@ -16,7 +16,7 @@ const ROT = 0.1;
 const RADIUS_PX = 46;
 const DOT_PX = 7;
 /** Line brightness relative to a dot. */
-const LINE_K = 0.4;
+const LINE_K = 0.55;
 
 export interface ConstState {
   tr: Tracker;
