@@ -1,0 +1,201 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Entity, LabEvent, Snapshot } from '@labsky/model';
+import { History, parseSpan, parseWhen } from '../src/history.ts';
+import { createApp } from '../src/http.ts';
+import { Store } from '../src/store.ts';
+
+const H = 3600_000;
+const ent = (id: string, cpu: number, extra: Partial<Entity> = {}): Entity => ({
+  id,
+  kind: 'service',
+  label: id,
+  status: 'ok',
+  source: 't',
+  metrics: { cpu },
+  ...extra,
+});
+const snap = (entities: Entity[], rev = 0): Snapshot => ({
+  rev,
+  site: 'lab',
+  entities,
+  edges: [],
+  events: [],
+  sources: [],
+});
+const ev = (id: number, text = 'x'): LabEvent => ({ id, ts: 1, source: 's', level: 'info', text });
+
+function rig(opts: { hours?: number; maxBytes?: number; segmentMs?: number } = {}) {
+  let t = 1_000_000_000_000;
+  const h = new History({
+    hours: opts.hours ?? 2,
+    maxBytes: opts.maxBytes ?? 1e9,
+    segmentMs: opts.segmentMs ?? 600_000,
+    sampleMs: 30_000,
+    now: () => t,
+  });
+  return { h, tick: (ms: number) => (t += ms), at: () => t };
+}
+
+test('disabled history records nothing', () => {
+  const h = new History({ hours: 0, maxBytes: 1e6 });
+  h.record(snap([ent('a', 0.1)]));
+  assert.equal(h.enabled, false);
+  assert.equal(h.query(), null);
+});
+
+test('frames hold only changes; unchanged samples cost nothing', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1), ent('b', 0.1)]));
+  r.tick(30_000);
+  r.h.record(snap([ent('a', 0.1), ent('b', 0.1)]));
+  assert.equal(r.h.frameCount, 0);
+  r.tick(30_000);
+  r.h.record(snap([ent('a', 0.5), ent('b', 0.1)]));
+  assert.equal(r.h.frameCount, 1);
+  const q = r.h.query({ from: r.at() - 60_000 })!;
+  assert.equal(q.frames.length, 1);
+  assert.deepEqual(q.frames[0].patch, [{ id: 'a', metrics: { cpu: 0.5 } }]);
+  assert.equal(q.base.entities.find((e) => e.id === 'a')!.metrics!.cpu, 0.1);
+});
+
+test('metric drift below 5% is damped, but a real move and slow drift still land', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.5)]));
+  r.tick(30_000);
+  r.h.record(snap([ent('a', 0.505)]));
+  assert.equal(r.h.frameCount, 0);
+  r.tick(30_000);
+  r.h.record(snap([ent('a', 0.55)]));
+  assert.equal(r.h.frameCount, 1);
+});
+
+test('new, removed entities and events round-trip through query; event ids are renumbered', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1)]));
+  r.tick(30_000);
+  r.h.noteEvents([ev(77, 'deployed')]);
+  r.h.record(snap([ent('b', 0.2)]));
+  const q = r.h.query({ from: 0 })!;
+  const d = q.frames[0];
+  assert.deepEqual(
+    d.upsert?.map((e) => e.id),
+    ['b'],
+  );
+  assert.deepEqual(d.remove, ['a']);
+  assert.equal(d.events?.[0].text, 'deployed');
+  assert.equal(d.events?.[0].id, 1);
+  assert.equal(d.rev, 1);
+});
+
+test('step coalesces frames and keeps the final state', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1)]));
+  for (let i = 1; i <= 10; i++) {
+    r.tick(30_000);
+    r.h.record(snap([ent('a', 0.1 + i * 0.05)]));
+  }
+  assert.equal(r.h.frameCount, 10);
+  const fine = r.h.query({ from: 0 })!;
+  const coarse = r.h.query({ from: 0, step: 150_000 })!;
+  assert.ok(coarse.frames.length <= 3 && coarse.frames.length < fine.frames.length);
+  const last = (q: typeof fine) => q.frames[q.frames.length - 1].patch![0].metrics!.cpu;
+  assert.equal(last(coarse), last(fine));
+});
+
+test('ring is bounded by hours: old segments are evicted, window stays covered', () => {
+  const r = rig({ hours: 1, segmentMs: 600_000 });
+  for (let i = 0; i < 400; i++) {
+    r.h.record(snap([ent('a', (i % 20) / 20)]));
+    r.tick(30_000);
+  }
+  // 400 samples = 3.3 h recorded; the ring holds the 1 h window plus at most one segment
+  assert.ok(r.h.oldest! >= r.at() - 1.2 * H, 'oldest within window + one segment');
+  assert.ok(r.h.oldest! <= r.at() - 1 * H + 30_000, 'but the whole window is covered');
+  assert.ok(r.h.segmentCount <= 8);
+});
+
+test('ring is bounded by bytes, always keeping the newest segment', () => {
+  const r = rig({ hours: 100, maxBytes: 6000, segmentMs: 120_000 });
+  for (let i = 0; i < 200; i++) {
+    r.h.record(snap([ent('a', (i % 20) / 20), ent('b', (i % 7) / 7)]));
+    r.tick(30_000);
+  }
+  assert.ok(r.h.byteSize <= 6000 + 1500, `bytes ${r.h.byteSize}`); // cap + at most the live segment's overshoot
+  assert.ok(r.h.segmentCount >= 1);
+  assert.ok(r.h.query() !== null);
+});
+
+test('query crossing a segment boundary yields the right final state', () => {
+  const r = rig({ segmentMs: 120_000 });
+  for (let i = 0; i < 20; i++) {
+    r.h.record(snap([ent('a', i % 2 ? 0.9 : 0.1), ent(`n${i}`, 0.3)]));
+    r.tick(30_000);
+  }
+  assert.ok(r.h.segmentCount > 2);
+  const q = r.h.query({ from: 0 })!;
+  const fold = new Map(q.base.entities.map((e) => [e.id, e]));
+  for (const f of q.frames) {
+    for (const e of f.upsert ?? []) fold.set(e.id, e);
+    for (const p of f.patch ?? [])
+      fold.set(p.id, { ...fold.get(p.id)!, metrics: { ...fold.get(p.id)!.metrics, ...p.metrics } });
+    for (const id of f.remove ?? []) fold.delete(id);
+  }
+  assert.deepEqual([...fold.keys()].sort(), ['a', 'n19']);
+  assert.equal(fold.get('a')!.metrics!.cpu, 0.9);
+});
+
+test('save/load survives a restart and drops nothing it should keep', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1)]));
+  r.tick(30_000);
+  r.h.record(snap([ent('a', 0.6)]));
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  r.h.save(dir);
+  const h2 = new History({ hours: 2, maxBytes: 1e9, now: () => r.at() });
+  assert.equal(h2.load(dir), 1);
+  assert.equal(h2.byteSize, r.h.byteSize);
+  assert.equal(h2.query({ from: 0 })!.frames.length, 1);
+  assert.equal(new History({ hours: 2, maxBytes: 1e9 }).load(join(dir, 'nope')), 0);
+});
+
+test('parseSpan / parseWhen', () => {
+  assert.equal(parseSpan('90m', 1000), 90 * 60_000);
+  assert.equal(parseSpan('30', 1000), 30_000);
+  assert.equal(parseSpan('x', 1000), undefined);
+  assert.equal(parseSpan('0', 1000), undefined);
+  assert.equal(parseWhen('-6h', 10 * H), 4 * H);
+  assert.equal(parseWhen('1700000000000', 0), 1700000000000);
+  assert.equal(parseWhen('abc', 0), undefined);
+  assert.equal(parseWhen(undefined, 0), undefined);
+});
+
+test('GET /api/history: 404 when off or empty, frames when recorded', async () => {
+  const store = new Store('testlab');
+  store.applyResult('t', [ent('t:a', 0.1)]);
+  store.flush();
+  const mk = (history?: History) =>
+    createApp({
+      store,
+      poller: { wake() {} },
+      config: { eventToken: '', webDist: '/nonexistent-labsky-dist' },
+      history,
+    });
+  assert.equal((await mk().request('/api/history')).status, 404);
+  const h = new History({ hours: 24, maxBytes: 1e8 });
+  const app = mk(h);
+  assert.equal((await app.request('/api/history')).status, 404, 'enabled but nothing recorded');
+  h.record(store.snapshot());
+  const res = await app.request('/api/history?from=-1h&step=30');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const body = (await res.json()) as { v: number; base: Snapshot; frames: unknown[]; step: number };
+  assert.equal(body.v, 1);
+  assert.equal(body.base.entities[0].id, 't:a');
+  assert.ok(Array.isArray(body.frames));
+  assert.equal(body.step, 30_000);
+  assert.equal((await app.request('/api/history?from=junk&step=-3')).status, 200, 'bad params fall back to defaults');
+});

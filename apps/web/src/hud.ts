@@ -266,6 +266,14 @@ export class Hud {
     el.title = up ? 'live stream' : 'stream lost · showing last known state';
   }
 
+  /** Replay chip: reuses the stream-status chip in the activity heading ("REPLAY 14:02 (x600)"). */
+  setReplay(text: string): void {
+    const el = $('link');
+    el.classList.remove('down');
+    setText(el, text);
+    el.title = 'timelapse replay of recorded history (remove ?replay for live)';
+  }
+
   /** Top bar numbers; cheap enough to run on every delta. */
   counts(): void {
     const s = this.store;

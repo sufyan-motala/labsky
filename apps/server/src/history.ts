@@ -1,0 +1,387 @@
+// Timelapse history: a bounded ring of compact frames of what the live stream already exposes (same merged,
+// quantised entities, edges, sources and events), nothing more. Only NAMES and numbers already on the wall are kept.
+//
+// Layout: the ring is a list of segments. A segment is one full keyframe (a Snapshot-shaped JSON string) plus the
+// frames after it (Delta-shaped JSON strings with `t`, only what changed). Strings, not objects: the byte count is
+// exact, the cap is enforceable, and V8 stores ASCII JSON at ~1 byte/char. Whole segments are evicted from the
+// oldest end, when they are older than the window or when the byte cap is hit.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Delta, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
+import { diffEntity } from './store.ts';
+
+export interface HistoryOptions {
+  hours: number;
+  maxBytes: number;
+  /** Segment length: also the granularity of eviction (the ring holds `hours` plus up to one segment). */
+  segmentMs?: number;
+  /** Default `step` of a query (the recording interval). */
+  sampleMs?: number;
+  now?: () => number;
+}
+
+export type Frame = Delta & { t: number };
+
+/** The folded state a keyframe or a prefix of frames describes. */
+interface State {
+  entities: Map<string, Entity>;
+  edges: Edge[];
+  sources: SourceStatus[];
+  events: LabEvent[];
+}
+
+interface Segment {
+  t0: number;
+  key: string;
+  frames: string[];
+  bytes: number;
+}
+
+export const KEY_EVENTS = 30; // events carried by a keyframe / a replay base
+const FRAME_EVENTS = 50;
+const MAX_OUT_FRAMES = 4000; // one response never carries more frames than this (step is raised instead)
+/** Replay-only damping: a metric that moved less than this fraction (5%) is not worth a frame (a day at 30 s is 2880 frames). */
+const DAMP = 0.05;
+
+/** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
+function patchEntity(prev: Entity, p: EntityPatch): Entity {
+  const { id: _id, metrics, dropMetrics, unset, ...fields } = p;
+  const next: Entity = { ...prev, ...fields };
+  for (const f of unset ?? []) delete (next as unknown as Record<string, unknown>)[f];
+  if (metrics || dropMetrics) {
+    const m = { ...prev.metrics, ...metrics };
+    for (const k of dropMetrics ?? []) delete m[k];
+    next.metrics = m;
+  }
+  return next;
+}
+
+function foldDelta(s: State, d: Delta): State {
+  const entities = new Map(s.entities);
+  for (const e of d.upsert ?? []) entities.set(e.id, e);
+  for (const p of d.patch ?? []) {
+    const prev = entities.get(p.id);
+    if (prev) entities.set(p.id, patchEntity(prev, p));
+  }
+  for (const id of d.remove ?? []) entities.delete(id);
+  const events = d.events?.length ? [...s.events, ...d.events].slice(-KEY_EVENTS) : s.events;
+  return { entities, edges: d.edges ?? s.edges, sources: d.sources ?? s.sources, events };
+}
+
+/** What a holder of `a` must apply to hold `b` (events are passed in: a state has only a short tail of them). */
+function diffState(a: State, b: State, events: LabEvent[]): Delta | null {
+  const d: Delta = { rev: 0 };
+  let any = false;
+  for (const e of b.entities.values()) {
+    const before = a.entities.get(e.id);
+    if (!before) (d.upsert ??= []).push(e);
+    else {
+      const p = diffEntity(before, e);
+      if (p) (d.patch ??= []).push(p);
+    }
+  }
+  for (const id of a.entities.keys()) if (!b.entities.has(id)) (d.remove ??= []).push(id);
+  if (JSON.stringify(a.edges) !== JSON.stringify(b.edges)) d.edges = b.edges;
+  if (JSON.stringify(a.sources) !== JSON.stringify(b.sources)) d.sources = b.sources;
+  if (events.length) d.events = events;
+  any = !!(d.upsert || d.patch || d.remove || d.edges || d.sources || d.events);
+  return any ? d : null;
+}
+
+/** `b` with metrics that moved less than DAMP (relative) replaced by `a`'s value, so they produce no patch. */
+function damp(a: Entity | undefined, b: Entity): Entity {
+  if (!a?.metrics || !b.metrics) return b;
+  let out: Record<string, number> | undefined;
+  for (const [k, v] of Object.entries(b.metrics)) {
+    const w = a.metrics[k];
+    if (w === undefined || w === v) continue;
+    if (Math.abs(v - w) <= DAMP * Math.max(Math.abs(v), Math.abs(w))) (out ??= { ...b.metrics })[k] = w;
+  }
+  return out ? { ...b, metrics: out } : b;
+}
+
+/** Edge lists equal for replay purposes: same bodies and links, rates within DAMP. */
+function sameEdges(a: Edge[], b: Edge[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.id !== y.id || x.from !== y.from || x.to !== y.to || x.kind !== y.kind) return false;
+    const rx = x.rate ?? 0;
+    const ry = y.rate ?? 0;
+    if (rx !== ry && Math.abs(rx - ry) > DAMP * Math.max(rx, ry)) return false;
+  }
+  return true;
+}
+
+export interface HistoryQuery {
+  from?: number;
+  to?: number;
+  step?: number;
+}
+
+export interface HistoryResponse {
+  v: 1;
+  /** Actual window and step served (clamped to what the ring holds / to the frame cap). */
+  from: number;
+  to: number;
+  step: number;
+  now: number;
+  /** Full state at `from`, shaped like /api/snapshot (rev 0). */
+  base: Snapshot;
+  /** Deltas, oldest first, rev 1..n, `t` = ms epoch they take effect. Event ids are renumbered 1..n. */
+  frames: Frame[];
+}
+
+export class History {
+  readonly windowMs: number;
+  readonly maxBytes: number;
+  private segmentMs: number;
+  private sampleMs: number;
+  private now: () => number;
+  private segments: Segment[] = [];
+  private cur: State | null = null; // what a replay client holds right now (after the last recorded frame)
+  private pendingEvents: LabEvent[] = [];
+  private meta: { site: string; tz: string; display?: Snapshot['display'] } = { site: '', tz: '' };
+  private bytes = 0;
+
+  constructor(o: HistoryOptions) {
+    this.windowMs = o.hours * 3600_000;
+    this.maxBytes = o.maxBytes;
+    this.segmentMs = Math.max(60_000, Math.min(o.segmentMs ?? 3600_000, this.windowMs / 4 || 3600_000));
+    this.sampleMs = o.sampleMs ?? 30_000;
+    this.now = o.now ?? Date.now;
+  }
+
+  get enabled(): boolean {
+    return this.windowMs > 0;
+  }
+  get byteSize(): number {
+    return this.bytes;
+  }
+  get frameCount(): number {
+    let n = 0;
+    for (const s of this.segments) n += s.frames.length;
+    return n;
+  }
+  get segmentCount(): number {
+    return this.segments.length;
+  }
+  /** ms epoch of the oldest data held, or null. */
+  get oldest(): number | null {
+    return this.segments[0]?.t0 ?? null;
+  }
+
+  /** Events from a flushed delta (they are sent out live, so they are already on the wall). */
+  noteEvents(evs: LabEvent[] | undefined): void {
+    if (!this.enabled || !evs?.length) return;
+    this.pendingEvents.push(...evs);
+    if (this.pendingEvents.length > FRAME_EVENTS * 2)
+      this.pendingEvents.splice(0, this.pendingEvents.length - FRAME_EVENTS * 2);
+  }
+
+  /** Record the current live snapshot. Call on a timer (default 30 s). */
+  record(snap: Snapshot): void {
+    if (!this.enabled || !snap.entities.length) return; // before the first poll there is nothing worth a keyframe
+    const t = this.now();
+    this.meta = { site: snap.site, tz: snap.tz ?? '', ...(snap.display ? { display: snap.display } : {}) };
+    const events = this.pendingEvents.splice(0).slice(-FRAME_EVENTS);
+    const next: State = {
+      entities: new Map(snap.entities.map((e) => [e.id, e])),
+      edges: snap.edges,
+      sources: snap.sources,
+      events: [],
+    };
+    const seg = this.segments[this.segments.length - 1];
+    if (!this.cur || !seg || t - seg.t0 >= this.segmentMs) {
+      this.cur = { ...next, events: events.slice(-KEY_EVENTS) };
+      const key = JSON.stringify({
+        t,
+        entities: [...this.cur.entities.values()],
+        edges: this.cur.edges,
+        sources: this.cur.sources,
+        events: this.cur.events,
+      });
+      this.segments.push({ t0: t, key, frames: [], bytes: key.length });
+      this.bytes += key.length;
+    } else {
+      // Track what the client would hold (damped), not the raw snapshot, so slow drifts still add up to a frame.
+      const entities = new Map<string, Entity>();
+      for (const e of next.entities.values()) entities.set(e.id, damp(this.cur.entities.get(e.id), e));
+      const state: State = {
+        entities,
+        edges: sameEdges(this.cur.edges, next.edges) ? this.cur.edges : next.edges,
+        sources: next.sources,
+        events: this.cur.events,
+      };
+      const d = diffState(this.cur, state, events);
+      this.cur = { ...state, events: [...state.events, ...events].slice(-KEY_EVENTS) };
+      if (d) {
+        const { rev: _rev, ...rest } = d;
+        const json = JSON.stringify({ t, ...rest });
+        seg.frames.push(json);
+        seg.bytes += json.length;
+        this.bytes += json.length;
+      }
+    }
+    this.evict(t);
+  }
+
+  private evict(t: number): void {
+    while (this.segments.length > 1) {
+      const second = this.segments[1];
+      // A segment may go once the NEXT one already starts inside the window (so the window stays fully covered).
+      if (second.t0 > t - this.windowMs && this.bytes <= this.maxBytes) break;
+      this.bytes -= this.segments.shift()!.bytes;
+    }
+  }
+
+  /** The state at `from` plus coalesced frames up to `to`, or null when nothing is recorded. */
+  query(q: HistoryQuery = {}): HistoryResponse | null {
+    const now = this.now();
+    const oldest = this.segments[0]?.t0;
+    if (oldest === undefined) return null;
+    const newest = this.lastTime();
+    let from = Math.max(q.from ?? now - this.windowMs, oldest);
+    let to = Math.min(q.to ?? now, now);
+    if (to < from) to = from;
+    if (from > newest) from = newest;
+    const span = to - from;
+    const step = Math.max(1000, q.step ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
+
+    // Walk every frame in time order; `at` = state after all frames with t <= clock.
+    let si = 0;
+    for (let i = 0; i < this.segments.length; i++) if (this.segments[i].t0 <= from) si = i;
+    const first = JSON.parse(this.segments[si].key) as Snapshot & { t: number };
+    let state: State = {
+      entities: new Map(first.entities.map((e) => [e.id, e])),
+      edges: first.edges,
+      sources: first.sources,
+      events: first.events,
+    };
+    const timeline: { t: number; delta: Delta | null; key?: State }[] = [];
+    for (let i = si; i < this.segments.length; i++) {
+      const seg = this.segments[i];
+      if (i > si) {
+        const k = JSON.parse(seg.key) as Snapshot & { t: number };
+        timeline.push({
+          t: seg.t0,
+          delta: null,
+          key: {
+            entities: new Map(k.entities.map((e) => [e.id, e])),
+            edges: k.edges,
+            sources: k.sources,
+            events: k.events,
+          },
+        });
+      }
+      for (const f of seg.frames) {
+        const fr = JSON.parse(f) as Frame;
+        timeline.push({ t: fr.t, delta: fr });
+      }
+    }
+    let ti = 0;
+    const advance = (clock: number, evs: LabEvent[]): void => {
+      while (ti < timeline.length && timeline[ti].t <= clock) {
+        const e = timeline[ti++];
+        if (e.key) {
+          // crossing into the next segment: its keyframe replaces the chain (events inside are new ones)
+          for (const ev of e.key.events) evs.push(ev);
+          state = { ...e.key, events: state.events };
+          state = foldDelta(state, { rev: 0, events: e.key.events });
+        } else if (e.delta) {
+          state = foldDelta(state, e.delta);
+          if (e.delta.events) for (const ev of e.delta.events) evs.push(ev);
+        }
+      }
+    };
+    advance(from, []);
+    const baseState = state;
+    const frames: Frame[] = [];
+    let emitted = baseState;
+    for (let clock = from + step; ; clock += step) {
+      const c = Math.min(clock, to);
+      const evs: LabEvent[] = [];
+      advance(c, evs);
+      const d = diffState(emitted, state, evs);
+      if (d) frames.push({ ...d, t: c });
+      emitted = state;
+      if (c >= to) break;
+    }
+    // Renumber events 1..n: ids restart at every server boot, and the replay client dedupes by id.
+    let n = 0;
+    const base: Snapshot = {
+      rev: 0,
+      boot: `history-${from}`,
+      site: this.meta.site,
+      ...(this.meta.tz ? { tz: this.meta.tz } : {}),
+      ...(this.meta.display ? { display: this.meta.display } : {}),
+      entities: [...baseState.entities.values()],
+      edges: baseState.edges,
+      events: baseState.events.map((e) => ({ ...e, id: ++n })),
+      sources: baseState.sources,
+    };
+    frames.forEach((f, i) => {
+      f.rev = i + 1;
+      if (f.events) f.events = f.events.map((e) => ({ ...e, id: ++n }));
+    });
+    return { v: 1, from, to, step, now, base, frames };
+  }
+
+  private lastTime(): number {
+    const seg = this.segments[this.segments.length - 1];
+    if (!seg) return 0;
+    if (!seg.frames.length) return seg.t0;
+    return (JSON.parse(seg.frames[seg.frames.length - 1]) as Frame).t;
+  }
+
+  /** Persist (atomic rename) / restore. Same bounded content as memory; a load drops what is out of the window. */
+  save(dir: string): void {
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, 'history.json');
+    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta: this.meta, segments: this.segments }));
+    renameSync(file + '.tmp', file);
+  }
+
+  load(dir: string): number {
+    let data: { v?: number; meta?: { site: string; tz: string; display?: Snapshot['display'] }; segments?: Segment[] };
+    try {
+      data = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
+    } catch {
+      return 0;
+    }
+    if (data.v !== 1 || !Array.isArray(data.segments)) return 0;
+    const t = this.now();
+    const ok = data.segments.filter(
+      (s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames) && s.t0 <= t,
+    );
+    this.segments = ok.map((s) => {
+      const frames = s.frames.filter((f) => typeof f === 'string');
+      return { t0: s.t0, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
+    });
+    this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
+    if (data.meta) this.meta = data.meta;
+    this.cur = null; // the next record() starts a fresh segment: no chain across a restart
+    this.evict(t);
+    return this.segments.length;
+  }
+}
+
+/** "90m" / "6h" / "30s" / "2d"; a bare number counts `bare` ms per unit. undefined when absent or invalid. */
+export function parseSpan(v: string | undefined, bare: number): number | undefined {
+  const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec((v ?? '').trim());
+  if (!m) return undefined;
+  const unit = { '': bare, s: 1000, m: 60_000, h: 3600_000, d: 86_400_000 }[m[2] as '' | 's' | 'm' | 'h' | 'd'];
+  const n = Number(m[1]) * unit;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+/** ms epoch, or "-6h" = that long before `now`. */
+export function parseWhen(v: string | undefined, now: number): number | undefined {
+  if (v?.startsWith('-')) {
+    const span = parseSpan(v.slice(1), 1000);
+    return span === undefined ? undefined : now - span;
+  }
+  const n = Number(v);
+  return v && Number.isFinite(n) && n > 0 ? n : undefined;
+}

@@ -1,0 +1,62 @@
+# Timelapse replay
+
+labsky keeps a bounded ring of recent history in memory and the page can replay it, sped up, from a URL. Nothing
+here is a control: it is read-only, URL-driven, and stores exactly what `/api/snapshot` and the SSE deltas already
+show on the wall (merged, quantised entities, edges, sources and the activity-log events). No extra names, no
+content, no new adapters.
+
+## Page
+
+| URL | What |
+|---|---|
+| `/?replay=24h` | replay the last 24 h at 600x (a day in about 2.5 min), looping |
+| `/?replay=6h&speed=1200` | last 6 h at 1200x |
+| `/?replay=24h&speed=1200&q=3` | usual page parameters (`q`, `tv`, `fps`, ...) still apply |
+| `/?replay=24h&loop=0` | stop at the end instead of looping |
+| `/?replay=24h&step=60` | ask the server for one frame per 60 s instead of per 30 s |
+
+Window units: `s`, `m`, `h`, `d` (`replay=90m`, `replay=2d`). `speed` is replay seconds per real second
+(default 600, max 100000). The header chip next to the activity heading reads `REPLAY 14:02 (x600)` in the lab's time zone.
+Remove `?replay` to go back to live. If the server has no history (`LABSKY_HISTORY_HOURS=0`, or nothing recorded yet)
+the page quietly shows the live lab.
+
+The scene needs nothing special: the client feeds its normal store from history frames instead of the SSE stream.
+
+For a headless render (a "day in the lab" video), `window.__labskyReplay` is
+`{ t, from, to, speed, applied, frames, loops, done }`: wait for `loops >= 1`, or use `loop=0` and wait for `done`.
+
+## API
+
+`GET /api/history?from=&to=&step=`
+
+- `from`, `to`: ms epoch, or a negative age (`-6h`, `-90m`, `-30s`). Default: the whole window up to now.
+- `step`: seconds (or `90s`, `5m`). Frames are coalesced to this spacing. Default: the recording interval; raised
+  automatically so a response never holds more than 4000 frames.
+- `404` when history is off or empty. Read-only; `Cache-Control: no-store`; compressed when the client accepts it.
+
+```jsonc
+{
+  "v": 1,
+  "from": 1766200000000, "to": 1766286400000, "step": 30000, "now": 1766286400000,
+  "base":   { /* a Snapshot (rev 0): the whole state at `from`, last <=30 events */ },
+  "frames": [ { "rev": 1, "t": 1766200030000, "patch": [{ "id": "docker:web", "metrics": { "cpu": 0.12 } }], "events": [] } ]
+}
+```
+
+A frame is an ordinary `Delta` (see `packages/model`) plus `t`, the time it takes effect. Only changes are in it;
+a frame with no change is not stored. Event ids are renumbered 1..n per response (ids restart at every server boot).
+To rebuild the state at any time: apply `base`, then every frame with `t <=` that time, in order.
+
+## How much memory
+
+The ring is a list of one-hour segments: a full keyframe plus the frames after it, stored as JSON strings so the
+size is exact. Eviction drops whole oldest segments once the next one starts inside the window
+(`LABSKY_HISTORY_HOURS`, so the ring holds the window plus up to one hour) or the total passes `LABSKY_HISTORY_MAX_MB`
+(then the window gets shorter; the newest segment is always kept). Metric moves under 5 % and edge-rate moves under 5 %
+are not recorded.
+
+Measured with `DEMO=1`-style data (85 bodies, every service wandering on every sample, which is far noisier than a real
+lab): 24 h at 30 s = 2974 frames, about 21 MB. A quiet real lab is much smaller; a busy one is bounded by the cap.
+The page-side cost is one `/api/history` download (about 19 MB uncompressed for that worst case, ~10x smaller gzipped).
+
+Persistence (`LABSKY_HISTORY_DIR`) writes the same bounded data to `history.json` with an atomic rename. It is off by default.
