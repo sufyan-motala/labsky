@@ -3,6 +3,7 @@ import type { BufferAttribute, BufferGeometry, Color, InstancedMesh, Mesh, Point
 import type { ShaderMaterial } from 'three';
 import type { Entity, Fx, Kind } from '@labsky/model';
 import type { Store } from '../../state.ts';
+import type { ConstState } from './constellation-draw.ts';
 
 export interface Body {
   id: string;
@@ -190,6 +191,8 @@ export interface UniverseState extends RipplePool, SparkPool, MeteorPool {
   emberIdle: number;
   pkts: Pkt[];
   tethers: string[];
+  /** Run constellations (constellation.ts / constellation-draw.ts): tracker plus where their extra buffer slots start. */
+  cn: ConstState;
   // orbit trails
   trailIdx: number[];
   trailGeo: BufferGeometry;

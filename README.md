@@ -200,6 +200,11 @@ An agent event that carries a `tool` class (`read`, `write`, `shell`, `net`, `ag
 its content) sends a small pulse along its beam, sky blue / magenta / teal / lime / white / pale ice by class; a
 short-lived subagent splits off its parent agent body as a small moon and rejoins when it reports back. Events
 without `tool` look exactly as before.
+When an agent finishes a run of tool calls (events tagged with a tool class: read, write, shell, net, agent, other),
+the sequence freezes into a small constellation that orbits the agent for about three minutes, then fades: one dot per
+call, coloured by class, joined in order. Repeating a class clusters the dots and changing class branches out, so a
+long varied run spreads wide and a short one stays a knot. Only the class is ever drawn, never what the call did.
+`?constellation=<minutes>` sets the fade; `0` turns it off.
 
 ## Feed it more
 
