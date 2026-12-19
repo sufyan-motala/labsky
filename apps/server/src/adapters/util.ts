@@ -37,7 +37,9 @@ export async function request(
         method,
         body,
         redirect: 'manual',
-        headers: { accept: 'application/json', ...(keepsHeaders(first, here) ? headers : {}) },
+        // Body headers (content-type) describe the body, not the caller: they go wherever the body goes, or a 307/308
+        // to another host would get a form/JSON body labelled text/plain (Prometheus, Unraid, Komodo POST).
+        headers: { accept: 'application/json', ...(keepsHeaders(first, here) ? headers : bodyHeaders(headers)) },
       });
     } catch (err) {
       if (signal.aborted) throw new Error(`${name}: timed out`);
@@ -64,7 +66,7 @@ export async function request(
     ) {
       method = 'GET';
       body = undefined;
-      headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !BODY_HEADERS.has(k.toLowerCase())));
+      headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !isBodyHeader(k)));
     }
   }
 }
@@ -72,6 +74,9 @@ export async function request(
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 10;
 const BODY_HEADERS = new Set(['content-type', 'content-encoding', 'content-language', 'content-location']);
+const isBodyHeader = (k: string) => BODY_HEADERS.has(k.toLowerCase());
+const bodyHeaders = (h: Record<string, string>) =>
+  Object.fromEntries(Object.entries(h).filter(([k]) => isBodyHeader(k)));
 
 /**
  * Whether a redirect hop may carry the caller's (credential) headers: the configured origin, or the same hostname over
