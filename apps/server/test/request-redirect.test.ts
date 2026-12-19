@@ -197,3 +197,22 @@ test('request: a bad configured URL is a named error that does not echo the URL'
     return true;
   });
 });
+
+test('request: a 307 to another origin keeps body and content-type, drops the credentials', async () => {
+  const other = await serve(() => [200, { 'content-type': 'application/json' }, '{}']);
+  const home = await serve(() => [307, { location: `${other.base}/graphql` }, '']);
+  try {
+    await getJson(`${home.base}/graphql`, sig(), 'unraid', {
+      method: 'POST',
+      body: '{"q":1}',
+      headers: { 'Content-Type': 'application/json', ...creds },
+    });
+    const h = other.hits[0];
+    assert.deepEqual(
+      [h.method, h.type, h.body, h.key, h.secret, h.auth],
+      ['POST', 'application/json', '{"q":1}', undefined, undefined, undefined],
+    );
+  } finally {
+    await Promise.all([home.close(), other.close()]);
+  }
+});
