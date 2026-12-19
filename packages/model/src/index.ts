@@ -62,6 +62,8 @@ export type Level = 'info' | 'warn' | 'crit';
  * A crit event with a target gets a nova by default; `fx` lets a source ask for either explicitly.
  */
 export type Fx = 'deploy' | 'nova';
+/** What KIND of tool call an agent event is (never what it did): drives pulse colour and run constellations. */
+export type Tool = 'read' | 'write' | 'shell' | 'net' | 'agent' | 'other';
 
 /** A moment worth showing: a line in the terminal, plus a beam/flare when it has a target. */
 export interface LabEvent {
@@ -73,6 +75,7 @@ export interface LabEvent {
   actor?: string; // entity id that did it (beam starts here). Inputs may use refs (key:/~); the server resolves them.
   target?: string; // entity id it happened to (beam ends / flare here). Same ref rules.
   fx?: Fx;
+  tool?: Tool; // class of tool call, for agent events only
 }
 
 export interface SourceStatus {

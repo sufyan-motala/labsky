@@ -1,7 +1,7 @@
 // The poller's gatekeeper: whatever an adapter returns is rebuilt into well-formed Entity/Edge values before the
 // store sees it. Adapters are third-party-fed (HTTP bodies), so one bad field must cost one entity, never the
 // snapshot of every other source. Only known fields are copied, which also drops circular or oversized extras.
-import type { Category, Edge, Entity, Fx, Kind, Level, Status } from '@labsky/model';
+import type { Category, Edge, Entity, Fx, Kind, Level, Status, Tool } from '@labsky/model';
 import type { PollResult } from './adapters/types.ts';
 import type { NewEvent } from './store.ts';
 
@@ -97,6 +97,7 @@ export const EVENT_SOURCE_MAX = 40;
 export const EVENT_REF_MAX = 200;
 export const EVENT_LEVELS: readonly Level[] = ['info', 'warn', 'crit'];
 export const EVENT_FX: readonly Fx[] = ['deploy', 'nova'];
+export const EVENT_TOOLS: readonly Tool[] = ['read', 'write', 'shell', 'net', 'agent', 'other'];
 
 // C0/C1 control characters (incl. newlines and ESC) would break the one-line terminal or smuggle ANSI sequences.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
@@ -122,6 +123,7 @@ export function sanitiseEvent(e: NewEvent): NewEvent & { level: Level } {
   };
   if (typeof o.ts === 'number' && Number.isFinite(o.ts)) out.ts = o.ts;
   if (EVENT_FX.includes(o.fx as Fx)) out.fx = o.fx as Fx;
+  if (EVENT_TOOLS.includes(o.tool as Tool)) out.tool = o.tool as Tool;
   for (const k of ['actor', 'target'] as const) {
     const v = clip(o[k], EVENT_REF_MAX);
     if (v) out[k] = v;

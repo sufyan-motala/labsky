@@ -7,6 +7,7 @@ import type {
   Entity,
   EntityPatch,
   Fx,
+  Tool,
   LabEvent,
   Level,
   Snapshot,
@@ -23,6 +24,7 @@ export interface NewEvent {
   actor?: string;
   target?: string;
   fx?: Fx;
+  tool?: Tool;
   /** ms epoch when it really happened (seeded history). Default: now. Older than MAX_EVENT_AGE_MS is dropped. */
   ts?: number;
 }
@@ -188,6 +190,7 @@ export class Store {
       ...(actor ? { actor } : {}),
       ...(target ? { target } : {}),
       ...(e.fx ? { fx: e.fx } : {}),
+      ...(e.tool ? { tool: e.tool } : {}),
     };
     if (now - ts > MAX_EVENT_AGE_MS) return ev; // too old to show: never stored, never sent
     if (!ev.text) return ev; // nothing left after cleaning (only control chars/blanks): no blank terminal line

@@ -1,9 +1,10 @@
 // POST /api/events: validation, token check and a global rate limit. Pure where possible so it is easy to test.
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { Fx, Level } from '@labsky/model';
+import type { Fx, Level, Tool } from '@labsky/model';
 import {
   cleanText as clean,
   EVENT_FX as FX_VALUES,
+  EVENT_TOOLS as TOOL_VALUES,
   EVENT_LEVELS as LEVELS,
   EVENT_REF_MAX,
   EVENT_SOURCE_MAX,
@@ -12,7 +13,7 @@ import {
 import type { NewEvent } from './store.ts';
 
 export const MAX_BATCH = 50;
-const ALLOWED = new Set(['text', 'source', 'level', 'actor', 'target', 'fx']);
+const ALLOWED = new Set(['text', 'source', 'level', 'actor', 'target', 'fx', 'tool']);
 
 export type Validated = { ok: true; events: NewEvent[] } | { ok: false; error: string };
 
@@ -55,6 +56,10 @@ export function validateEvents(body: unknown): Validated {
     if (o.fx !== undefined) {
       if (!FX_VALUES.includes(o.fx as Fx)) return { ok: false, error: `${at}fx must be ${FX_VALUES.join(' or ')}` };
       ev.fx = o.fx as Fx;
+    }
+    if (o.tool !== undefined) {
+      if (!TOOL_VALUES.includes(o.tool as Tool)) return { ok: false, error: `${at}tool must be ${TOOL_VALUES.join(', ')}` };
+      ev.tool = o.tool as Tool;
     }
     for (const k of ['actor', 'target'] as const) {
       const v = o[k];

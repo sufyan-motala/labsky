@@ -30,6 +30,7 @@ The body is one event object, or an array of up to 50 of them:
 | `actor` | string | no | Entity id that did it. The beam starts here (usually an `agent` entity). |
 | `target` | string | no | Entity id it happened to. The beam ends / the flare shows here. |
 | `fx` | `"deploy"` \| `"nova"` | no | A flourish when the event lands on `target`. `deploy`: a big golden comet crosses the sky from `actor` and lands with a double gold ring. `nova`: a supernova on the target (white-hot flash, three expanding shock rings). A `crit` event with a `target` is a nova by default. |
+| `tool` | `"read"` \| `"write"` \| `"shell"` \| `"net"` \| `"agent"` \| `"other"` | no | For an agent's tool-call events: the CLASS of call, never what it did. The wall pulses the beam in that class's colour and, when a run ends, freezes the sequence of classes into a small constellation. |
 
 `actor` and `target` are entity ids or references:
 

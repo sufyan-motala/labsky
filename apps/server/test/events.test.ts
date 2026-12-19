@@ -81,3 +81,10 @@ test('token bucket refills over time', () => {
   assert.equal(b.take(50), true);
   assert.equal(b.take(), false);
 });
+
+test('tool is one of the known classes, and reaches the stored event', () => {
+  const v = validateEvents({ text: 'x', tool: 'shell' });
+  assert.deepEqual(v, { ok: true, events: [{ source: 'api', level: 'info', text: 'x', tool: 'shell' }] });
+  const bad = validateEvents({ text: 'x', tool: 'rm -rf' });
+  assert.equal(bad.ok, false);
+});

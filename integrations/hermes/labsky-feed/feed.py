@@ -704,7 +704,8 @@ class Feed:
         except Exception:
             return False
 
-    def emit(self, text: Optional[str], level: str = "info", target: Optional[str] = None, actor: Optional[str] = None) -> bool:
+    def emit(self, text: Optional[str], level: str = "info", target: Optional[str] = None, actor: Optional[str] = None,
+             tool: Optional[str] = None) -> bool:
         """Queue one line. Never raises, never blocks beyond a short lock."""
         try:
             if not text:
@@ -728,6 +729,8 @@ class Feed:
                 ev = {"text": text, "source": cfg.source, "level": level, "actor": actor or cfg.actor}
                 if target:
                     ev["target"] = target
+                if tool:
+                    ev["tool"] = tool
                 if len(self._queue) == self._queue.maxlen:
                     self.stats["dropped"] += 1
                 self._queue.append((now, ev))
@@ -909,6 +912,38 @@ def _unwrap(tool: str, args: Any) -> tuple[str, dict, Optional[str]]:
     return tool, args, None
 
 
+TOOL_CLASSES = {
+    "read": {"read_file", "search_files", "vision_analyze", "video_analyze", "process_manage", "session_search", "honcho_chat",
+             "honcho_search", "honcho_profile", "skill_view", "skills_list", "todo_list", "ha_get_state", "ha_list_entities",
+             "ha_list_services"},
+    "write": {"write_file", "patch", "memory", "skill_manage", "honcho_conclude", "image_generate", "video_generate",
+              "text_to_speech", "ha_call_service"},
+    "net": {"web_search", "web_extract", "computer_use"},
+    "shell": {"terminal", "execute_code"},
+    "agent": {"delegate_task"},
+}
+
+
+def tool_class(tool_name: Any, args: Any = None) -> str:
+    """Class of a tool call for the wall's pulse colour and run constellation: one of read/write/shell/net/agent/other.
+    From the tool NAME (and, for terminal, the same whitelisted first-word class as the phrase); never arguments."""
+    try:
+        tool, _args, app = _unwrap(str(tool_name or ""), args)
+        if app is not None:
+            return "net"
+        if tool.startswith("browser_"):
+            return "net"
+        if tool == "terminal":
+            c = shell_class((args or {}).get("command")) if isinstance(args, dict) else None
+            return {"http": "net", "files": "read"}.get(c or "", "shell")
+        for cls, names in TOOL_CLASSES.items():
+            if tool in names:
+                return cls
+    except Exception:
+        pass
+    return "other"
+
+
 def phrase_for_tool(feed: Feed, tool_name: Any, args: Any) -> tuple[Optional[str], Optional[str]]:
     """(text, target id) for a tool call, or (None, None) when nothing should be sent."""
     tool, args, app = _unwrap(str(tool_name or ""), args)
@@ -944,7 +979,7 @@ class Handlers:
             if sub:
                 actor = sub["actor"]  # a subagent's own tool calls beam from its own body
                 self.feed.register_agent(sub["name"], sub["parent"], sub["label"])
-            self.feed.emit(text, "info", target, actor)
+            self.feed.emit(text, "info", target, actor, tool_class(tool_name, args))
             self.feed.set_state(actor, "working")
             self._profile_call(tool_name, args, actor, done=False)
         except Exception:
