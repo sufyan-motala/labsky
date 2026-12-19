@@ -58,7 +58,8 @@ export function validateEvents(body: unknown): Validated {
       ev.fx = o.fx as Fx;
     }
     if (o.tool !== undefined) {
-      if (!TOOL_VALUES.includes(o.tool as Tool)) return { ok: false, error: `${at}tool must be ${TOOL_VALUES.join(', ')}` };
+      if (!TOOL_VALUES.includes(o.tool as Tool))
+        return { ok: false, error: `${at}tool must be ${TOOL_VALUES.join(', ')}` };
       ev.tool = o.tool as Tool;
     }
     for (const k of ['actor', 'target'] as const) {
