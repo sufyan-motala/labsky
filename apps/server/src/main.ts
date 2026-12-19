@@ -5,6 +5,7 @@ import { config } from './config.ts';
 import { createApp } from './http.ts';
 import { Poller } from './poller.ts';
 import { Showtime, SOURCE_ID as SHOWTIME_ID } from './showtime.ts';
+import { History } from './history.ts';
 import { Store } from './store.ts';
 
 const agents = new AgentRegistry(parseAgents(config.agents));
@@ -17,9 +18,35 @@ const showtime = config.eventToken
   ? new Showtime({ store, agents, wakeAgents: () => poller.wakeOne('agents') })
   : undefined;
 poller.start();
+const history = new History({
+  hours: config.history.hours,
+  maxBytes: config.history.maxBytes,
+  sampleMs: config.history.sampleMs,
+});
+let historyTimers: ReturnType<typeof setInterval>[] = [];
+if (history.enabled) {
+  if (config.history.dir && history.load(config.history.dir))
+    console.log('labsky: history restored from ' + config.history.dir);
+  store.subscribe((f) => history.noteEvents(f.delta.events));
+  history.record(store.snapshot());
+  historyTimers = [setInterval(() => history.record(store.snapshot()), config.history.sampleMs)];
+  if (config.history.dir) {
+    const dir = config.history.dir;
+    const save = () => {
+      try {
+        history.save(dir);
+      } catch (err) {
+        console.warn(`labsky: history save failed: ${(err as Error).message}`);
+      }
+    };
+    historyTimers.push(setInterval(save, 600_000));
+    process.on('exit', save);
+  }
+  for (const t of historyTimers) t.unref();
+}
 const flusher = setInterval(() => store.flush(), config.flushMs);
 
-const app = createApp({ store, poller, config, agents: config.eventToken ? agents : undefined, showtime });
+const app = createApp({ store, poller, config, agents: config.eventToken ? agents : undefined, showtime, history });
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
   const names = adapters.map((a) => a.id).join(', ') || 'none';
   console.log(`labsky listening on http://${info.address}:${info.port} · site "${config.site}" · adapters: ${names}`);

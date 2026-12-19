@@ -16,6 +16,7 @@ import { TokenBucket, tokenMatches, validateEvents } from './events.ts';
 import type { AgentRegistry } from './adapters/agents.ts';
 import type { Showtime } from './showtime.ts';
 import type { Store } from './store.ts';
+import { type History, parseSpan, parseWhen } from './history.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
 const PING_MS = 25000;
@@ -55,6 +56,8 @@ export interface AppDeps {
   agents?: AgentRegistry;
   /** Scripted synthetic busy-ness over the real lab (POST /api/showtime). Absent: 404. */
   showtime?: Showtime;
+  /** Timelapse ring (GET /api/history). Absent or disabled: 404. */
+  history?: History;
   config: Pick<Config, 'eventToken' | 'webDist'>;
 }
 
@@ -117,7 +120,7 @@ const afterHeaders =
     fn(c.res.headers, c.res.status);
   };
 
-export function createApp({ store, poller, config, agents, showtime }: AppDeps): Hono {
+export function createApp({ store, poller, config, agents, showtime, history }: AppDeps): Hono {
   const app = new Hono();
   const template = readIndex(config.webDist); // read once; a rebuilt web app needs a server restart
   const bucket = new TokenBucket(20, 50);
@@ -136,6 +139,21 @@ export function createApp({ store, poller, config, agents, showtime }: AppDeps):
   app.get('/api/snapshot', compress(), (c) => {
     c.header('Cache-Control', 'no-store');
     return c.json(store.snapshot());
+  });
+
+  // ?from=&to= : ms epoch, or a negative age ("-6h", "-90m", "-30s"). ?step= : seconds (or "90s"/"5m"). Defaults: the
+  // whole window, one frame per recording interval. Read-only and bounded: a response never holds > 4000 frames.
+  app.get('/api/history', compress(), (c) => {
+    if (!history?.enabled) return c.json({ error: 'history is off' }, 404);
+    const now = Date.now();
+    const res = history.query({
+      from: parseWhen(c.req.query('from'), now),
+      to: parseWhen(c.req.query('to'), now),
+      step: parseSpan(c.req.query('step'), 1000),
+    });
+    if (!res) return c.json({ error: 'no history yet' }, 404);
+    c.header('Cache-Control', 'no-store');
+    return c.json(res);
   });
 
   app.get('/api/stream', (c) => {

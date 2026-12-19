@@ -68,6 +68,13 @@ export const config = {
   /** Seeded history older than this never reaches the log. */
   eventMaxAgeHours: num(env.LABSKY_EVENT_MAX_AGE_HOURS, 24, 0) || 24, // negative/NaN/0 -> 24 (a negative age drops every event)
   flushMs: num(env.LABSKY_FLUSH_MS, 1000, 50),
+  /** Timelapse history (GET /api/history, ?replay=): a bounded ring of compact frames. */
+  history: {
+    hours: num(env.LABSKY_HISTORY_HOURS, 24, 0), // 0 turns history off
+    maxBytes: Math.round(num(env.LABSKY_HISTORY_MAX_MB, 48, 0.1) * 1024 * 1024), // hard cap, whatever the hours say
+    sampleMs: num(env.LABSKY_HISTORY_SAMPLE_S, 30, 1) * 1000,
+    dir: env.LABSKY_HISTORY_DIR ?? '', // set: the ring is saved there on shutdown and every 10 min, and reloaded at start
+  },
   webDist: env.LABSKY_WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
   docker: {
     // tcp://host:2375 (e.g. a docker-socket-proxy) or a unix socket. LABSKY_DOCKER=0 turns it off.

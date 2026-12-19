@@ -66,7 +66,17 @@ store.on((c) => {
 
 // Link state is shown in the activity heading, not as log lines: local timestamps would break the log's
 // strict time order against server event times.
-connect(store, (up) => hud.setLink(up));
+const live = () => connect(store, (up) => hud.setLink(up));
+if (params.has('replay')) {
+  // Timelapse: its own lazy chunk, so the shell stays small for everyone who never uses it.
+  import('./replay.ts')
+    .then((m) => {
+      const o = m.parseReplay(params);
+      if (o) void m.startReplay(store, o, { chip: (t) => hud.setReplay(t), fallback: live });
+      else live();
+    })
+    .catch(live);
+} else live();
 
 if (window.__LABSKY__) store.applySnapshot(window.__LABSKY__);
 else

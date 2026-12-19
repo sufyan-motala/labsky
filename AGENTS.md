@@ -67,6 +67,8 @@ change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: 
   The store quantises noisy metrics before diffing (`quantise.ts`: fractions to 0.5%, rates/sizes to 3 significant
   digits, uptime to the minute; edge `rate` to 3 digits), so a change below what the HUD can show is not a change.
   The SSE stream is not compressed.
+- `GET /api/history?from=&to=&step=` -> bounded timelapse ring (`apps/server/src/history.ts`): `{ v, from, to, step, base: Snapshot, frames: (Delta & {t})[] }`.
+  Drives the page's `?replay=24h&speed=600` (`apps/web/src/replay.ts`, lazy chunk). Stores only what the live stream already exposes. See `docs/history.md`.
 - `POST /api/events` (only when `LABSKY_EVENT_TOKEN` is set; `Authorization: Bearer <token>`): body is one object or an
   array (max 50) of `{ text, source?, level?, actor?, target? }`. Lets any script, agent or automation put a line in the
   terminal and, with `target`, fire a beam at an entity.
