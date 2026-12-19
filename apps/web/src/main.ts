@@ -2,6 +2,7 @@
 // then lazy-loads the WebGL scene only where it can run. Kept tiny on purpose (< 30 KB gzip).
 import type { Snapshot } from '@labsky/model';
 import './style.css';
+import { bootEnabled, playBoot } from './boot.ts';
 import { Hud } from './hud.ts';
 import { connect, Store } from './state.ts';
 
@@ -51,8 +52,15 @@ const hud = new Hud(store);
 let flat = false;
 let pending = 0;
 
+// The intro plays for the first snapshot of this page load only; SSE reconnects deliver later snapshots.
+let boot = true;
 store.on((c) => {
   if (c.events.length) hud.events(c.events);
+  if (c.reset && store.entities.size) {
+    // display (LABSKY_BOOT) arrives with the snapshot, so decide here rather than at startup.
+    if (boot && bootEnabled(params.get('boot'), store.display.boot === false)) playBoot(hud, store);
+    boot = false;
+  }
   if (c.sources) hud.sources();
   // Counts and the card are coalesced into one frame however many deltas arrive.
   if (!pending)

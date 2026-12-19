@@ -119,6 +119,23 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 .tag.host{font-size:.92em;letter-spacing:.26em;color:#e8eef8;font-weight:500;background:rgba(2,4,10,.6);border-color:rgba(150,180,230,.12)}
 #core{color:#ffe6c2;font-weight:500;border-color:rgba(255,200,140,.28)}
 @keyframes in{from{opacity:0;transform:translateY(.5em);color:#fff}}
+/* "systems online" intro (boot.ts): the class exists for ~2.6 s after load, then everything below stops applying. */
+.booting #app::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;z-index:6;pointer-events:none;background:linear-gradient(90deg,transparent,var(--accent) 30%,#fff 50%,var(--accent) 70%,transparent);box-shadow:0 0 18px 4px rgba(127,216,255,.45);animation:bscan 1.2s cubic-bezier(.5,0,.4,1) both}
+.booting #top{animation:bin-x .55s ease-out both}
+.booting .brand{animation:bin-x .5s ease-out both}
+.booting .st{animation:bin .4s ease-out both;animation-delay:calc(.12s + var(--bi,0) * .06s)}
+.booting .st:nth-child(1){--bi:1}.booting .st:nth-child(2){--bi:2}.booting .st:nth-child(3){--bi:3}.booting .st:nth-child(4){--bi:4}.booting .st:nth-child(5){--bi:5}.booting .st:nth-child(6){--bi:6}.booting .st:nth-child(7){--bi:7}.booting .st:nth-child(8){--bi:8}
+.booting #st-clock{--bi:9}
+.booting #sources{animation:bin .4s ease-out .5s both}
+.booting #term{animation:bin-y .6s ease-out .2s both}
+.booting #vitals{animation:bin .5s ease-out .45s both}
+.booting #log .boot{color:var(--accent)}
+.booting #log .boot em{color:var(--accent)}
+#log .fin,#log .fin em{color:#eaf6ff;letter-spacing:.08em}
+@keyframes bscan{from{transform:translateY(0);opacity:1}85%{opacity:1}to{transform:translateY(100vh);opacity:0}}
+@keyframes bin-x{from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0)}}
+@keyframes bin-y{from{opacity:0;clip-path:inset(100% 0 0 0)}to{opacity:1;clip-path:inset(0)}}
+@keyframes bin{from{opacity:0;transform:translateY(-.4em)}}
 /* flat fallback (no WebGL) */
 #flat{position:absolute;inset:6em var(--pad) var(--pad);display:none;flex-wrap:wrap;align-content:center;justify-content:center;gap:1em}
 #flat.on{display:flex}
@@ -151,4 +168,4 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   .tag{font-size:.96em;letter-spacing:.2em}.tag.host{font-size:.98em;letter-spacing:.2em}
 }
 @media (max-width:640px){.brand small,#st-clock{display:none}}
-@media (prefers-reduced-motion:reduce){#log div,#boot,#lead-o,#st-agent.on b::before{animation:none}#link.down::before{animation:none;opacity:.6}#lead,#card,.tag{transition:none}}
+@media (prefers-reduced-motion:reduce){.booting *,.booting #app::after{animation:none!important}#log div,#boot,#lead-o,#st-agent.on b::before{animation:none}#link.down::before{animation:none;opacity:.6}#lead,#card,.tag{transition:none}}

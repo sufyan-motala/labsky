@@ -117,3 +117,21 @@ test('logWho drops the arrow when the line already names the target', () => {
   };
   assert.equal(logWho(e, ents)!.to, undefined);
 });
+
+test('boot lines: generic, counted from the first snapshot, zero counts left out', async () => {
+  const { bootLines } = await import('../src/markup.ts');
+  assert.deepEqual(bootLines({ hosts: 3, work: 41, sourcesOk: 5, sources: 6 }), [
+    'core online',
+    '3 hosts linked',
+    '41 workloads tracked',
+    '5/6 sources reporting',
+    'SYSTEMS ONLINE',
+  ]);
+  assert.deepEqual(bootLines({ hosts: 1, work: 1, sourcesOk: 0, sources: 0 }), [
+    'core online',
+    '1 host linked',
+    '1 workload tracked',
+    'SYSTEMS ONLINE',
+  ]);
+  assert.deepEqual(bootLines({ hosts: 0, work: 0, sourcesOk: 0, sources: 0 }), ['core online', 'SYSTEMS ONLINE']);
+});

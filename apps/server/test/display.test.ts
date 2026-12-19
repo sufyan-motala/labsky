@@ -30,3 +30,8 @@ test('display: snapshot carries the defaults only when set', () => {
   assert.equal('display' in new Store('lab', [], '', {}).snapshot(), false);
   assert.deepEqual(new Store('lab', [], '', { fps: 30 }).snapshot().display, { fps: 30 });
 });
+
+test('display: LABSKY_BOOT=0/off/false/no turns the intro off; anything else leaves it on', () => {
+  for (const v of ['0', 'off', ' False ', 'NO']) assert.deepEqual(parseDisplay({ LABSKY_BOOT: v }), { boot: false });
+  for (const v of ['1', 'on', '', 'maybe']) assert.deepEqual(parseDisplay({ LABSKY_BOOT: v }), {});
+});
