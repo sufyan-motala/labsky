@@ -65,7 +65,7 @@ export function writePackets(uni: UniverseState, t: number, k: number): number {
     const ed = uni.edges[pk.edge];
     const a = B[ed.a].pos;
     const b = B[ed.b].pos;
-    let u = (pk.phase + t * pk.speed) % 1;
+    let u = (pk.phase + (t + ed.warp) * pk.speed) % 1;
     if (pk.rev) u = 1 - u;
     ctrl(a, b, tmpC);
     const v = 1 - u;
@@ -74,7 +74,7 @@ export function writePackets(uni: UniverseState, t: number, k: number): number {
     const w2 = u * u;
     const f = Math.sin(u * Math.PI);
     const c = pk.rev ? WARM : ed.color;
-    const inten = 0.75 * f * edgeDim;
+    const inten = 0.75 * f * edgeDim * (1 + 1.2 * ed.heat);
     const o = k * 3;
     gp[o] = a.x * w0 + tmpC.x * w1 + b.x * w2;
     gp[o + 1] = a.y * w0 + tmpC.y * w1 + b.y * w2;
@@ -82,7 +82,7 @@ export function writePackets(uni: UniverseState, t: number, k: number): number {
     gc[o] = c.r * inten;
     gc[o + 1] = c.g * inten;
     gc[o + 2] = c.b * inten;
-    gs[k] = Math.max(0.3, 4 * uni.wpp);
+    gs[k] = Math.max(0.3, 4 * uni.wpp) * (1 + 0.8 * ed.heat);
   }
   return k;
 }

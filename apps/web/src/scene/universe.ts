@@ -16,6 +16,7 @@ import { updateGalaxyUniforms, writeInstances } from './universe/instances.ts';
 import { flushGlow, writeBodyGlow, writeGateway, writeSunAndGpuGlow } from './universe/glow.ts';
 import { updateTrails } from './universe/trails.ts';
 import { updateLinks, writePackets } from './universe/links.ts';
+import { heatBody, stepActivityFrame } from './universe/activity.ts';
 import { launch, spawnAmbient, writeComets } from './universe/comets.ts';
 import { beam, writeBeams } from './universe/beams.ts';
 import { writeDownloads } from './universe/downloads.ts';
@@ -46,6 +47,8 @@ export class Universe implements UniverseState {
   lineGeo = new BufferGeometry();
   linePos!: Float32Array;
   edges: EdgeRec[] = [];
+  activity = 0;
+  pulse = 0;
   pkts: Pkt[] = [];
   comets: Comet[] = [];
   nextAmbient = 0;
@@ -145,6 +148,9 @@ export class Universe implements UniverseState {
                 ? AGENT_C
                 : agentTint(agentHue(this.bodies[from].e.label))
               : NEUTRAL;
+    this.pulse = Math.max(this.pulse, agent ? 1 : 0.6);
+    heatBody(this, from, this.hostOf(from));
+    heatBody(this, to, this.hostOf(to));
     const c = launch(this, from, to, col, true);
     if (c && fx) {
       c.fx = fx;
@@ -178,6 +184,7 @@ export class Universe implements UniverseState {
     this.focus = sp >= 0 ? focus : 0;
     this.spotHost = sh;
     stepBodies(this, t, dt, dt * motion);
+    stepActivityFrame(this, dt);
     writeInstances(this, t, dt);
     updateGalaxyUniforms(this, t, sp, sh, focus);
     updateTrails(this);

@@ -1,3 +1,4 @@
+// Digests re-recorded deliberately for activity glow + link heat: layout/idle/belt/dust (calm sky) are unchanged; events onward moved.
 // Regression net for the Universe split: the per-frame output buffers of a fixed script must not change.
 // Digests were recorded from the pre-split universe.ts. If you change visuals ON PURPOSE, re-record them
 // (print run() and paste); a refactor must never need to. Re-recorded once for subagent-tinted comets and beams
@@ -9,11 +10,11 @@ import { run } from './universe-golden.ts';
 const GOLDEN: Record<string, string> = {
   layout: 'c947fa35a4a9',
   idle: 'a45ac64eb46b',
-  events: '26cbc9e17b36',
-  settled: '274ad9be4bff',
-  spot: 'eb3dbcbec0bc',
-  wpp: '35f1104bd0e4',
-  refresh: '0e50a21620cf',
+  events: '62caf62175b2',
+  settled: 'bf08c5bbfe61',
+  spot: '1296ccc965c0',
+  wpp: '8d89001446bd',
+  refresh: 'cba97823581e',
   belt: 'a964d29039d0',
   dust: 'e09e15d56aff',
 };

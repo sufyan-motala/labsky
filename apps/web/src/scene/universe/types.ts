@@ -93,6 +93,10 @@ export interface EdgeRec {
   b: number;
   rate: number;
   color: Color;
+  /** 1 right after an event touched this link, decays; makes its packets surge. */
+  heat: number;
+  /** Extra packet travel (in link lengths / packet speed) accumulated while hot, so speeding up never jumps a packet. */
+  warp: number;
 }
 
 /** One asteroid-belt arc: the dust points [start, start+count) of a galaxy, tinted by its disk body. */
@@ -161,6 +165,9 @@ export interface UniverseState extends RipplePool, SparkPool {
   linePos: Float32Array;
   edgeMat: ShaderMaterial;
   edges: EdgeRec[];
+  /** Smoothed 0..1 "the lab is busy" level (drives the core glow) and the decaying pulse any drawn event leaves. */
+  activity: number;
+  pulse: number;
   pkts: Pkt[];
   tethers: string[];
   // orbit trails

@@ -30,7 +30,7 @@ export function buildEdges(uni: UniverseState): void {
     const k = a < b ? a + '|' + b : b + '|' + a;
     if (seen.has(k)) return;
     seen.add(k);
-    uni.edges.push({ a, b, rate, color });
+    uni.edges.push({ a, b, rate, color, heat: 0, warp: 0 });
   };
   const net = LINK_C;
   const flow = new Color('#b39bff');

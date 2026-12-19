@@ -105,6 +105,8 @@ export function installSceneDump(ctx: SceneCtx, rig: RenderRig, dir: Director, l
     cam: ctx.camera.position.toArray().map((v) => +v.toFixed(1)),
     dist: +dir.cur.dist.toFixed(1),
     bodies: ctx.uni.bodies.length,
+    activity: +ctx.uni.activity.toFixed(2),
+    hot: ctx.uni.edges.filter((e) => e.heat > 0).length,
     fx: ctx.uni.bodies
       .filter((b) => b.nova > 0 || b.deploy > 0)
       .map((b) => `${b.e.label}:${b.nova.toFixed(2)}/${b.deploy.toFixed(2)}`),

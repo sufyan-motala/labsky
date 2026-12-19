@@ -53,8 +53,9 @@ export function writeBodyGlow(uni: UniverseState, t: number, sp: number): number
     let cc = b.color;
     switch (b.kind) {
       case 'core':
-        size = 4.2;
-        inten = 0.28;
+        // Busy lab: the core swells and brightens; idle (activity 0) is the original calm glow.
+        size = 4.2 * (1 + 0.3 * uni.activity);
+        inten = 0.28 * (1 + 0.9 * uni.activity);
         cc = WARM;
         break;
       case 'host': {
@@ -117,9 +118,9 @@ export function writeSunAndGpuGlow(uni: UniverseState, t: number, k: number): nu
   const B = uni.bodies;
   const gs = uni.glowSize;
   const coreCpu = B[0].e.metrics?.cpu ?? IDLE_CPU;
-  const sunHalo = 1 + Math.sin(t * 0.9) * 0.05 * (1 + coreCpu);
+  const sunHalo = (1 + Math.sin(t * 0.9) * 0.05 * (1 + coreCpu)) * (1 + 0.25 * uni.activity);
   setGlow(uni, k++, 0, 0, 0, 1.0, 0.6, 0.3, 7.5 * sunHalo, 0.1 * dimOf(uni, 0));
-  setGlow(uni, k++, 0, 0, 0, 1.0, 0.9, 0.76, 2.2, 0.36 * dimOf(uni, 0));
+  setGlow(uni, k++, 0, 0, 0, 1.0, 0.9, 0.76, 2.2, 0.36 * (1 + 0.8 * uni.activity) * dimOf(uni, 0));
   // GPU: a second, cooler inner glow in the galaxy core, pulsing at its own pace with utilisation.
   for (const g of uni.galaxies) {
     const hb = B[g.body];
