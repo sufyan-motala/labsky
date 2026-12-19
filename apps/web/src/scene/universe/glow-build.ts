@@ -52,7 +52,17 @@ export function buildGlow(uni: UniverseState): void {
     uni.dlOff[i * 3 + 2] = gauss(rr) * 0.3;
   }
   for (let i = 0; i < BEAMS; i++)
-    uni.beams.push({ on: false, from: 0, to: 0, age: 0, travel: 1, dur: 3, color: new Color(), lift: new Vector3() });
+    uni.beams.push({
+      on: false,
+      from: 0,
+      to: 0,
+      age: 0,
+      travel: 1,
+      dur: 3,
+      color: new Color(),
+      lift: new Vector3(),
+      tool: 0,
+    });
 
   // Ripples (screen-facing rings).
   const rg = uni.ripGeo;
