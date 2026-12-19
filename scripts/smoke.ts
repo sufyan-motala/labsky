@@ -116,6 +116,19 @@ async function run(): Promise<void> {
     'snapshot placeholder not replaced in /',
   );
 
+  // Installable as a phone app: the manifest parses and every icon it names is served as an image.
+  const man = await fetch(`${base}/manifest.webmanifest`);
+  const icons: { src?: string }[] = man.ok ? (((await man.json()) as { icons?: { src?: string }[] }).icons ?? []) : [];
+  check(icons.length > 0 && html.includes('rel="manifest"'), 'manifest served and linked', `manifest ${man.status}`);
+  for (const src of new Set(icons.map((i) => i.src ?? ''))) {
+    const r = await fetch(`${base}${src}`);
+    check(
+      r.ok && (r.headers.get('content-type') ?? '').startsWith('image/'),
+      `icon ${src}`,
+      `icon ${src} -> ${r.status}`,
+    );
+  }
+
   // Entry assets from the HTML, then the chunk names the entry JS mentions (lazy imports are plain relative strings).
   const queue = assetUrls(html);
   check(

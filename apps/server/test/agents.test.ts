@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agentsAdapter, parseAgents } from '../src/adapters/agents.ts';
+import { AgentRegistry, agentsAdapter, parseAgents, STATE_TTL_S } from '../src/adapters/agents.ts';
 import { Store } from '../src/store.ts';
 
 test('agents: parse name@parent lists', () => {
@@ -42,4 +42,31 @@ test('agents: entities, and events from them resolve', async () => {
     'agent:jarvis',
   );
   assert.equal(s.addEvent({ source: 'api', text: 'did a thing', actor: 'agent:jarvis' }).actor, 'agent:jarvis');
+});
+
+test('agents: state shows as a metric, waiting turns the body amber, and states expire to idle', async () => {
+  let now = 1_000_000;
+  const reg = new AgentRegistry(parseAgents('jarvis'), () => now);
+  const ad = agentsAdapter(reg);
+  const get = async () => (await ad.poll(AbortSignal.timeout(100))).entities[0]!;
+  assert.equal((await get()).metrics, undefined);
+  assert.deepEqual(reg.upsert({ name: 'jarvis', state: 'working' }), { ok: true, name: 'jarvis' });
+  assert.deepEqual((await get()).metrics, { state: 1 });
+  reg.upsert({ name: 'Jarvis', state: 'waiting' });
+  const w = await get();
+  assert.deepEqual([w.metrics, w.status, w.detail], [{ state: 2 }, 'warn', 'waiting for approval']);
+  now += (STATE_TTL_S.waiting + 1) * 1000;
+  assert.equal((await get()).status, 'ok', 'an unrefreshed waiting state falls back to idle');
+  reg.upsert({ name: 'jarvis', state: 'working' });
+  reg.upsert({ name: 'jarvis', state: 'idle' });
+  assert.equal((await get()).metrics, undefined);
+  assert.equal(reg.upsert({ name: 'jarvis', state: 'sleeping' }).ok, false);
+});
+
+test('agents: a short-lived agent keeps its state until it is removed', async () => {
+  const reg = new AgentRegistry();
+  reg.upsert({ name: 'sub1', state: 'working' });
+  assert.equal(reg.stateOf('SUB1'), 'working');
+  reg.remove('sub1');
+  assert.equal(reg.stateOf('sub1'), 'idle');
 });

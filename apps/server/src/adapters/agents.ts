@@ -18,6 +18,13 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const LABEL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 
 export const MAX_DYNAMIC_AGENTS = 32;
+
+/** What an agent is doing right now. Drawn as `metrics.state` (0/1/2); `waiting` also turns the body amber. */
+export type AgentState = 'idle' | 'working' | 'waiting';
+export const STATE_CODE: Record<AgentState, number> = { idle: 0, working: 1, waiting: 2 };
+/** A state that is not refreshed falls back to idle, so a crashed agent never stays "waiting" on the wall. */
+export const STATE_TTL_S: Record<AgentState, number> = { idle: 0, working: 90, waiting: 900 };
+const isState = (v: unknown): v is AgentState => v === 'idle' || v === 'working' || v === 'waiting';
 export const DEFAULT_TTL_S = 300;
 
 /** "host:build" -> "key:host:build"; entity ids, `key:` and `~` references pass through. */
@@ -61,6 +68,7 @@ export class AgentRegistry {
   private fixed: AgentSpec[];
   private dyn = new Map<string, Dynamic>();
   private now: () => number;
+  private states = new Map<string, { state: AgentState; expires: number }>();
 
   constructor(fixed: AgentSpec[] = [], now: () => number = Date.now) {
     this.fixed = fixed;
@@ -68,10 +76,13 @@ export class AgentRegistry {
   }
 
   /** Register or refresh a short-lived agent. A static agent of the same name is left alone. */
-  upsert(input: { name?: unknown; parent?: unknown; label?: unknown; ttl?: unknown }): Upsert {
+  upsert(input: { name?: unknown; parent?: unknown; label?: unknown; ttl?: unknown; state?: unknown }): Upsert {
     const name = typeof input.name === 'string' ? input.name.trim() : '';
     if (!NAME.test(name)) return { ok: false, error: 'name must be 1-40 characters of letters, digits, . _ -' };
     const key = name.toLowerCase();
+    if (input.state !== undefined && !isState(input.state))
+      return { ok: false, error: 'state must be idle, working or waiting' };
+    if (input.state !== undefined) this.setState(key, input.state as AgentState);
     if (this.fixed.some((f) => f.name.toLowerCase() === key)) return { ok: true, name }; // already permanent
     let parent: string | undefined;
     if (input.parent !== undefined) {
@@ -98,7 +109,25 @@ export class AgentRegistry {
   }
 
   remove(name: string): boolean {
+    this.states.delete(name.toLowerCase());
     return this.dyn.delete(name.toLowerCase());
+  }
+
+  private setState(key: string, state: AgentState): void {
+    if (state === 'idle') this.states.delete(key);
+    else this.states.set(key, { state, expires: this.now() + STATE_TTL_S[state] * 1000 });
+  }
+
+  /** The agent's current state; an expired one reads as idle. */
+  stateOf(name: string): AgentState {
+    const key = name.toLowerCase();
+    const s = this.states.get(key);
+    if (!s) return 'idle';
+    if (s.expires <= this.now()) {
+      this.states.delete(key);
+      return 'idle';
+    }
+    return s.state;
   }
 
   private prune(): void {
@@ -117,9 +146,17 @@ export class AgentRegistry {
   }
 }
 
-function toEntity(a: AgentSpec): Entity {
+function toEntity(a: AgentSpec, state: AgentState): Entity {
   const key = `agent:${a.name.toLowerCase()}`;
-  const e: Entity = { id: key, kind: 'agent', label: a.label ?? a.name, status: 'ok', source: 'agents' };
+  const e: Entity = {
+    id: key,
+    kind: 'agent',
+    label: a.label ?? a.name,
+    status: state === 'waiting' ? 'warn' : 'ok',
+    source: 'agents',
+  };
+  if (state !== 'idle') e.metrics = { state: STATE_CODE[state] }; // idle carries nothing: the plain body
+  if (state === 'waiting') e.detail = 'waiting for approval';
   if (a.parent) e.parent = a.parent;
   e.keys = [key];
   e.category = 'ai';
@@ -133,6 +170,6 @@ export function agentsAdapter(spec: string | AgentRegistry): Adapter {
     id: 'agents',
     label: 'Agents',
     intervalMs: 1000, // short-lived agents come and go within seconds; the poll is in-memory and free
-    poll: () => Promise.resolve({ entities: registry.specs().map(toEntity) }),
+    poll: () => Promise.resolve({ entities: registry.specs().map((a) => toEntity(a, registry.stateOf(a.name))) }),
   };
 }

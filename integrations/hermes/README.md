@@ -95,7 +95,7 @@ conversations) are never scanned.
 ## Behaviour
 
 - Hooks: `on_tool_start` (one line per tool call, after approval), `post_tool_call` (errors only),
-  `on_session_start`, `on_session_end`, `subagent_start` (silences the child's own session lines), `subagent_stop`.
+  `on_session_start`, `on_session_end`, `subagent_start` (silences the child's own session lines), `subagent_stop`, plus `pre_llm_call`, `post_llm_call`, `pre_approval_request` and `post_approval_response`, which only set the agent's state (working, idle, waiting for approval) on the wall. The approval hooks send no command text; the wall just shows the body turn amber and a plain "waiting for approval" line.
 - A hook only formats a line and appends it to a bounded queue (200, oldest dropped). It never touches the network.
 - One daemon thread wakes every second, POSTs up to 20 events (2 s timeout), drops events older than 30 s, and
   swallows every error. While the server is down it backs off 2 s → 60 s (60 s straight away on a 401). A failed

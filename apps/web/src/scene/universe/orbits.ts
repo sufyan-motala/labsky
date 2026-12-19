@@ -1,4 +1,5 @@
 // Body positions: each body orbits its parent in the (ax, bx) plane; parents are always placed before children.
+import { thinkFloor } from './agent-state.ts';
 import type { UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
 
@@ -13,6 +14,7 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
   for (let i = 0; i < B.length; i++) {
     const b = B[i];
     if (b.think > 0) b.think = Math.max(0, b.think - dt * 0.55);
+    if (b.kind === 'agent') b.think = Math.max(b.think, thinkFloor(b.e.metrics?.state, t));
     if (b.parent < 0) continue; // core and hosts are fixed
     const p = B[b.parent];
     const ang = b.fixed ? b.theta + t * b.omega : (b.theta = orbitStep(b.theta, b.omega, b.busy, mdt));

@@ -168,3 +168,45 @@ class ProfileCallTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentStateTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        cfg = f.Config(url="http://x", token="t", actor="agent:jarvis", source="jarvis", enabled=True)
+        self.feed = f.Feed(config_getter=lambda: cfg, clock=self.clock, start_thread=False)
+        self.h = f.Handlers(self.feed)
+
+    def ops(self):
+        return list(self.feed._state_ops)
+
+    def test_state_goes_to_the_main_agent_and_repeats_are_throttled(self):
+        self.assertTrue(self.feed.set_state(None, "working"))
+        self.assertFalse(self.feed.set_state(None, "working"))
+        self.assertEqual(self.ops(), [{"name": "jarvis", "state": "working"}])
+        self.clock.t += f.STATE_REFRESH_S + 1
+        self.assertTrue(self.feed.set_state(None, "working"), "an unchanged state is refreshed before the server expires it")
+
+    def test_a_change_is_always_sent_and_bad_states_are_not(self):
+        self.feed.set_state(None, "working")
+        self.assertTrue(self.feed.set_state(None, "waiting"))
+        self.assertFalse(self.feed.set_state(None, "sleeping"))
+        self.assertEqual([o["state"] for o in self.ops()], ["working", "waiting"])
+
+    def test_approval_hooks_drive_waiting_then_working(self):
+        self.h.pre_approval_request(command="rm -rf /secret", session_key="s")
+        self.h.post_approval_response(choice="allow")
+        self.assertEqual([o["state"] for o in self.ops()], ["waiting", "working"])
+        self.assertNotIn("secret", repr(self.ops()) + repr(list(self.feed._queue)))
+
+    def test_turn_end_goes_idle_and_a_subagent_state_is_its_own(self):
+        self.h.pre_llm_call(session_id="main")
+        self.h.post_llm_call(session_id="main")
+        self.feed.session_agent["c1"] = {"name": "jarvis-sub1", "actor": "agent:jarvis-sub1", "parent": "agent:jarvis", "label": "x"}
+        self.h.pre_llm_call(session_id="c1")
+        self.assertEqual([(o["name"], o["state"]) for o in self.ops()],
+                         [("jarvis", "working"), ("jarvis", "idle"), ("jarvis-sub1", "working")])
+
+    def test_disabled_feed_sends_nothing(self):
+        feed = f.Feed(config_getter=lambda: f.Config(), start_thread=False)
+        self.assertFalse(feed.set_state(None, "working"))

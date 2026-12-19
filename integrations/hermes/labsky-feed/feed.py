@@ -605,6 +605,10 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+AGENT_STATES = ("idle", "working", "waiting")
+STATE_REFRESH_S = 30.0  # re-send an unchanged working/waiting state this often (the server drops one it stops hearing)
+
+
 class Feed:
     def __init__(self, config_getter: Optional[Callable[[], Config]] = None, clock: Callable[[], float] = time.monotonic,
                  start_thread: bool = True):
@@ -628,7 +632,9 @@ class Feed:
         self._backoff_s = 0.0
         self.child_sessions: deque = deque(maxlen=256)
         self._agent_ops: deque = deque(maxlen=64)
+        self._state_ops: deque = deque(maxlen=16)   # {name, state}: only the latest few matter
         self._agent_seen: dict = {}
+        self._state_seen: dict = {}      # agent name -> (state, when it was last sent)
         self._agents_supported = True    # flips off if the server answers 404 (older labsky, or events API off)
         self.session_agent: dict = {}    # child session id -> {name, actor, parent, label}
         self._sub_n = 0
@@ -670,6 +676,29 @@ class Feed:
                 op["label"] = label
             with self._lock:
                 self._agent_ops.append(op)
+            self._ensure_thread()
+            return True
+        except Exception:
+            return False
+
+    def set_state(self, actor: Optional[str], state: str) -> bool:
+        """Tell labsky what an agent is doing: idle, working or waiting (for an approval). Repeats of the same state are
+        refreshed at most every STATE_REFRESH_S (the server expires a state it is not told about again); a change is
+        always sent. Never raises."""
+        try:
+            cfg = self.config()
+            name = (actor or cfg.actor or "")[len("agent:"):] if str(actor or cfg.actor or "").startswith("agent:") else ""
+            if not cfg.enabled or not self._agents_supported or state not in AGENT_STATES or not name:
+                return False
+            now = self._clock()
+            prev = self._state_seen.get(name)
+            if prev and prev[0] == state and (state == "idle" or now - prev[1] < STATE_REFRESH_S):
+                return False
+            if len(self._state_seen) > 512:
+                self._state_seen.clear()
+            self._state_seen[name] = (state, now)
+            with self._lock:
+                self._state_ops.append({"name": name, "state": state})
             self._ensure_thread()
             return True
         except Exception:
@@ -748,6 +777,8 @@ class Feed:
         with self._lock:
             while self._agent_ops and len(ops) < 10:
                 ops.append(self._agent_ops.popleft())
+            while self._state_ops and len(ops) < 14:  # after the bodies: a state names an agent that must exist
+                ops.append(self._state_ops.popleft())
         for op in ops:
             code = self._post_json(cfg, "/api/agents", op)
             if code == 404:
@@ -758,6 +789,7 @@ class Feed:
                 # stale) and back off like a failed event POST
                 with self._lock:
                     self._agent_ops.clear()
+                    self._state_ops.clear()
                 self._fail(now, code)
                 return
         batch = []
@@ -913,6 +945,7 @@ class Handlers:
                 actor = sub["actor"]  # a subagent's own tool calls beam from its own body
                 self.feed.register_agent(sub["name"], sub["parent"], sub["label"])
             self.feed.emit(text, "info", target, actor)
+            self.feed.set_state(actor, "working")
             self._profile_call(tool_name, args, actor, done=False)
         except Exception:
             pass
@@ -926,6 +959,34 @@ class Handlers:
             tool, _a, app = _unwrap(str(tool_name or ""), args)
             self.feed.emit(render(PHRASES["@tool_failed"], {"tool": app or tool}) or "a tool failed", "warn", None,
                            sub["actor"] if sub else None)
+        except Exception:
+            pass
+
+    def pre_llm_call(self, session_id: Any = None, **_: Any) -> None:
+        try:
+            sub = self.feed.session_agent.get(session_id) if session_id else None
+            self.feed.set_state(sub["actor"] if sub else None, "working")
+        except Exception:
+            pass
+
+    def post_llm_call(self, session_id: Any = None, **_: Any) -> None:
+        try:
+            sub = self.feed.session_agent.get(session_id) if session_id else None
+            self.feed.set_state(sub["actor"] if sub else None, "idle")
+        except Exception:
+            pass
+
+    # Approvals carry only a session key, never a command we would show: the main agent is the one that waits.
+    def pre_approval_request(self, **_: Any) -> None:
+        try:
+            self.feed.set_state(None, "waiting")
+            self.feed.emit("waiting for approval", "warn")
+        except Exception:
+            pass
+
+    def post_approval_response(self, **_: Any) -> None:
+        try:
+            self.feed.set_state(None, "working")
         except Exception:
             pass
 

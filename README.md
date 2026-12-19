@@ -259,9 +259,17 @@ Ready-made feeders:
 appear, hand work to each other with beams, and disappear. See
 [docs/events-api.md](docs/events-api.md#short-lived-agents).
 
+An agent can also report a `state` (`working`, or `waiting` for a human): a waiting agent turns amber and breathes, so a
+stuck approval is visible across the room. See [Agent state](docs/events-api.md#agent-state).
+
 `POST /api/showtime` lays a scripted, **clearly synthetic** busy-ness over your real lab for a few minutes, for
 screenshots and screen recordings. It is off unless the event token is set, it lists itself in the sources, it never
 fakes temperatures, and it ends by itself. See [docs/showtime.md](docs/showtime.md).
+
+## On your phone
+
+labsky ships a web app manifest and icons, so "Add to Home Screen" (iOS Safari) or "Install app" (Chrome on Android)
+gives a full-screen labsky with no browser bar. It is the same live page; there is no offline mode.
 
 ## Kiosk tips
 

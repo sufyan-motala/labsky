@@ -233,7 +233,8 @@ class PluginRegisterTests(unittest.TestCase):
 
         mod.register(Ctx())
         self.assertEqual(set(hooks), {"on_tool_start", "post_tool_call", "on_session_start", "on_session_end",
-                                      "subagent_start", "subagent_stop"})
+                                      "subagent_start", "subagent_stop", "pre_llm_call", "post_llm_call",
+                                  "pre_approval_request", "post_approval_response"})
 
 
 if __name__ == "__main__":

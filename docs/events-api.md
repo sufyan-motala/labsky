@@ -65,11 +65,26 @@ curl -fsS -X POST http://labsky.local:8080/api/agents \
 | `parent` | optional: an entity id or reference (`key:host:build`, `~atlas`); a bare `host:build` works too. |
 | `label` | optional text shown on the body, up to 40 characters. |
 | `ttl` | seconds until it fades unless refreshed by posting again: 3 to 3600, default 300. |
+| `state` | optional: `idle`, `working` or `waiting`. See [Agent state](#agent-state). Works on permanent agents too (post just `name` and `state`). |
 
 The response is returned after the body exists, so an event posted right afterwards can already point at it.
 `DELETE /api/agents/<name>` removes one now. At most 32 short-lived agents exist at once. Agents declared with
 `LABSKY_AGENTS` are permanent and cannot be replaced or removed this way. Events with an `actor` and a `target` that
 are both agents draw a beam between them, which is how a swarm "talks".
+
+## Agent state
+
+An agent can say what it is doing. `working` holds a steady glow between its beams. `waiting` (for a human, such as an
+approval) turns the body amber with a slow breathing pulse and the card reads "waiting for approval". It is display only:
+nothing on the wall can answer the approval. A state that is not refreshed falls back to `idle` (`working` after 90 s,
+`waiting` after 15 min), so an agent that crashes never stays stuck on the wall.
+
+```sh
+curl -fsS -X POST "$LABSKY_URL/api/agents" -H "Authorization: Bearer $LABSKY_EVENT_TOKEN" \
+  -H 'Content-Type: application/json' -d '{"name": "jarvis", "state": "waiting"}'
+```
+
+The state is published as the agent's `state` metric (0 idle, 1 working, 2 waiting).
 
 ## Agents
 
