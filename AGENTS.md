@@ -14,6 +14,7 @@ that people walk past, and must also look good on a desktop browser.
 - **Any aspect ratio.** Portrait 960x1080 (kiosk half-screen) and landscape 1920x1080 / 4K must both work; resizes live.
 - **Few dependencies.** Runtime deps: `hono`, `@hono/node-server` (server), `three` (web). Ask before adding any.
 - Last-good data survives adapter failures; one dead source dims one layer, never crashes the page.
+- Adapter HTTP goes through `request()` in `adapters/util.ts`, which follows redirects by hand (max 10) and sends the caller's credential headers (X-Api-Key etc.) only to the configured origin (or the same hostname over https). Don't call bare `fetch` with credentials.
 
 ## Tooling conventions
 - Node >= 24 runs the server's TypeScript directly (type stripping). So server code must be **erasable syntax only**:
