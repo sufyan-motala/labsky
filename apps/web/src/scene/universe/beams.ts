@@ -5,6 +5,7 @@ import type { Beam, Comet, UniverseState } from './types.ts';
 import { BEAMS, BEAM_PTS } from '../palette.ts';
 import { clamp } from '../util.ts';
 import { easeInOut } from '../math.ts';
+import { TOOL_RGB, pulseGain, pulsePos } from './pulses.ts';
 
 const tmpD = new Vector3();
 
@@ -20,7 +21,7 @@ export function pickBeam(beams: Beam[]): Beam | undefined {
   return b;
 }
 
-export function beam(uni: UniverseState, from: number, to: number, col: Color, c: Comet): void {
+export function beam(uni: UniverseState, from: number, to: number, col: Color, c: Comet, tool = 0): void {
   const b = pickBeam(uni.beams);
   if (!b) return;
   b.on = true;
@@ -31,6 +32,7 @@ export function beam(uni: UniverseState, from: number, to: number, col: Color, c
   b.dur = c.dur + 2.2;
   b.color.copy(col);
   b.lift.copy(c.lift);
+  b.tool = tool;
 }
 
 /** BEAM_PTS slots per beam from `k`; returns the next free slot. */
@@ -71,6 +73,7 @@ export function writeBeams(uni: UniverseState, dt: number, k: number): number {
     const cg = bm.color.g;
     const cb = bm.color.b;
     const age = bm.age;
+    const k0 = k;
     for (let j = 0; j < BEAM_PTS; j++, k++) {
       const u = j / (BEAM_PTS - 1);
       if (u > head) {
@@ -93,6 +96,30 @@ export function writeBeams(uni: UniverseState, dt: number, k: number): number {
       gc[o + 2] = cb * inten;
       gs[k] = sz * (0.8 + 0.4 * shimmer);
     }
+    if (bm.tool > 0) writePulse(uni, bm, k0, sz);
   }
   return k;
+}
+
+/** Overlays the tool-call pulse on three of the beam's own thread slots (no extra sprites): a bright bead, tool-coloured. */
+function writePulse(uni: UniverseState, bm: Beam, k0: number, sz: number): void {
+  const u = pulsePos(bm.age, bm.travel);
+  if (u < 0) return;
+  const g = pulseGain(bm.age, bm.travel);
+  const gs = uni.glowSize;
+  const gc = uni.glowCol;
+  const c = bm.tool * 3;
+  const jc = Math.round(u * (BEAM_PTS - 1));
+  for (let d = -1; d <= 1; d++) {
+    const j = jc + d;
+    if (j < 0 || j >= BEAM_PTS) continue;
+    const s = k0 + j;
+    if (gs[s] === 0) continue; // not yet drawn by the head
+    const w = d === 0 ? 1 : 0.5;
+    const inten = 2.2 * g * w;
+    gc[s * 3] = TOOL_RGB[c] * inten;
+    gc[s * 3 + 1] = TOOL_RGB[c + 1] * inten;
+    gc[s * 3 + 2] = TOOL_RGB[c + 2] * inten;
+    gs[s] = sz * (d === 0 ? 2.6 : 1.7);
+  }
 }

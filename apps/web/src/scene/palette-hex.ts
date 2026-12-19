@@ -38,3 +38,17 @@ export function agentHue(name: string): number {
 export const AGENT_TINT_S = 0.85;
 export const AGENT_TINT_L = 0.74;
 export const agentCss = (hue: number): string => `hsl(${hue} ${AGENT_TINT_S * 100}% ${AGENT_TINT_L * 100}%)`;
+
+/**
+ * Tool-call pulse colours (one per `LabEvent.tool` class). Okabe-Ito-derived so they stay apart for the common
+ * colour-vision deficiencies, and none sits near the status colours (red / amber / grey) or agent lavender.
+ * `agent` (a delegation) is white-hot, `other` a pale ice so it reads as "unclassified".
+ */
+export const TOOL_HEX = {
+  read: '#56b4e9', // sky blue
+  write: '#e86fb4', // reddish purple
+  shell: '#2fd6a0', // bluish green
+  net: '#c4f24a', // lime
+  agent: '#ffffff',
+  other: '#bfe3ff',
+} as const;

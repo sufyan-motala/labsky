@@ -196,6 +196,11 @@ A DNS server that reports `qps` and a `blocked` share (Technitium, Pi-hole, or a
 throws off sparks as it answers, and its blocked queries fall from the internet as a meteor shower that burns up
 before reaching it: the busier the ad-blocker, the heavier the shower.
 
+An agent event that carries a `tool` class (`read`, `write`, `shell`, `net`, `agent` or `other`, the kind of call and never
+its content) sends a small pulse along its beam, sky blue / magenta / teal / lime / white / pale ice by class; a
+short-lived subagent splits off its parent agent body as a small moon and rejoins when it reports back. Events
+without `tool` look exactly as before.
+
 ## Feed it more
 
 ### Adapters

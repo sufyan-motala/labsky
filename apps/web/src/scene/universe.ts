@@ -19,6 +19,7 @@ import { updateLinks, writePackets } from './universe/links.ts';
 import { halfLifeFromSearch, loadEmbers, stepEmbers, touchBody } from './universe/afterglow.ts';
 import { heatBody, stepActivityFrame } from './universe/activity.ts';
 import { launch, spawnAmbient, writeComets } from './universe/comets.ts';
+import { moonEvent, toolCode } from './universe/pulses.ts';
 import { beam, writeBeams } from './universe/beams.ts';
 import { writeDownloads } from './universe/downloads.ts';
 import { emitSparks, writeSparks } from './universe/sparks.ts';
@@ -161,6 +162,7 @@ export class Universe implements UniverseState {
                 : agentTint(agentHue(this.bodies[from].e.label))
               : NEUTRAL;
     this.pulse = Math.max(this.pulse, agent ? 1 : 0.6);
+    moonEvent(this, from, to);
     heatBody(this, from, this.hostOf(from));
     heatBody(this, to, this.hostOf(to));
     if (agent) touchBody(this, to, this.hostOf(to)); // only agent work leaves an afterglow
@@ -174,7 +176,7 @@ export class Universe implements UniverseState {
         c.tail = TAIL;
       }
     }
-    if (c && (agent || ev.level !== 'info' || fx === 'deploy')) beam(this, from, to, col, c);
+    if (c && (agent || ev.level !== 'info' || fx === 'deploy')) beam(this, from, to, col, c, toolCode(ev.tool));
     return true;
   }
 

@@ -1,4 +1,5 @@
 // Body positions: each body orbits its parent in the (ax, bx) plane; parents are always placed before children.
+import { stepMoon } from './pulses.ts';
 import { thinkFloor } from './agent-state.ts';
 import type { UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
@@ -29,6 +30,7 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
       p.pos.y + b.ax.y * c + b.bx.y * s + b.nx.y * lift,
       p.pos.z + b.ax.z * c + b.bx.z * s + b.nx.z * lift,
     );
+    if (b.kind === 'agent') stepMoon(uni, b, dt); // a subagent splits off its parent agent / rejoins
     b.size += (b.targetSize - b.size) * Math.min(1, dt * 2);
     if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 0.9);
     if (b.nova > 0) {

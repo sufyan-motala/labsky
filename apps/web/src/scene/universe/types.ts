@@ -46,6 +46,8 @@ export interface Body {
   blocked: number;
   sparkAcc: number;
   meteorAcc: number;
+  /** Subagent moon state [split, target] (pulses.ts), set lazily on agent bodies whose parent is an agent. */
+  moon?: Float64Array;
 }
 
 export interface Galaxy {
@@ -67,6 +69,8 @@ export interface Beam {
   dur: number;
   color: Color;
   lift: Vector3;
+  /** Tool class code (pulses.ts): 0 = untagged, no pulse. */
+  tool: number;
 }
 
 export interface Comet {
