@@ -1,7 +1,7 @@
 // Allocates the shared glow-sprite buffer and the fixed comet / beam / download / ripple pools.
 import { BufferAttribute, Color, DynamicDrawUsage, Points, Vector3 } from 'three';
 import type { UniverseState } from './types.ts';
-import { BEAMS, BEAM_PTS, COMETS, MAX_SPARKS, TAIL } from '../palette.ts';
+import { BEAMS, BEAM_PTS, COMETS, MAX_METEORS, MAX_SPARKS, METEOR_TAIL, TAIL } from '../palette.ts';
 import { gauss, rng } from '../util.ts';
 import { glowMaterial, rippleMaterial } from '../materials.ts';
 
@@ -15,6 +15,7 @@ export function buildGlow(uni: UniverseState): void {
     BEAMS * BEAM_PTS +
     uni.q.downloads +
     MAX_SPARKS +
+    MAX_METEORS * METEOR_TAIL +
     2;
   uni.glowPos = new Float32Array(n * 3);
   uni.glowCol = new Float32Array(n * 3);

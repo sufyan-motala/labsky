@@ -77,6 +77,7 @@ export function addBody(
     qps: 0,
     blocked: 0,
     sparkAcc: 0,
+    meteorAcc: 0,
   });
   uni.byId.set(e.id, idx);
   return idx;

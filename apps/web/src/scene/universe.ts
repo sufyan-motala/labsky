@@ -6,7 +6,7 @@ import { BufferGeometry, Group, type InstancedMesh, type Mesh, Vector3 } from 't
 import type { ShaderMaterial } from 'three';
 import type { Fx, LabEvent } from '@labsky/model';
 import type { Store } from '../state.ts';
-import { AGENT_C, DEPLOY_C, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL, agentTint } from './palette.ts';
+import { AGENT_C, DEPLOY_C, MAX_METEORS, MAX_RIPPLES, MAX_SPARKS, NEUTRAL, TAIL, agentTint } from './palette.ts';
 import { agentHue } from './palette-hex.ts';
 import { STATUS } from './util.ts';
 import type { Beam, Body, Comet, EdgeRec, Galaxy, Pkt, Quality, UniverseState } from './universe/types.ts';
@@ -21,6 +21,7 @@ import { launch, spawnAmbient, writeComets } from './universe/comets.ts';
 import { beam, writeBeams } from './universe/beams.ts';
 import { writeDownloads } from './universe/downloads.ts';
 import { emitSparks, writeSparks } from './universe/sparks.ts';
+import { emitMeteors, writeMeteors } from './universe/meteors.ts';
 import { updateRipples } from './universe/ripples.ts';
 import { refreshUniverse } from './universe/refresh.ts';
 
@@ -94,6 +95,12 @@ export class Universe implements UniverseState {
   spDir = new Float32Array(MAX_SPARKS * 3);
   spRed = new Uint8Array(MAX_SPARKS);
   spCur = 0;
+  mtBody = new Int16Array(MAX_METEORS).fill(-1);
+  mtAge = new Float32Array(MAX_METEORS);
+  mtDur = new Float32Array(MAX_METEORS).fill(1);
+  mtEnd = new Float32Array(MAX_METEORS);
+  mtOff = new Float32Array(MAX_METEORS * 3);
+  mtCur = 0;
   dlList: number[] = [];
   /** Bodies currently in crit (refreshed on data changes, read every frame by the autopilot). */
   crits: number[] = [];
@@ -199,6 +206,8 @@ export class Universe implements UniverseState {
     k = writeDownloads(this, t, k);
     emitSparks(this, dt);
     k = writeSparks(this, dt, k);
+    emitMeteors(this, dt);
+    k = writeMeteors(this, dt, k);
     writeGateway(this, t, k);
     flushGlow(this);
     updateRipples(this, t);

@@ -187,6 +187,10 @@ Every source reports entities of a few kinds. Each kind becomes one kind of body
 Status colours: healthy bodies use their category colour, warnings flare amber, critical flares red and pulls the
 camera over, down is dim grey. Positions are seeded by entity id, so the sky looks the same after a reload.
 
+A DNS server that reports `qps` and a `blocked` share (Technitium, Pi-hole, or any source that sets both metrics)
+throws off sparks as it answers, and its blocked queries fall from the internet as a meteor shower that burns up
+before reaching it: the busier the ad-blocker, the heavier the shower.
+
 ## Feed it more
 
 ### Adapters

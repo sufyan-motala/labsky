@@ -22,6 +22,8 @@ export const TAIL = 14; // points per comet tail
 export const BEAMS = 8; // persistent light threads for events (agent actions draw these)
 export const BEAM_PTS = 96;
 export const MAX_SPARKS = 160; // DNS query sparks
+export const MAX_METEORS = 24; // blocked DNS queries falling from the gateway
+export const METEOR_TAIL = 10; // points per meteor
 export const MAX_RIPPLES = 96;
 export const MAX_TRAILS = 32; // orbit trails
 
@@ -45,6 +47,8 @@ export const GPU_C = new Color('#78ffc0');
 export const DEPLOY_C = new Color('#ffcf6b'); // a deploy: a golden comet
 export const NOVA_HOT = new Color('#fff1e6'); // a supernova's white-hot core
 export const SPARK_C = new Color('#bfe9ff');
+export const METEOR_HEAD = new Color('#fff0d8'); // a meteor's white-hot head...
+export const METEOR_C = new Color('#ff6a3a'); // ...cooling to an ember-red tail
 export const COOL = new Color('#b9d4ff');
 export const ORBIT_C = new Color('#8fa8d8');
 export const PROBE_C = new Color('#9fe8d0');
