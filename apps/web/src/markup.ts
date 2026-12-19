@@ -141,3 +141,23 @@ export function logWho(
   // The source's own agent keeps the default agent colour; only other agents (subagents, profiles) get a tint.
   return { name: a.label, hue: a.label === e.source ? undefined : agentHue(a.label), to };
 }
+
+/** What the boot intro counts from the first snapshot (never names: any lab reads the same). */
+export interface BootCounts {
+  hosts: number;
+  work: number;
+  sourcesOk: number;
+  sources: number;
+}
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+
+/** The generic status lines the activity log prints while the HUD scans in. Zero counts are left out. */
+export function bootLines(c: BootCounts): string[] {
+  const out = ['core online'];
+  if (c.hosts > 0) out.push(`${n(c.hosts, 'host', 'hosts')} linked`);
+  if (c.work > 0) out.push(`${n(c.work, 'workload', 'workloads')} tracked`);
+  if (c.sources > 0) out.push(`${c.sourcesOk}/${c.sources} sources reporting`);
+  out.push('SYSTEMS ONLINE');
+  return out;
+}

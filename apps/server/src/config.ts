@@ -40,6 +40,7 @@ export function parseDisplay(e: Record<string, string | undefined>): Display {
   if (/^[0-4]$/.test(qmax)) out.qmax = qmax;
   const debug = (e.LABSKY_DEBUG ?? '').trim().toLowerCase();
   if (debug === 'fps' || debug === 'verbose') out.debug = debug;
+  if (/^(0|off|false|no)$/.test((e.LABSKY_BOOT ?? '').trim().toLowerCase())) out.boot = false;
   return out;
 }
 

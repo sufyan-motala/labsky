@@ -51,6 +51,8 @@ services:
       # Show a frame-rate chip in the header on every screen (fps), or the chip plus a detail panel (verbose).
       # LABSKY_DEBUG: fps
       # LABSKY_QUALITY_TIER: 1
+      # Set to 0 to skip the short "systems online" intro that plays on every page load.
+      # LABSKY_BOOT: 0
       # Uncomment to accept POST /api/events (use a long random string, e.g. `openssl rand -hex 32`).
       # LABSKY_EVENT_TOKEN: change-me
     ports:

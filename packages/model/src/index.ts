@@ -92,6 +92,8 @@ export interface Display {
   qmax?: string;
   /** Frame-rate overlay on every screen: 'fps' (just the number) or 'verbose' (frame times, hitches, tier, GPU). */
   debug?: 'fps' | 'verbose';
+  /** `false` turns the short "systems online" intro off on every screen (LABSKY_BOOT=0); `?boot=` on the page wins. */
+  boot?: false;
 }
 
 export interface Snapshot {

@@ -102,6 +102,7 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_QUALITY_TIER` | `auto` | Pin one render tier `0`-`4` for every screen (`auto` = capability guess plus runtime governor). `?q=` overrides it. |
 | `LABSKY_QUALITY_MAX` | `4` | Highest tier the auto governor may climb to. `?qmax=` overrides it. |
 | `LABSKY_DEBUG` | off | Show a frame-rate overlay on every screen: `fps` adds a chip to the header (status dot, the number, and a sparkline of the last ~48 frame times: late frames show amber or red against a faint target line). `verbose` adds a corner panel with frame times (avg, p95, p99, max), hitch count, quality tier, pixel ratio and buffer size, draw calls, triangles, JS cost, heap and GPU name. `?debug=` overrides it, `?debug=off` hides it. |
+| `LABSKY_BOOT` | on | `0` (or `off`) skips the short "systems online" intro (panels scan in, a few status lines in the activity log) that plays on every full page load, including a kiosk restart (not on a stream reconnect). `?boot=0` turns it off for one screen, `?boot=1` turns it on again. It is also skipped when the browser asks for reduced motion. |
 | `DEMO` | off | `1` replaces real sources with a synthetic lab. |
 | `LABSKY_EVENT_TOKEN` | unset | Enables `POST /api/events` and is the bearer token it requires. |
 | `DOCKER_HOST` | unset | `tcp://host:2375` (for example a socket proxy) or `unix:///path/to/docker.sock`. |
@@ -279,6 +280,7 @@ gives a full-screen labsky with no browser bar. It is the same live page; there 
   - `?quality=low` or `?quality=high` overrides the automatic quality level (`low` for weak integrated GPUs).
   - `?fps=30` caps the frame rate, which halves GPU load and heat on small machines. To set it for every screen at once, use `LABSKY_FPS=30` in the compose file (the page picks it up on its next load).
   - `?debug=fps` shows the frame-rate chip in the header; `?debug` or `?debug=verbose` adds frame-time percentiles, hitches, tier, draw calls and the GPU name; `?debug=off` hides an overlay set by `LABSKY_DEBUG`. It works with `?fps=` caps: the readout shows the cap and the rate actually achieved.
+  - `?boot=0` skips the "systems online" intro on this screen (`LABSKY_BOOT=0` skips it everywhere).
   - `?scene=0` turns the 3D scene off and shows only the HUD and terminal.
 - Parameters combine: `http://labsky.local:8080/?quality=low&fps=30`.
 - Any screen shape works (portrait half-screens included), and the layout follows live resizes.

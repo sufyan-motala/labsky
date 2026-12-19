@@ -384,7 +384,7 @@ export class Hud {
     ts: number,
     agent = false,
     who?: { name: string; hue?: number; to?: string },
-  ): void {
+  ): HTMLElement | null {
     if (who && text.startsWith(who.name + ' ')) text = text.slice(who.name.length + 1); // the name column already says it
     const key = who ? [who.name, text, who.to].join('\u0000') : '';
     const last = this.log.lastElementChild as LogLine | null;
@@ -395,7 +395,7 @@ export class Hud {
       let x = last.querySelector('b');
       if (!x) last.insertBefore((x = document.createElement('b')), last.querySelector('em')!.nextSibling); // before the text: survives clipping
       x.textContent = '×' + last.n + ' ';
-      return;
+      return null;
     }
     const div = document.createElement('div') as LogLine;
     div.ts = ts;
@@ -418,6 +418,7 @@ export class Hud {
     for (let c = this.log.lastElementChild; c && (c as LogLine).ts > ts; c = c.previousElementSibling) ref = c;
     this.log.insertBefore(div, ref);
     while (this.log.childElementCount > MAX_LINES) this.log.firstElementChild!.remove();
+    return div;
   }
 
   events(evs: LabEvent[]): void {
