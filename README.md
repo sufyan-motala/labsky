@@ -7,18 +7,22 @@ VMs are planets and moons, drives are asteroid belts, and network traffic flows 
 scrolling terminal along the edge shows what is happening right now. It is meant for a kiosk or spare monitor that
 people walk past, and it also works in a normal desktop browser.
 
-https://github.com/user-attachments/assets/3789acc4-3ed7-4fdb-b9fd-43a6e7769121
+<!-- INLINE-DEMO-URL: PLACEHOLDER. Once docs/media/labsky-demo-short.mp4 is drag-uploaded to a GitHub issue/comment,
+     put the resulting user-attachments URL on its own line here (GitHub then plays it inline) and keep the poster below
+     as the link to the full minute. Do not invent the URL. -->
 
-<p align="center"><sub>A synthetic lab (the built-in <code>DEMO=1</code> sky plus <a href="docs/showtime.md">showtime</a>). <a href="docs/media/labsky-demo.mp4">Download the full minute, 1080p60</a>.</sub></p>
+<p align="center"><a href="docs/media/labsky-demo.mp4"><img src="docs/media/labsky-demo-poster.jpg" alt="Play the labsky demo: a synthetic lab, 1080p60, one minute" width="900"></a></p>
+
+<p align="center"><sub>A synthetic lab (the built-in <code>DEMO=1</code> sky plus <a href="docs/showtime.md">showtime</a>), no real hosts or data. The minute shows the "systems online" boot intro, tool-call pulses on agent beams (coloured by tool class), subagents splitting off as moons and rejoining, run constellations, a meteor shower of blocked DNS queries, afterglow embers, activity-driven core glow and heated links, and the crew strip. <a href="docs/media/labsky-demo.mp4">Open the full minute, 1080p60</a> (the 14 s highlight reel is <a href="docs/media/labsky-demo-short.mp4">labsky-demo-short.mp4</a>).</sub></p>
 
 - **Read-only.** labsky only looks. It has no buttons that change anything, and never will.
 - **Zero config to start.** Point it at a Docker host (or nothing at all, with `DEMO=1`) and it already looks full.
 - **Gets richer the more you feed it.** Each extra source adds bodies, metrics and events to the same sky.
 - **Light.** One small Node process; the page runs at 60 fps on a 2015-era Pentium kiosk with Intel graphics.
 
-![labsky in demo mode, landscape](docs/screenshots/demo-landscape.png)
+![labsky in demo mode (synthetic lab), landscape: crew strip bottom left, agent beams, afterglow embers](docs/screenshots/demo-landscape.png)
 
-<p align="center"><img src="docs/screenshots/demo-portrait.png" alt="labsky on a half-width kiosk pane" width="420"></p>
+<p align="center"><img src="docs/screenshots/demo-portrait.png" alt="labsky on a half-width kiosk pane (synthetic lab)" width="420"></p>
 
 ## Quick start
 
