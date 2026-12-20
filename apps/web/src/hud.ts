@@ -6,7 +6,7 @@ import { fmtBitRate, fmtBytes, fmtWatts, formats, hm, hms, zoneAbbr } from './fo
 import { applyPaletteVars } from './scene/palette-hex.ts';
 import { LabelPlacer, followOffset } from './scene/placer.ts';
 import { agentCss } from './scene/palette-hex.ts';
-import { flatMarkup, logWho, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
+import { crewMarkup, flatMarkup, logWho, MAX_VITALS, metricRows, sourcesMarkup, vitalsMarkup } from './markup.ts';
 
 // Formatters live in format.ts; re-exported so existing importers (tests) keep working.
 export { fmtBitRate, fmtBytes, fmtDur, fmtLatency, fmtRate, fmtWatts } from './format.ts';
@@ -109,6 +109,8 @@ export class Hud {
   private fitSig = '';
   private vitalsHtml = '';
   private vitalsRows = 0;
+  private crewHtml = '';
+  private crewRows = 0;
   /** Last markup written to each innerHTML target, so unchanged sections cost no DOM work (and no serialisation). */
   private sourcesHtml = '';
   private metricsHtml = '';
@@ -146,7 +148,11 @@ export class Hud {
     // Portrait: the terminal's top padding is a transparent fade; the scene may use it down to the first row
     // (vitals strip, or the heading when there is none).
     const portrait = innerHeight >= innerWidth;
-    const first = this.vitalsRows ? $('vitals') : ($('term').querySelector('h2') as HTMLElement);
+    const first = this.crewRows
+      ? $('crew')
+      : this.vitalsRows
+        ? $('vitals')
+        : ($('term').querySelector('h2') as HTMLElement);
     const h2 = portrait ? first.getBoundingClientRect().top - 10 : t.top;
     this.term = { l: t.left, t: Math.max(t.top, h2), r: t.right, b: t.bottom };
     this.W = innerWidth;
@@ -316,6 +322,7 @@ export class Hud {
     stat('st-power', 'n-power', power, fmtWatts);
     this.agentStatus();
     this.vitals();
+    this.crew();
     this.fitStats();
   }
 
@@ -334,6 +341,20 @@ export class Hud {
       if (st.scrollWidth <= st.clientWidth + 1) break;
       const el = $(id);
       if (!el.classList.contains('hide')) el.classList.add('fit');
+    }
+  }
+
+  /** Crew strip: a compact status row per agent, shown once a subagent exists. */
+  private crew(): void {
+    const agents: Entity[] = [];
+    for (const e of this.store.entities.values()) if (e.kind === 'agent') agents.push(e);
+    const c = crewMarkup(agents);
+    if (c.html === this.crewHtml) return;
+    this.crewHtml = c.html;
+    $('crew').innerHTML = c.html;
+    if (c.rows !== this.crewRows) {
+      this.crewRows = c.rows;
+      this.onLayout?.();
     }
   }
 

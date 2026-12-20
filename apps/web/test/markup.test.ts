@@ -135,3 +135,38 @@ test('boot lines: generic, counted from the first snapshot, zero counts left out
   ]);
   assert.deepEqual(bootLines({ hosts: 0, work: 0, sourcesOk: 0, sources: 0 }), ['core online', 'SYSTEMS ONLINE']);
 });
+
+import { crewMarkup, MAX_CREW } from '../src/markup.ts';
+
+const ag = (id: string, label: string, state?: number, parent?: string): Entity =>
+  ({
+    id,
+    kind: 'agent',
+    label,
+    status: 'ok',
+    source: 'agents',
+    ...(parent ? { parent } : {}),
+    ...(state === undefined ? {} : { metrics: { state } }),
+  }) as Entity;
+
+test('crew: nothing for a lone agent, a row each once a subagent exists, attention first', () => {
+  assert.deepEqual(crewMarkup([ag('agent:jarvis', 'jarvis', 1)]), { html: '', rows: 0 });
+  const c = crewMarkup([
+    ag('agent:jarvis', 'jarvis', 1),
+    ag('agent:b', 'bravo', 0, 'agent:jarvis'),
+    ag('agent:a', 'alpha', 2, 'agent:jarvis'),
+  ]);
+  assert.equal(c.rows, 3);
+  assert.ok(c.html.indexOf('alpha') < c.html.indexOf('jarvis') && c.html.indexOf('jarvis') < c.html.indexOf('bravo'));
+  assert.match(c.html, /class="wait"><b>alpha<\/b><i>waiting/);
+  assert.match(c.html, /class="work"><b>jarvis<\/b><\/div>/);
+  assert.match(c.html, /class="idle"><b>bravo<\/b><i>done/);
+});
+
+test('crew: capped with a "+N more" tail, and labels are escaped', () => {
+  const subs = Array.from({ length: 9 }, (_, i) => ag(`agent:s${i}`, `s${i}`, 1, 'agent:jarvis'));
+  const c = crewMarkup([ag('agent:jarvis', 'jarvis', 1), ...subs]);
+  assert.equal(c.rows, MAX_CREW + 1);
+  assert.match(c.html, /\+5 more/);
+  assert.ok(!crewMarkup([ag('agent:j', 'j'), ag('agent:x', '<img src=x>', 1, 'agent:j')]).html.includes('<img'));
+});

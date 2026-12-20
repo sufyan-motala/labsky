@@ -87,6 +87,8 @@ curl -fsS -X POST "$LABSKY_URL/api/agents" -H "Authorization: Bearer $LABSKY_EVE
 
 The state is published as the agent's `state` metric (0 idle, 1 working, 2 waiting).
 
+Once a subagent exists, the terminal column shows a **crew strip** above the vitals: one small row per agent (a pulsing dot for working, amber with "waiting" for an approval, dim "done" for a finished subagent), waiting first, at most 5 rows and then "+N more". With no subagents it is hidden.
+
 ## Agents
 
 To give an AI agent or automation its own body (a bright ringed planet that fires beams), declare it with

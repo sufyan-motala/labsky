@@ -99,6 +99,18 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #log .agent em{color:var(--agent)}
 #log i{font-style:normal;color:var(--label);opacity:.75}#log b{font-weight:400;color:var(--label);font-variant-numeric:tabular-nums}
 /* vitals: one line of live numbers per host, between the sky and the log */
+#crew{flex:none;margin:0 0 .7em;font-size:.78em;display:grid;grid-template-columns:repeat(auto-fill,minmax(12.5em,1fr));gap:.15em 1.4em}
+#crew:empty{display:none}
+#crew div{display:flex;align-items:center;gap:.55em;white-space:nowrap;min-width:0}
+#crew div::before{content:"";width:.45em;height:.45em;border-radius:50%;flex:none;background:#56607a}
+#crew b{font-weight:500;color:#d9d0f7;letter-spacing:.08em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#crew i{font-style:normal;color:var(--faint);letter-spacing:.08em;flex:none}
+#crew .work::before{background:var(--agent);box-shadow:0 0 7px var(--agent);animation:pulse 2.4s ease-in-out infinite}
+#crew .work i{color:#cfc4f5}
+#crew .wait::before{background:var(--warn);box-shadow:0 0 7px var(--warn);animation:pulse 1.6s ease-in-out infinite}
+#crew .wait i,#crew .wait b{color:var(--warn)}
+#crew .idle{opacity:.55}
+#crew .more{grid-column:1/-1;color:var(--faint)}#crew .more::before{display:none}
 #vitals{display:grid;grid-template-columns:max-content repeat(var(--vc,3),minmax(0,1fr));gap:.3em 1.4em;align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
 #vitals:empty{display:none}
 #vitals b{font-weight:500;color:#eef4ff;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:.55em;font-size:.94em}
@@ -168,4 +180,4 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   .tag{font-size:.96em;letter-spacing:.2em}.tag.host{font-size:.98em;letter-spacing:.2em}
 }
 @media (max-width:640px){.brand small,#st-clock{display:none}}
-@media (prefers-reduced-motion:reduce){.booting *,.booting #app::after{animation:none!important}#log div,#boot,#lead-o,#st-agent.on b::before{animation:none}#link.down::before{animation:none;opacity:.6}#lead,#card,.tag{transition:none}}
+@media (prefers-reduced-motion:reduce){.booting *,.booting #app::after{animation:none!important}#log div,#boot,#lead-o,#st-agent.on b::before,#crew div::before{animation:none}#link.down::before{animation:none;opacity:.6}#lead,#card,.tag{transition:none}}

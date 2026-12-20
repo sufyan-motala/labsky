@@ -1103,6 +1103,7 @@ class Handlers:
             if len(self.feed.session_agent) > 256:
                 self.feed.session_agent.pop(next(iter(self.feed.session_agent)))
             self.feed.register_agent(name, parent, label, AGENT_TTL_S)
+            self.feed.set_state("agent:" + name.lower(), "working")
             role = safe_role(child_role)
             self.feed.emit(f"delegated a task to {label}" + (f" ({role})" if role else ""), "info", "agent:" + name.lower(), parent)
         except Exception:
@@ -1126,6 +1127,7 @@ class Handlers:
             else:
                 self.feed.emit(f"{sub['label']} stopped", "info", sub["parent"], sub["actor"])
             self.feed.register_agent(sub["name"], sub["parent"], sub["label"], AGENT_LINGER_S)  # fade out after the report
+            self.feed.set_state(sub["actor"], "idle")  # the crew strip reads a finished subagent as "done"
         except Exception:
             pass
 

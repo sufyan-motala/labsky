@@ -161,3 +161,33 @@ export function bootLines(c: BootCounts): string[] {
   out.push('SYSTEMS ONLINE');
   return out;
 }
+
+export const MAX_CREW = 5;
+
+/** What the crew strip says for an agent's `metrics.state` (0 idle, 1 working, 2 waiting). */
+const CREW_WORD = ['idle', '', 'waiting'] as const; // working is the pulsing dot alone: names get the width
+const CREW_CLS = ['idle', 'work', 'wait'] as const;
+
+/**
+ * The crew strip: one small row per agent (dot, name, state) once there is a subagent to tell apart. Sorted so what
+ * needs attention comes first (waiting, working, done), capped at MAX_CREW with a "+N more" tail. Empty when there are
+ * no subagents, so a lone agent costs the wall nothing.
+ */
+export function crewMarkup(agents: Entity[]): { html: string; rows: number } {
+  const id = new Set(agents.map((a) => a.id));
+  if (!agents.some((a) => a.parent !== undefined && id.has(a.parent))) return { html: '', rows: 0 };
+  const code = (a: Entity) => Math.max(0, Math.min(2, a.metrics?.state ?? 0));
+  const rank = [2, 1, 0]; // waiting, working, done
+  const list = [...agents].sort(
+    (a, b) => rank.indexOf(code(a)) - rank.indexOf(code(b)) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0),
+  );
+  let out = '';
+  for (const a of list.slice(0, MAX_CREW)) {
+    const c = code(a);
+    const word = c === 0 && a.parent !== undefined && id.has(a.parent) ? 'done' : CREW_WORD[c]; // a finished subagent is done
+    out += html`<div class="${CREW_CLS[c]}"><b>${a.label}</b>${raw(word ? html`<i>${word}</i>`.s : '')}</div>`.s;
+  }
+  const more = list.length - MAX_CREW;
+  if (more > 0) out += html`<div class="more"><b>+${more} more</b></div>`.s;
+  return { html: out, rows: Math.min(list.length, MAX_CREW) + (more > 0 ? 1 : 0) };
+}
