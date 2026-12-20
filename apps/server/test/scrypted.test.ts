@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -69,6 +69,7 @@ test('scrypted: plain http server, anon GET and credentialed POST; tokens never 
 
 test('scrypted: self-signed https works (verification off for this adapter only), fetch to it would not', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'labsky-tls-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   try {
     execFileSync(
       'openssl',

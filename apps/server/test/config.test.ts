@@ -1,7 +1,7 @@
 // config.ts reads process.env once at import, so each case imports a fresh copy (unique query string defeats the
 // ESM cache) under a controlled environment, then restores the real one.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -122,7 +122,7 @@ test('every LABSKY_<SOURCE>_INTERVAL is honoured', async () => {
   for (const [name, get] of map) assert.equal(get(await load({ [`LABSKY_${name}_INTERVAL`]: '1234' })), 1234, name);
 });
 
-test('docker: DOCKER_HOST tcp / unix / socket / LABSKY_DOCKER=0', async () => {
+test('docker: DOCKER_HOST tcp / unix / socket / LABSKY_DOCKER=0', async (t) => {
   const tcp = await load({ DOCKER_HOST: 'tcp://proxy:2375', LABSKY_DOCKER: '' });
   assert.equal(tcp.docker.url, 'http://proxy:2375');
   assert.equal(tcp.docker.enabled, true);
@@ -135,6 +135,7 @@ test('docker: DOCKER_HOST tcp / unix / socket / LABSKY_DOCKER=0', async () => {
   assert.equal((await load({ DOCKER_HOST: 'https://d:2376', LABSKY_DOCKER: '' })).docker.url, 'https://d:2376');
   // A socket path that exists enables Docker without DOCKER_HOST.
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-cfg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sock = join(dir, 'docker.sock');
   writeFileSync(sock, '');
   assert.equal((await load({ DOCKER_SOCKET: sock, LABSKY_DOCKER: '' })).docker.enabled, true);
@@ -155,8 +156,9 @@ test('prometheus group', async () => {
   assert.equal((await load()).prometheus.hostLabel, undefined);
 });
 
-test('prometheus custom queries: inline, file, interval alias chain', async () => {
+test('prometheus custom queries: inline, file, interval alias chain', async (t) => {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-cfg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'q.json');
   writeFileSync(file, '[{"name":"x"}]');
   assert.equal((await load({ LABSKY_PROMETHEUS_QUERIES: '[1]' })).prometheusQueries.json, '[1]');

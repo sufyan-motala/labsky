@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mapVault, parseExclude, vaultAdapter, wikilinks } from '../src/adapters/vault.ts';
@@ -45,8 +45,9 @@ test('vault: caps keep the best-connected notes', () => {
   assert.equal(r.edges?.length, 2);
 });
 
-test('vault: adapter reads only allowed folders, skips symlinks and hidden, tolerates a missing folder', async () => {
+test('vault: adapter reads only allowed folders, skips symlinks and hidden, tolerates a missing folder', async (t) => {
   const d = mkdtempSync(join(tmpdir(), 'vault-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
   mkdirSync(join(d, 'Knowledge'));
   mkdirSync(join(d, 'Private'));
   mkdirSync(join(d, 'Knowledge', '.obsidian'));
@@ -78,8 +79,9 @@ test('vault: bad exclude regex fails loudly', () => {
   assert.throws(() => parseExclude('('), /VAULT_EXCLUDE/);
 });
 
-test('vault: an aborted walk reports a timeout, not a read failure', async () => {
+test('vault: an aborted walk reports a timeout, not a read failure', async (t) => {
   const d = mkdtempSync(join(tmpdir(), 'vault-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
   mkdirSync(join(d, 'Notes'));
   writeFileSync(join(d, 'Notes', 'A.md'), '');
   const a = vaultAdapter({ dir: d, folders: 'Notes', exclude: '', maxNotes: 50, maxEdges: 50, intervalMs: 1 });
