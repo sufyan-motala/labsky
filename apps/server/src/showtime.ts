@@ -488,7 +488,8 @@ export const swarmScene: Scene = ({ cast, rnd, agents, spawned }) => {
     beats.push({
       at: base + 30000 + i * 1500,
       ev: ev('jarvis', `${name} reported back`, { actor: id(name), target: jarvis, tool: 'agent' }),
-      after: () => void agents.upsert({ name: `showtime-${name}`, state: 'idle' }),
+      after: () =>
+        void agents.upsert({ name: `showtime-${name}`, parent: jarvis, label: name, ttl: 40, state: 'idle' }),
     }),
   );
   beats.push({

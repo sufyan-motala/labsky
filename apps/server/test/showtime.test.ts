@@ -118,6 +118,8 @@ test('showtime: swarm events carry a tool class, subagents start working and go 
   assert.ok(back.length >= 3);
   for (const b of back) b.after?.();
   assert.equal(agents.stateOf(name), 'idle');
+  assert.equal(agents.specs()[0].parent, 'key:agent:jarvis', 'the report keeps the subagent under its parent');
+  assert.equal(agents.specs()[0].label, 'scout');
 });
 
 test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves nothing behind', () => {
