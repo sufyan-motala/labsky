@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Entity, LabEvent, Snapshot } from '@labsky/model';
@@ -148,12 +148,13 @@ test('query crossing a segment boundary yields the right final state', () => {
   assert.equal(fold.get('a')!.metrics!.cpu, 0.9);
 });
 
-test('save/load survives a restart and drops nothing it should keep', () => {
+test('save/load survives a restart and drops nothing it should keep', (t) => {
   const r = rig();
   r.h.record(snap([ent('a', 0.1)]));
   r.tick(30_000);
   r.h.record(snap([ent('a', 0.6)]));
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   r.h.save(dir);
   const h2 = new History({ hours: 2, maxBytes: 1e9, now: () => r.at() });
   assert.equal(h2.load(dir), 1);

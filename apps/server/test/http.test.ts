@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Snapshot } from '@labsky/model';
@@ -22,8 +22,9 @@ function setup(opts: { token?: string; dist?: string } = {}) {
   return { app, store, wakes: () => wakes };
 }
 
-function makeDist(): string {
+function makeDist(t: TestContext): string {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-dist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'assets'));
   writeFileSync(
     join(dir, 'index.html'),
@@ -230,8 +231,8 @@ test('without a built web app the API works and / explains', async () => {
   assert.match(await res.text(), /not built/);
 });
 
-test('static: index inlined with nonce, assets immutable + precompressed, root files short cache', async () => {
-  const dist = makeDist();
+test('static: index inlined with nonce, assets immutable + precompressed, root files short cache', async (t) => {
+  const dist = makeDist(t);
   const { app } = setup({ dist });
   const res = await app.request('/some/deep/route');
   assert.equal(res.status, 200);
@@ -269,9 +270,9 @@ test('pickEncoding prefers br, honours q=0, falls back to identity', async () =>
   assert.equal(pickEncoding(undefined), null);
 });
 
-test('GET / is compressed when accepted and round-trips to the same page', async () => {
+test('GET / is compressed when accepted and round-trips to the same page', async (t) => {
   const { brotliDecompressSync, gunzipSync } = await import('node:zlib');
-  const { app } = setup({ dist: makeDist() });
+  const { app } = setup({ dist: makeDist(t) });
   const plain = await (await app.request('/', { headers: { 'Accept-Encoding': 'identity' } })).text();
   assert.match(plain, /window\.__LABSKY__=/);
   for (const [enc, dec] of [
