@@ -209,6 +209,8 @@ test('showtime: the overlay never hides the real state of the lab', () => {
   assert.equal(radarr.metrics?.queue, undefined, 'a dead app gets no synthetic queue');
   assert.equal(radarr.source, 'arr');
   assert.equal(get('arr:sonarr')!.status, 'unknown', 'a weak unknown is not turned ok');
+  assert.equal(get('arr:sonarr')!.metrics?.queue, undefined, 'an unreachable app gets no synthetic queue');
+  assert.equal(get('arr:sonarr')!.source, 'arr');
   const pi = get('node:pi')!;
   assert.equal(pi.source, 'node', 'a failing source keeps its bodies (so the page dims them)');
   assert.equal(pi.metrics!.cpu, 0.3, 'and their real numbers');

@@ -661,8 +661,9 @@ export class Showtime {
     const out: Entity[] = [];
     // The lab as the real sources see it: a body they stop reporting goes away, it is not kept alive by this overlay.
     for (const e of store.entitiesWithout(SOURCE_ID)) {
-      // A dead body or one from a failing source stays exactly as it is (dim, still numbers, its own source).
-      if (e.status === 'down' || store.getSource(e.source)?.ok === false) continue;
+      // A dead or unreachable body, or one from a failing source, stays exactly as it is (dim, still numbers, its own
+      // source): no fake activity on something that is not working.
+      if (e.status === 'down' || e.status === 'unknown' || store.getSource(e.source)?.ok === false) continue;
       const metrics = synthMetrics(e, t);
       if (!metrics) continue;
       // Same id, kind, label and keys as the real body, so the stitcher folds this into it. Registered first, so these

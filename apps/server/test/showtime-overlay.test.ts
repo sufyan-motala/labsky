@@ -220,8 +220,10 @@ test('overlay: the displayed status of every body equals its status without the 
     }
   }
   assert.ok(overlaid > 0, 'the show did overlay some of these bodies');
-  // healthy ones of each shape are overlaid; non-vacuous for weak-only and mixed groups
-  assert.equal(h.get(h.live, 'arr:sonarr-unknown')?.source, 'showtime', 'weak-only unknown is overlaid');
+  // healthy ones of each shape are overlaid (mixed strong-ok + weak-unknown groups keep this non-vacuous);
+  // an unknown body is left as it really is, like a down one
+  assert.equal(h.get(h.live, 'arr:sonarr-unknown')?.source, 'arr', 'weak-only unknown is not overlaid');
+  assert.equal(h.get(h.live, 'docker:alpha/radarr-ok-unknown')?.source, 'showtime', 'mixed ok+unknown is overlaid');
   assert.equal(h.get(h.live, 'arr:sonarr-unknown')?.status, 'unknown', 'weak-only unknown is not turned ok');
   assert.equal(h.get(h.live, 'docker:alpha/radarr-ok-unknown')?.status, 'ok');
   assert.equal(h.get(h.live, 'docker:alpha/radarr-ok-crit')?.status, 'crit');
