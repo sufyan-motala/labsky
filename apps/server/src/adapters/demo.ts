@@ -572,7 +572,7 @@ export function demoAdapter(): Adapter {
       () => {
         toolCalls++;
         const s = anyService();
-        return { source: 'agent', text: `reading logs of ${where(s)}`, actor: AGENT, target: s.id };
+        return { source: 'agent', text: `reading logs of ${where(s)}`, actor: AGENT, target: s.id, tool: 'read' };
       },
     ],
     [
@@ -585,6 +585,7 @@ export function demoAdapter(): Adapter {
           text: `checked disk health on atlas: ${d.label} ${r1(d.temp.v)} °C, 0 reallocated`,
           actor: AGENT,
           target: d.id,
+          tool: 'read',
         };
       },
     ],
@@ -592,7 +593,7 @@ export function demoAdapter(): Adapter {
       2,
       () => {
         toolCalls++;
-        return { source: 'agent', text: pick(AGENT_JOBS), actor: AGENT };
+        return { source: 'agent', text: pick(AGENT_JOBS), actor: AGENT, tool: 'other' };
       },
     ],
     [
@@ -604,6 +605,7 @@ export function demoAdapter(): Adapter {
           text: 'queried prometheus for cpu trends (24 h)',
           actor: AGENT,
           target: svc('prometheus').id,
+          tool: 'net',
         };
       },
     ],
@@ -612,7 +614,13 @@ export function demoAdapter(): Adapter {
       () => {
         toolCalls++;
         const h = pick(HOSTS);
-        return { source: 'agent', text: `ran uptime on ${h.name}`, actor: AGENT, target: hostEid(h.name) };
+        return {
+          source: 'agent',
+          text: `ran uptime on ${h.name}`,
+          actor: AGENT,
+          target: hostEid(h.name),
+          tool: 'shell',
+        };
       },
     ],
     [

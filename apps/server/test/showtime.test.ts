@@ -103,6 +103,23 @@ test('showtime: the swarm registers short-lived agents under the main one and ta
   );
 });
 
+test('showtime: swarm events carry a tool class, subagents start working and go idle on their report', () => {
+  const agents = new AgentRegistry();
+  let seed = 11;
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const beats = swarmScene({ cast: buildCast(LAB), rnd, agents, spawned: new Set() });
+  const fromCrew = beats.filter((b) => b.ev.actor?.startsWith('agent:showtime-') && b.ev.target !== 'agent:jarvis');
+  assert.ok(fromCrew.length >= 12, 'long runs for constellations');
+  for (const b of fromCrew) assert.ok(['read', 'write', 'shell', 'net', 'agent', 'other'].includes(b.ev.tool ?? ''));
+  assert.ok(new Set(fromCrew.map((b) => b.ev.tool)).size >= 3, 'varied classes');
+  const name = agents.specs()[0].name;
+  assert.equal(agents.stateOf(name), 'working');
+  const back = beats.filter((b) => b.after);
+  assert.ok(back.length >= 3);
+  for (const b of back) b.after?.();
+  assert.equal(agents.stateOf(name), 'idle');
+});
+
 test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves nothing behind', () => {
   let now = 1_000_000;
   const store = new Store('lab', ['showtime', 'docker', 'agents']);

@@ -149,6 +149,8 @@ export function buildCast(entities: Entity[]): Cast {
 export interface Beat {
   at: number;
   ev: NewEvent;
+  /** Runs right after the event is added (the swarm uses it to flip an agent's published state). */
+  after?: () => void;
 }
 
 export interface SceneCtx {
@@ -166,6 +168,8 @@ const ev = (source: string, text: string, o: Partial<NewEvent> = {}): NewEvent =
   text,
   ...o,
 });
+/** Tool classes a synthetic subagent cycles through (class only, as the real feed sends). */
+const WORK_TOOLS = ['read', 'read', 'shell', 'net', 'write', 'other'] as const;
 const num = (rnd: () => number, lo: number, hi: number) => Math.round(lo + rnd() * (hi - lo));
 
 type Scene = (c: SceneCtx) => Beat[];
@@ -415,7 +419,8 @@ export const swarmScene: Scene = ({ cast, rnd, agents, spawned }) => {
   const beats: Beat[] = [];
   const id = (name: string) => `agent:showtime-${name}`;
   for (const name of crew) {
-    agents.upsert({ name: `showtime-${name}`, parent: jarvis, label: name, ttl });
+    // working from the start: the crew strip shows the dot and a run constellation grows until the report back
+    agents.upsert({ name: `showtime-${name}`, parent: jarvis, label: name, ttl, state: 'working' });
     spawned.add(`showtime-${name}`);
   }
   // Bodies need a poll to exist before their first beam: start the choreography a little later.
@@ -437,27 +442,53 @@ export const swarmScene: Scene = ({ cast, rnd, agents, spawned }) => {
       if (!targets.length) return;
       beats.push({
         at: base + 5000 + round * 6500 + i * 900 + num(rnd, 0, 600),
-        ev: ev('jarvis', `${name} ${pick(rnd, verbs)} a service`, { actor: id(name), target: pick(rnd, targets) }),
+        ev: ev('jarvis', `${name} ${pick(rnd, verbs)} a service`, {
+          actor: id(name),
+          target: pick(rnd, targets),
+          tool: pick(rnd, WORK_TOOLS),
+        }),
       });
     });
   }
+  // A longer run per subagent, varied by class, so each leaves a constellation behind when it reports back.
+  crew.forEach((name, i) => {
+    const calls = 6 + Math.floor(rnd() * 4);
+    for (let k = 0; k < calls; k++)
+      beats.push({
+        at: base + 2500 + k * 2600 + i * 450 + num(rnd, 0, 400),
+        ev: ev('jarvis', `${name} ${pick(rnd, verbs)} a service`, {
+          actor: id(name),
+          target: targets.length ? pick(rnd, targets) : undefined,
+          tool: pick(rnd, WORK_TOOLS),
+        }),
+      });
+  });
   // ...and talk to each other: findings go forward along the crew.
   for (let i = 0; i + 1 < crew.length; i++) {
     beats.push({
       at: base + 12000 + i * 3500,
-      ev: ev('jarvis', `${crew[i]} handed findings to ${crew[i + 1]}`, { actor: id(crew[i]), target: id(crew[i + 1]) }),
+      ev: ev('jarvis', `${crew[i]} handed findings to ${crew[i + 1]}`, {
+        actor: id(crew[i]),
+        target: id(crew[i + 1]),
+        tool: 'agent',
+      }),
     });
   }
   if (crew.length >= 3)
     beats.push({
       at: base + 24000,
-      ev: ev('jarvis', `${crew[2]} sent feedback to ${crew[1]}`, { actor: id(crew[2]), target: id(crew[1]) }),
+      ev: ev('jarvis', `${crew[2]} sent feedback to ${crew[1]}`, {
+        actor: id(crew[2]),
+        target: id(crew[1]),
+        tool: 'agent',
+      }),
     });
   // Reports back, one by one.
   crew.forEach((name, i) =>
     beats.push({
       at: base + 30000 + i * 1500,
-      ev: ev('jarvis', `${name} reported back`, { actor: id(name), target: jarvis }),
+      ev: ev('jarvis', `${name} reported back`, { actor: id(name), target: jarvis, tool: 'agent' }),
+      after: () => void agents.upsert({ name: `showtime-${name}`, state: 'idle' }),
     }),
   );
   beats.push({
@@ -489,8 +520,8 @@ export const profileScene: Scene = ({ cast, rnd, agents, spawned }) => {
   const id = `agent:${name}`;
   return [
     { at: 2200, ev: ev('jarvis', s.ask, { actor: jarvis, target: id }) },
-    { at: 4500, ev: ev('jarvis', `${s.name} working`, { actor: id, target: cast[s.work] }) },
-    { at: 8000, ev: ev('jarvis', `${s.name} working`, { actor: id, target: cast[s.work] }) },
+    { at: 4500, ev: ev('jarvis', `${s.name} working`, { actor: id, target: cast[s.work], tool: 'read' }) },
+    { at: 8000, ev: ev('jarvis', `${s.name} working`, { actor: id, target: cast[s.work], tool: 'shell' }) },
     { at: 12000, ev: ev('jarvis', s.answer, { actor: id, target: jarvis }) },
   ];
 };
@@ -543,7 +574,7 @@ export class Showtime {
   private endsAt = 0;
   private intensity = 1;
   private t0 = 0;
-  private queue: { due: number; ev: NewEvent }[] = [];
+  private queue: { due: number; ev: NewEvent; after?: () => void }[] = [];
   private nextScene = 0;
   private ticks = 0;
   private spawned = new Set<string>();
@@ -606,7 +637,7 @@ export class Showtime {
       const scene = pickScene(this.rnd);
       for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned })) {
         // beats aimed at nothing real still print, but they would be the same line over and over: skip ones that lost every target
-        this.queue.push({ due: now + b.at, ev: b.ev });
+        this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
       }
       if (this.spawned.size) this.deps.wakeAgents?.();
       this.nextScene = now + (1200 + this.rnd() * 2600) / this.intensity;
@@ -614,7 +645,10 @@ export class Showtime {
     const ready = this.queue.filter((q) => q.due <= now).sort((a, b) => a.due - b.due);
     if (ready.length) {
       this.queue = this.queue.filter((q) => q.due > now);
-      for (const q of ready) store.addEvent(q.ev);
+      for (const q of ready) {
+        store.addEvent(q.ev);
+        q.after?.();
+      }
     }
 
     // Numbers + source chip, once a second
