@@ -60,6 +60,7 @@ class Rig {
     this.check(why);
     return d;
   }
+  // server.snapshot() flushes (and so broadcasts) first; called right after a flush there is nothing left to send.
   check(why = ''): void {
     const want = byId(this.server.snapshot().entities);
     for (const c of this.clients) {
@@ -298,9 +299,7 @@ test('the same client store reconnecting mid-stream never replays an event it al
 
 // ---- entity reported with no metrics field at all ----
 
-test('an entity that stops reporting metrics (field absent, not empty) is absent on clients too', {
-  todo: 'diffEntity sends dropMetrics for every key; web applyPatch then sets metrics: {} where the server has none',
-}, () => {
+test('an entity that stops reporting metrics (field absent, not empty) is absent on clients too', () => {
   const r = new Rig();
   r.server.applyResult('a', [svc('a:1', { metrics: { cpu: 0.2 } })]);
   r.flush();
@@ -410,8 +409,6 @@ test('property: random applyResult/addEvent/snapshot/flush/reconnect sequences k
   property(0x1abc5, false);
 });
 
-test('property: same, with entities that sometimes report no metrics field at all', {
-  todo: 'diffEntity drops every metric key; web applyPatch leaves metrics: {} instead of no field',
-}, () => {
+test('property: same, with entities that sometimes report no metrics field at all', () => {
   property(0x1abc5, true);
 });

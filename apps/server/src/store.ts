@@ -62,7 +62,12 @@ export function diffEntity(a: Entity, b: Entity): EntityPatch | null {
   for (const k of Object.keys(am)) {
     if (!(k in bm)) (p.dropMetrics ??= []).push(k), (any = true);
   }
-  if (a.metrics && !b.metrics) p.dropMetrics = Object.keys(am); // whole object gone
+  if (a.metrics && !b.metrics) {
+    // Whole object gone: unset it so the client does not keep an empty `metrics: {}` (dropMetrics for older pages).
+    p.dropMetrics = Object.keys(am);
+    (p.unset ??= []).push('metrics');
+    any = true;
+  }
   return any ? p : null;
 }
 
