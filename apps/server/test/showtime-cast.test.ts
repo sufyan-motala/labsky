@@ -81,3 +81,40 @@ test('showtime run: no event aims at or names a dead body, or aims at one from a
   assert.ok(healthy.named > 0);
   assert.ok(run('absent', false).named > 0, 'a lab without radarr still gets the scripted radarr lines');
 });
+
+test('showtime run: scenes about a benched role do not play, even when their text does not name it', () => {
+  // Every role the scenes use is present and down (or, for the core, from a failing source); only the agent works.
+  let now = 1_000_000;
+  let seed = 9;
+  const store = new Store('lab', ['showtime', 'docker', 'node', 'agents']);
+  const dead = (id: string, label: string, kind: Entity['kind'] = 'service', metrics?: Record<string, number>) =>
+    e({ id, kind, label, status: 'down', ...(metrics ? { metrics } : {}) });
+  store.applyResult('docker', [
+    dead('docker:h', 'h', 'host', { cpu: 0.1, gpu: 0.1 }),
+    ...['plex', 'tautulli', 'seerr', 'radarr', 'sonarr', 'sabnzbd', 'hermes', 'ollama', 'honcho', 'grafana'].map((n) =>
+      dead(`docker:h/${n}`, n),
+    ),
+    ...['pihole', 'komodo', 'scrypted', 'home-assistant'].map((n) => dead(`docker:h/${n}`, n)),
+  ]);
+  store.applyResult('node', [e({ id: 'node:core', kind: 'core', label: 'gateway', source: 'node' })]);
+  store.setSource({ id: 'node', label: 'node', ok: false, error: 'timeout' });
+  store.applyResult('agents', [e({ id: 'agent:main', kind: 'agent', label: 'main', source: 'agents' })]);
+  const st = new Showtime({
+    store,
+    agents: new AgentRegistry([], () => now),
+    now: () => now,
+    rnd: () => (seed = (seed * 48271) % 2147483647) / 2147483647,
+    timer: false,
+  });
+  st.start(600, 3);
+  for (let i = 0; i < 4 * 300; i++) {
+    now += 250;
+    st.tick();
+    store.flush();
+  }
+  const texts = store.snapshot().events.map((x) => `[${x.source}] ${x.text}`);
+  st.stop();
+  assert.ok(texts.length > 20, 'the agent scenes still play');
+  const lab = texts.filter((t) => !t.startsWith('[jarvis]'));
+  assert.deepEqual(lab, [], 'no lab scene plays when every body it is about is down');
+});

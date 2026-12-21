@@ -130,17 +130,22 @@ const ROLES: Record<string, RegExp> = {
   mediacms: /^mediacms$/,
 };
 
-const matches = (e: Entity, re: RegExp) => !e.id.startsWith(`${SOURCE_ID}:`) && re.test(e.label.toLowerCase());
-
 /**
- * Roles the lab has but none of whose bodies is working (a dead radarr). Scene lines naming them are dropped, so the log
- * never claims activity next to a dimmed body. A role the lab simply lacks is not benched: its lines still play, they
- * just have nothing to aim at.
+ * Roles the lab has but could not cast, because none of those bodies is working (a dead radarr, a GPU host that is
+ * down). Scenes that need one are skipped, so the log never claims activity next to a dimmed body. A role the lab
+ * simply lacks is not benched: its scenes still play, they just have nothing to aim at.
  */
-export function benchedRoles(entities: Entity[], cast: Cast): RegExp[] {
-  return Object.entries(ROLES)
-    .filter(([role, re]) => cast[role] === undefined && entities.some((e) => matches(e, re)))
-    .map(([, re]) => re);
+export function benchedRoles(entities: Entity[], cast: Cast): Set<string> {
+  const real = entities.filter((e) => !e.id.startsWith(`${SOURCE_ID}:`));
+  const has: Record<string, (e: Entity) => boolean> = {
+    core: (e) => e.kind === 'core',
+    host: (e) => e.kind === 'host',
+    gpuHost: (e) => e.kind === 'host' && e.metrics?.gpu !== undefined,
+  };
+  for (const [role, re] of Object.entries(ROLES)) has[role] = (e) => re.test(e.label.toLowerCase());
+  const out = new Set<string>();
+  for (const [role, test] of Object.entries(has)) if (cast[role] === undefined && real.some(test)) out.add(role);
+  return out;
 }
 
 /**
@@ -153,7 +158,7 @@ export function buildCast(entities: Entity[], failing: (source: string) => boole
   for (const [role, re] of Object.entries(ROLES)) {
     // services first (a moon), then anything else with that name; probes are the last resort
     const rank = (e: Entity) => (e.kind === 'service' ? 0 : e.kind === 'stack' ? 1 : e.kind === 'probe' ? 3 : 2);
-    const hit = real.filter((e) => matches(e, re)).sort((a, b) => rank(a) - rank(b))[0];
+    const hit = real.filter((e) => re.test(e.label.toLowerCase())).sort((a, b) => rank(a) - rank(b))[0];
     if (hit) cast[role] = hit.id;
   }
   cast.core = real.find((e) => e.kind === 'core')?.id;
@@ -181,9 +186,16 @@ export interface SceneCtx {
   agents: AgentRegistry;
   /** Names of agents this show registered, so stop() can remove them. */
   spawned: Set<string>;
+  /** Roles present but not working (see benchedRoles): scenes that pick a role at random leave these out. */
+  benched?: ReadonlySet<string>;
 }
 
 const pick = <T>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length) % xs.length];
+/** A role to talk about, never a benched one (a dead app does not get "slow" or "unhealthy, then healthy" lines). */
+const pickWorking = (rnd: () => number, roles: string[], benched?: ReadonlySet<string>): string | undefined => {
+  const ok = benched ? roles.filter((r) => !benched.has(r)) : roles;
+  return ok.length ? pick(rnd, ok) : undefined;
+};
 const ev = (source: string, text: string, o: Partial<NewEvent> = {}): NewEvent => ({
   source,
   level: 'info',
@@ -199,9 +211,11 @@ type Scene = (c: SceneCtx) => Beat[];
 const MOVIES = ['a new release', 'a 4K remux', "a director's cut", 'a film from the watchlist'];
 const SHOWS = ['a new episode', 'a season finale', 'a back-catalogue season'];
 
-export const SCENES: { weight: number; name: string; run: Scene }[] = [
+/** `needs`: the roles a scene is about; it is skipped while any of them is benched. */
+export const SCENES: { weight: number; name: string; run: Scene; needs?: readonly string[] }[] = [
   {
     name: 'stream',
+    needs: ['plex', 'tautulli'],
     weight: 4,
     run: ({ cast, rnd }) => {
       const how = pick(rnd, [
@@ -235,6 +249,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'movie-request',
+    needs: ['seerr', 'radarr', 'sabnzbd', 'plex', 'tautulli'],
     weight: 3,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('seerr', 'new request: movie', { target: cast.seerr }) },
@@ -256,6 +271,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'episode',
+    needs: ['sonarr', 'sabnzbd', 'plex', 'tautulli'],
     weight: 3,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('sonarr', `grabbed ${pick(rnd, SHOWS)}`, { actor: cast.sonarr, target: cast.sabnzbd }) },
@@ -276,6 +292,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'wan-surge',
+    needs: ['core'],
     weight: 2,
     run: ({ cast, rnd }) => {
       const hi = num(rnd, 220, 780);
@@ -290,6 +307,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'gpu-burst',
+    needs: ['gpuHost'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -310,6 +328,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'dns',
+    needs: ['dns'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -322,6 +341,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'deploy',
+    needs: ['komodo', 'host'],
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) },
@@ -347,8 +367,9 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   {
     name: 'slow-probe',
     weight: 1,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'grafana'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['plex', 'sonarr', 'radarr', 'grafana'], benched);
+      if (!who) return [];
       return [
         {
           at: 0,
@@ -362,8 +383,9 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     // A critical moment: the target goes supernova, then comes back.
     name: 'incident',
     weight: 1,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'ollama'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['plex', 'sonarr', 'radarr', 'ollama'], benched);
+      if (!who) return [];
       return [
         { at: 0, ev: ev('docker', `${who} unhealthy`, { level: 'crit', target: cast[who] }) },
         { at: 9000, ev: ev('docker', `${who} healthy`, { target: cast[who] }) },
@@ -372,6 +394,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'home',
+    needs: ['scrypted', 'homeassistant'],
     weight: 1,
     run: ({ cast, rnd }) => [
       {
@@ -391,6 +414,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'mover',
+    needs: ['host'],
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('unraid', 'mover started: cache to array', { target: cast.host }) },
@@ -402,6 +426,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'backup',
+    needs: ['host'],
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('cron', `nightly backup finished (${num(rnd, 12, 70)} GB)`, { target: cast.host }) },
@@ -410,8 +435,9 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   {
     name: 'container-cpu',
     weight: 2,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'], benched);
+      if (!who) return [];
       return [
         {
           at: 0,
@@ -555,7 +581,7 @@ const ALL_SCENES = [
   { name: 'profile', weight: 3, run: profileScene },
 ];
 
-export function pickScene(rnd: () => number): { name: string; run: Scene } {
+export function pickScene(rnd: () => number): { name: string; run: Scene; needs?: readonly string[] } {
   const total = ALL_SCENES.reduce((n, s) => n + s.weight, 0);
   let r = rnd() * total;
   for (const s of ALL_SCENES) {
@@ -662,11 +688,9 @@ export class Showtime {
       const cast = buildCast(lab, this.failing);
       const benched = benchedRoles(lab, cast);
       const scene = pickScene(this.rnd);
-      for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned })) {
-        // (a beat with an `after` hook flips agent state and always plays)
-        if (!b.after && benched.some((re) => re.test(b.ev.source) || re.test(b.ev.text.toLowerCase()))) continue;
-        this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
-      }
+      if (!scene.needs?.some((r) => benched.has(r)))
+        for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned, benched }))
+          this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
       if (this.spawned.size) this.deps.wakeAgents?.();
       this.nextScene = now + (1200 + this.rnd() * 2600) / this.intensity;
     }
