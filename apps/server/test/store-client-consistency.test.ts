@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Delta, Entity, Snapshot } from '@labsky/model';
-import { Store } from '../src/store.ts';
+import { MAX_EVENT_AGE_MS, type NewEvent, Store } from '../src/store.ts';
 import { Store as WebStore } from '../../web/src/state.ts';
 
 /** Everything crosses the wire as JSON: clients must never share objects with the server. */
@@ -12,10 +12,12 @@ const wire = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 const byId = (list: Iterable<Entity>): Entity[] => wire([...list].sort((a, b) => (a.id < b.id ? -1 : 1)));
 
+type Client = { name: string; store: WebStore; got: number[]; owed: Set<number> };
+
 /** A server plus the clients watching it, each fed exactly what the SSE stream would send. */
 class Rig {
   server: Store;
-  clients: { name: string; store: WebStore }[] = [];
+  clients: Client[] = [];
   flushes = 0;
   constructor(order: string[] = ['a', 'b']) {
     this.server = new Store('lab', order);
@@ -26,15 +28,30 @@ class Rig {
       }
     });
   }
-  /** A client connecting now: fresh snapshot, then every later delta. */
+  /** A client connecting now: fresh snapshot, then every later delta. Records every event id it is handed. */
   connect(name = `c${this.clients.length}`): WebStore {
     const store = new WebStore();
+    const c: Client = { name, store, got: [], owed: new Set() };
+    store.on((ch) => c.got.push(...ch.events.map((e) => e.id)));
     store.applySnapshot(wire(this.server.snapshot() as Snapshot));
-    this.clients.push({ name, store });
+    this.clients.push(c);
     return store;
   }
-  disconnect(i: number): void {
-    this.clients.splice(i, 1);
+  disconnect(i: number): Client {
+    return this.clients.splice(i, 1)[0];
+  }
+  /** The same client store reconnecting (what the SSE transport does): a fresh snapshot into the store it has. */
+  reconnect(c: Client): void {
+    c.owed.clear(); // events added while it was away and pushed out of the snapshot are not owed
+    c.store.applySnapshot(wire(this.server.snapshot() as Snapshot));
+    this.clients.push(c);
+  }
+  /** addEvent through the rig: every connected client is owed the event once the next flush has gone out. */
+  addEvent(ev: NewEvent): void {
+    const e = this.server.addEvent(ev);
+    // The store's keep rules, restated (callers stay clear of the edges): blank text or too old is never sent.
+    const kept = ev.text.trim() !== '' && (ev.ts === undefined || Date.now() - ev.ts < MAX_EVENT_AGE_MS - 60_000);
+    if (kept) for (const c of this.clients) c.owed.add(e.id);
   }
   /** Flush (the subscription delivers it; no client may throw), then check every client against the server. */
   flush(why = ''): Delta | null {
@@ -47,6 +64,10 @@ class Rig {
     const want = byId(this.server.snapshot().entities);
     for (const c of this.clients) {
       assert.deepEqual(byId(c.store.entities.values()), want, `${c.name} differs after flush ${this.flushes} ${why}`);
+      const dup = c.got.filter((id, i) => c.got.indexOf(id) !== i);
+      assert.deepEqual(dup, [], `${c.name} got event ids twice after flush ${this.flushes} ${why}`);
+      const missed = [...c.owed].filter((id) => !c.got.includes(id));
+      assert.deepEqual(missed, [], `${c.name} missed events added after it connected (flush ${this.flushes} ${why})`);
     }
   }
 }
@@ -212,6 +233,83 @@ test('one source drops its member of a merged body while the other keeps reporti
   r.flush('back after flush');
 });
 
+// ---- events: never twice, never missed, across snapshots taken mid-stream ----
+
+const HOUR = 3600_000;
+
+test('events added between flushes: a client that snapshots mid-stream gets each id exactly once', () => {
+  const r = new Rig();
+  r.server.applyResult('a', [svc('a:1')]);
+  r.connect('before');
+  r.addEvent({ source: 'a', text: 'one', target: 'a:1' });
+  r.addEvent({ source: 'a', text: 'two' });
+  r.connect('mid'); // its snapshot flushes one/two to 'before' and carries them itself
+  r.addEvent({ source: 'a', text: 'three' });
+  r.connect('mid2');
+  r.addEvent({ source: 'a', text: 'four' });
+  r.flush('live events');
+  const ids = (name: string) => r.clients.find((c) => c.name === name)?.got ?? [];
+  assert.equal(ids('before').length, 4);
+  assert.equal(ids('mid').length, 4);
+  assert.equal(ids('mid2').length, 4);
+});
+
+test('seeded history (old ts, new ids) around a snapshot is neither repeated nor missed', () => {
+  const now = Date.now();
+  const r = new Rig();
+  for (let i = 0; i < 70; i++) r.addEvent({ source: 'a', text: `live ${i}` });
+  r.connect('before');
+  // History arrives after newer live lines: new ids, old timestamps, sorted before them in the log.
+  r.addEvent({ source: 'a', text: 'old 1', ts: now - 5 * HOUR });
+  r.connect('mid'); // its 60 newest-by-time events do not include 'old 1'
+  r.addEvent({ source: 'a', text: 'old 2', ts: now - 6 * HOUR });
+  r.addEvent({ source: 'a', text: 'live after' });
+  r.flush('history after connect');
+  r.connect('after');
+  r.addEvent({ source: 'a', text: 'old 3', ts: now - 2 * HOUR });
+  r.flush('history after a later connect');
+});
+
+test('events dropped by the store (blank, too old) do not break the per-client id stream', () => {
+  const now = Date.now();
+  const r = new Rig();
+  r.connect('before');
+  r.addEvent({ source: 'a', text: '   ' });
+  r.addEvent({ source: 'a', text: 'ancient', ts: now - MAX_EVENT_AGE_MS - HOUR });
+  r.addEvent({ source: 'a', text: 'kept' });
+  r.connect('mid');
+  r.addEvent({ source: 'a', text: 'kept 2' });
+  r.flush();
+});
+
+test('the same client store reconnecting mid-stream never replays an event it already printed', () => {
+  const r = new Rig();
+  r.connect('c');
+  r.addEvent({ source: 'a', text: 'one' });
+  r.flush();
+  const c = r.disconnect(0);
+  r.addEvent({ source: 'a', text: 'while away' });
+  r.addEvent({ source: 'a', text: 'while away, seeded', ts: Date.now() - HOUR });
+  r.reconnect(c); // snapshot carries 'one' (already printed) and both 'while away' lines
+  r.addEvent({ source: 'a', text: 'two' });
+  r.flush('after reconnect');
+  assert.equal(c.got.length, 4);
+});
+
+// ---- entity reported with no metrics field at all ----
+
+test('an entity that stops reporting metrics (field absent, not empty) is absent on clients too', {
+  todo: 'diffEntity sends dropMetrics for every key; web applyPatch then sets metrics: {} where the server has none',
+}, () => {
+  const r = new Rig();
+  r.server.applyResult('a', [svc('a:1', { metrics: { cpu: 0.2 } })]);
+  r.flush();
+  r.connect('before');
+  const { metrics: _m, ...bare } = svc('a:1');
+  r.server.applyResult('a', [bare]);
+  r.flush('metrics field gone');
+});
+
 // ---- property test: random op sequences, fixed seed ----
 
 /** mulberry32: tiny deterministic PRNG. */
@@ -226,8 +324,8 @@ function prng(seed: number): () => number {
   };
 }
 
-test('property: random applyResult/snapshot/flush sequences keep every client equal to the server', () => {
-  const rnd = prng(0x1abc5);
+function property(seed: number, noMetrics: boolean): void {
+  const rnd = prng(seed);
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
   const ids = { a: ['a:1', 'a:2', 'a:3'], b: ['b:1', 'b:2'] } as const;
   const keyChoices = [undefined, ['host:k1'], ['host:k2']] as const;
@@ -235,7 +333,7 @@ test('property: random applyResult/snapshot/flush sequences keep every client eq
     const metrics: Record<string, number> = { cpu: pick([0.1, 0.2]) };
     if (rnd() < 0.4) metrics.temp = pick([30, 40]);
     const keys = pick(keyChoices);
-    return svc(id, {
+    const e = svc(id, {
       kind: keys ? 'host' : 'service',
       status: pick(['ok', 'ok', 'warn'] as const),
       metrics,
@@ -244,27 +342,52 @@ test('property: random applyResult/snapshot/flush sequences keep every client eq
       ...(rnd() < 0.3 ? { detail: pick(['d1', 'd2']) } : {}),
       ...(rnd() < 0.2 ? { parent: pick(['key:host:k1', 'a:1', 'b:1']) } : {}),
     });
+    if (noMetrics && rnd() < 0.25) delete e.metrics; // no metrics field at all, not an empty object
+    return e;
+  };
+  const randomEvent = (): NewEvent => {
+    const x = rnd();
+    return {
+      source: pick(['a', 'b']),
+      text: x < 0.05 ? ' ' : `e${Math.floor(rnd() * 1000)}`,
+      ...(rnd() < 0.3 ? { ts: Date.now() - Math.floor(rnd() * 20) * HOUR } : {}), // seeded history
+      ...(rnd() < 0.3 ? { target: pick(['a:1', 'b:2', 'key:host:k1', '~nowhere']) } : {}),
+      ...(rnd() < 0.2 ? { actor: pick(['a:2', 'b:1']) } : {}),
+    };
   };
   const SEQUENCES = 300;
   let flushes = 0;
+  let events = 0;
   for (let seq = 0; seq < SEQUENCES; seq++) {
     const r = new Rig(['a', 'b']);
+    const away: Client[] = [];
     const log: string[] = [];
     try {
       const steps = 10 + Math.floor(rnd() * 30);
       for (let i = 0; i < steps; i++) {
         const x = rnd();
-        if (x < 0.5) {
+        if (x < 0.4) {
           const src = pick(['a', 'b'] as const);
           const ents = ids[src].filter(() => rnd() < 0.6).map(randomEntity);
           log.push(`apply ${src} ${JSON.stringify(ents)}`);
           r.server.applyResult(src, ents);
+        } else if (x < 0.55) {
+          const n = 1 + Math.floor(rnd() * 3);
+          for (let k = 0; k < n; k++) {
+            const ev = randomEvent();
+            log.push(`event ${JSON.stringify(ev)}`);
+            r.addEvent(ev);
+            events++;
+          }
         } else if (x < 0.7) {
           log.push('connect');
           r.connect(`c${i}`);
         } else if (x < 0.75 && r.clients.length) {
           log.push('disconnect');
-          r.disconnect(Math.floor(rnd() * r.clients.length));
+          away.push(r.disconnect(Math.floor(rnd() * r.clients.length)));
+        } else if (x < 0.78 && away.length) {
+          log.push('reconnect');
+          r.reconnect(away.splice(Math.floor(rnd() * away.length), 1)[0]);
         } else {
           log.push('flush');
           r.flush();
@@ -280,4 +403,15 @@ test('property: random applyResult/snapshot/flush sequences keep every client eq
     }
   }
   assert.ok(flushes > SEQUENCES, 'the sequences really flushed');
+  assert.ok(events > SEQUENCES, 'the sequences really added events');
+}
+
+test('property: random applyResult/addEvent/snapshot/flush/reconnect sequences keep every client equal to the server', () => {
+  property(0x1abc5, false);
+});
+
+test('property: same, with entities that sometimes report no metrics field at all', {
+  todo: 'diffEntity drops every metric key; web applyPatch leaves metrics: {} instead of no field',
+}, () => {
+  property(0x1abc5, true);
 });
