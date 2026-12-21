@@ -98,6 +98,11 @@ export function synthMetrics(e: Entity, t: number): Record<string, number> | und
 // ---------------------------------------------------------------------------------------------------------------
 // The cast: which real bodies the scenes can aim at
 // ---------------------------------------------------------------------------------------------------------------
+/** A body showtime may animate: not down or unknown, and its source is not failing. Shared by the cast and the overlay. */
+function isWorking(e: Entity, failing: (source: string) => boolean): boolean {
+  return e.status !== 'down' && e.status !== 'unknown' && !failing(e.source);
+}
+
 /** Entities of the real lab by what they are called; anything missing is simply not in the scenes. */
 export interface Cast {
   [role: string]: string | undefined; // role -> entity id
@@ -125,9 +130,13 @@ const ROLES: Record<string, RegExp> = {
   mediacms: /^mediacms$/,
 };
 
-export function buildCast(entities: Entity[]): Cast {
+/**
+ * Pass the real lab (`store.entitiesWithout(SOURCE_ID)`) and whether a source is failing. Bodies that are down, unknown
+ * or from a failing source are left out: no scene line or beam claims activity on something that is not working.
+ */
+export function buildCast(entities: Entity[], failing: (source: string) => boolean = () => false): Cast {
   const cast: Cast = {};
-  const real = entities.filter((e) => !e.id.startsWith(`${SOURCE_ID}:`));
+  const real = entities.filter((e) => !e.id.startsWith(`${SOURCE_ID}:`) && isWorking(e, failing));
   for (const [role, re] of Object.entries(ROLES)) {
     // services first (a moon), then anything else with that name; probes are the last resort
     const rank = (e: Entity) => (e.kind === 'service' ? 0 : e.kind === 'stack' ? 1 : e.kind === 'probe' ? 3 : 2);
@@ -135,7 +144,7 @@ export function buildCast(entities: Entity[]): Cast {
     if (hit) cast[role] = hit.id;
   }
   cast.core = real.find((e) => e.kind === 'core')?.id;
-  const hosts = real.filter((e) => e.kind === 'host' && !e.weak);
+  const hosts = real.filter((e) => e.kind === 'host');
   cast.host = hosts.find((e) => e.metrics?.gpu !== undefined)?.id ?? hosts[0]?.id;
   cast.gpuHost = hosts.find((e) => e.metrics?.gpu !== undefined)?.id;
   cast.jarvis = real.find((e) => e.kind === 'agent' && !e.id.startsWith('agent:showtime-'))?.id;
@@ -580,6 +589,8 @@ export class Showtime {
   private ticks = 0;
   private spawned = new Set<string>();
 
+  private failing = (source: string) => this.deps.store.getSource(source)?.ok === false;
+
   constructor(deps: ShowtimeDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
@@ -634,7 +645,7 @@ export class Showtime {
 
     // Scenes
     if (now >= this.nextScene) {
-      const cast = buildCast(store.snapshot().entities);
+      const cast = buildCast(store.entitiesWithout(SOURCE_ID), this.failing);
       const scene = pickScene(this.rnd);
       for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned })) {
         // beats aimed at nothing real still print, but they would be the same line over and over: skip ones that lost every target
@@ -663,7 +674,7 @@ export class Showtime {
     for (const e of store.entitiesWithout(SOURCE_ID)) {
       // A dead or unreachable body, or one from a failing source, stays exactly as it is (dim, still numbers, its own
       // source): no fake activity on something that is not working.
-      if (e.status === 'down' || e.status === 'unknown' || store.getSource(e.source)?.ok === false) continue;
+      if (!isWorking(e, this.failing)) continue;
       const metrics = synthMetrics(e, t);
       if (!metrics) continue;
       // Same id, kind, label and keys as the real body, so the stitcher folds this into it. Registered first, so these
