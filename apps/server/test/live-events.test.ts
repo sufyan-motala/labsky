@@ -41,18 +41,12 @@ test('store: a late-arriving seed is not shown twice to a client that connects b
   s.addEvent({ source: 't', text: 'a' });
   s.flush();
   s.addEvent({ source: 't', text: 'seed', ts: Date.now() - 3600e3 });
-  assert.deepEqual(
-    s.snapshot().events.map((e) => e.text),
-    ['a'],
-  );
-  assert.deepEqual(
-    s.flush()!.events!.map((e) => e.text),
-    ['seed'],
-  );
+  // The snapshot flushes first, so the seed is in it (time-ordered) and in no later delta.
   assert.deepEqual(
     s.snapshot().events.map((e) => e.text),
     ['seed', 'a'],
   );
+  assert.equal(s.flush(), null);
 });
 
 // ---- digest helpers -----------------------------------------------------------------------------------------------

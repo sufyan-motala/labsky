@@ -62,7 +62,12 @@ export function diffEntity(a: Entity, b: Entity): EntityPatch | null {
   for (const k of Object.keys(am)) {
     if (!(k in bm)) (p.dropMetrics ??= []).push(k), (any = true);
   }
-  if (a.metrics && !b.metrics) p.dropMetrics = Object.keys(am); // whole object gone
+  if (a.metrics && !b.metrics) {
+    // Whole object gone (its keys are in dropMetrics above): unset it, or the client keeps an empty `metrics: {}`.
+    p.dropMetrics ??= []; // pages loaded before `unset` covered metrics still clear it, as before
+    (p.unset ??= []).push('metrics');
+    any = true;
+  }
   return any ? p : null;
 }
 
@@ -231,10 +236,13 @@ export class Store {
     return this.entities.has(id);
   }
 
+  /**
+   * Flushes first, so a snapshot holds exactly what deltas have been diffed against: a client that snapshots between
+   * flushes would otherwise hold unflushed state that later deltas skip (a field changed and back, an entity dropped
+   * and back) and stay wrong until it reconnects. Subscribe in the same tick to get every later delta.
+   */
   snapshot(): Snapshot {
-    this.sync();
-    // Events not flushed yet go out in the next delta; leaving them out here stops a new client seeing them twice.
-    const cut = this.pendingEvents.length ? Math.min(...this.pendingEvents.map((e) => e.id)) : Infinity;
+    this.flush();
     return {
       rev: this.rev,
       boot: this.boot,
@@ -243,7 +251,7 @@ export class Store {
       ...(Object.keys(this.display).length ? { display: this.display } : {}),
       entities: [...this.entities.values()],
       edges: this.edges,
-      events: this.events.filter((e) => e.id < cut).slice(-60),
+      events: this.events.slice(-60),
       sources: [...this.sources.values()],
     };
   }

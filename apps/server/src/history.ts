@@ -47,12 +47,12 @@ const DAMP = 0.05;
 function patchEntity(prev: Entity, p: EntityPatch): Entity {
   const { id: _id, metrics, dropMetrics, unset, ...fields } = p;
   const next: Entity = { ...prev, ...fields };
-  for (const f of unset ?? []) delete (next as unknown as Record<string, unknown>)[f];
   if (metrics || dropMetrics) {
     const m = { ...prev.metrics, ...metrics };
     for (const k of dropMetrics ?? []) delete m[k];
     next.metrics = m;
   }
+  for (const f of unset ?? []) delete (next as unknown as Record<string, unknown>)[f]; // after metrics: may unset them
   return next;
 }
 

@@ -260,7 +260,8 @@ test('isolation: after failure, hang and garbage together the snapshot still bui
     assert.equal(snap.sources.find((s) => s.id === 't')?.ok, false);
     assert.equal(snap.sources.find((s) => s.id === 'h')?.ok, false);
     JSON.parse(JSON.stringify(snap));
-    assert.ok(store.flush());
+    assert.ok(snap.rev > 0, 'the healthy data went out as a delta');
+    assert.equal(store.flush(), null, 'a snapshot leaves nothing unflushed');
   } finally {
     poller.stop();
     mock.timers.reset();

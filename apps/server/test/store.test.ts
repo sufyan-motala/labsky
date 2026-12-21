@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Delta, Entity } from '@labsky/model';
 import { Store, diffEntity } from '../src/store.ts';
-import { applyPatch } from '../../web/src/state.ts';
+import { Store as WebStore, applyPatch } from '../../web/src/state.ts';
 
 const ent = (id: string, cpu = 0.1): Entity => ({
   id,
@@ -51,6 +51,20 @@ test('entities a source stops reporting are removed', () => {
   );
 });
 
+test('a client that snapshots between flushes gets an entity dropped and back in that gap', () => {
+  for (const cpu of [0.1, 0.5]) {
+    const s = new Store('lab');
+    s.applyResult('a', [ent('a:1'), ent('a:2')]);
+    s.flush();
+    s.applyResult('a', [ent('a:2')]);
+    const client = new WebStore();
+    client.applySnapshot(s.snapshot()); // taken while a:1 is gone
+    s.applyResult('a', [ent('a:1', cpu), ent('a:2')]);
+    client.applyDelta(s.flush()!);
+    assert.deepEqual(client.entities.get('a:1'), { ...ent('a:1', cpu), source: 'a' });
+  }
+});
+
 test('edges are only sent when they change', () => {
   const s = new Store('lab');
   const e = [{ id: 'e1', from: 'a', to: 'b', kind: 'net' as const, rate: 1 }];
@@ -60,18 +74,20 @@ test('edges are only sent when they change', () => {
   assert.equal(s.flush(), null);
 });
 
-test('events ring keeps the newest and snapshots skip unflushed events', () => {
+test('events ring keeps the newest; a snapshot flushes pending events so a new client sees each once', () => {
   const s = new Store('lab');
+  const live: Delta[] = [];
+  s.subscribe(({ delta }) => live.push(delta));
   for (let i = 0; i < 250; i++) s.addEvent({ source: 't', text: `e${i}` });
-  assert.equal(s.snapshot().events.length, 0, 'not flushed yet: they arrive with the next delta');
-  const d = s.flush()!;
-  assert.equal(d.events?.length, 250);
   const snap = s.snapshot();
+  assert.equal(live.length, 1, 'watchers got the pending events before the snapshot was taken');
+  assert.equal(live[0].events?.length, 250);
+  assert.equal(snap.rev, live[0].rev);
   assert.equal(snap.events.length, 60);
   assert.equal(snap.events.at(-1)?.text, 'e249');
+  assert.equal(s.flush(), null, 'nothing left for the next delta');
   s.applyResult('t', [ent('x')]);
   s.addEvent({ source: 't', text: 'late', level: 'warn', target: 'x' });
-  assert.equal(s.snapshot().events.at(-1)?.text, 'e249');
   const d2 = s.flush()!;
   assert.equal(d2.events?.[0].level, 'warn');
   assert.equal(d2.events?.[0].target, 'x');
@@ -258,4 +274,17 @@ test('snapshot carries a boot id: stable for one store, new for another (a resta
   assert.ok(b);
   assert.equal(s.snapshot().boot, b);
   assert.notEqual(new Store('lab').snapshot().boot, b);
+});
+
+test('diffEntity unsets metrics when the whole object goes; applyPatch then leaves no metrics field', () => {
+  const { metrics: _m, ...bare } = ent('a:1');
+  for (const a of [ent('a:1'), { ...bare, metrics: {} }]) {
+    const p = diffEntity(a, bare)!;
+    assert.deepEqual(p.unset, ['metrics']);
+    assert.deepEqual(p.dropMetrics, Object.keys(a.metrics!));
+    assert.deepEqual(applyPatch(a, p), bare);
+  }
+  const back = diffEntity(bare, ent('a:1', 0.3))!;
+  assert.equal(back.unset, undefined);
+  assert.deepEqual(applyPatch(bare, back), ent('a:1', 0.3));
 });
