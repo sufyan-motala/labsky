@@ -129,24 +129,24 @@ test('ruleEvents: a series that first appears already in crit is reported once p
 test('ruleEvents: step lines fire on a real move, are throttled to one a minute, and use eventText', () => {
   const r = rule1({ label: '{host}', unit: '%', step: 20, eventText: '{host} CPU {prev}% -> {value}%' });
   const st = new Map<string, SeriesState>();
-  const at = (v: string, t: number) => ruleEvents(r, st, items(r, v, { host: 'ark' }), t, true);
+  const at = (v: string, t: number) => ruleEvents(r, st, items(r, v, { host: 'orion' }), t, true);
   at('10', 0); // baseline
   assert.deepEqual(at('25', 61_000), []); // moved 15 < step
   const up = at('40', 62_000);
   assert.equal(up.length, 1);
   assert.equal(up[0].level, 'info');
-  assert.equal(up[0].text, 'ark CPU 10% -> 40%');
+  assert.equal(up[0].text, 'orion CPU 10% -> 40%');
   assert.deepEqual(at('90', 63_000), []); // big move, but under a minute since the last line
-  assert.equal(at('90', 123_000)[0].text, 'ark CPU 40% -> 90%');
+  assert.equal(at('90', 123_000)[0].text, 'orion CPU 40% -> 90%');
 });
 
 test('ruleEvents: default step text; bodies:false targets the parent instead of the (undrawn) entity', () => {
-  const r = rule1({ label: 'GPU', unit: 'W', step: 10, bodies: false, parent: 'key:host:ark' });
+  const r = rule1({ label: 'GPU', unit: 'W', step: 10, bodies: false, parent: 'key:host:orion' });
   const st = new Map<string, SeriesState>();
   ruleEvents(r, st, items(r, '20'), 0, true);
   const lines = ruleEvents(r, st, items(r, '80'), 70_000, true);
   assert.equal(lines[0].text, 'GPU: 20W → 80W');
-  assert.equal(lines[0].target, 'key:host:ark');
+  assert.equal(lines[0].target, 'key:host:orion');
 });
 
 test('parseRules: step must be positive; bodies defaults to true', () => {

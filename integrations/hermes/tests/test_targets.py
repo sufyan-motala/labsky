@@ -81,8 +81,8 @@ if __name__ == "__main__":
 class SubagentNameTests(unittest.TestCase):
     def setUp(self):
         self.idx = f.TargetIndex([
-            {"id": "docker:ark/transactions", "kind": "service", "label": "transactions", "keys": []},
-            {"id": "docker:ark/labsky", "kind": "service", "label": "labsky", "keys": []},
+            {"id": "docker:orion/transactions", "kind": "service", "label": "transactions", "keys": []},
+            {"id": "docker:orion/labsky", "kind": "service", "label": "labsky", "keys": []},
         ])
 
     def name(self, goal, role=None, taken=(), n=7):
