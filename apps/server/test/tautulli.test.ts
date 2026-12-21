@@ -10,6 +10,7 @@ import {
   sessionEvents,
   tautulliAdapter,
 } from '../src/adapters/tautulli.ts';
+import { hostKey } from '../src/adapters/keys.ts';
 
 const fx = (n: string) =>
   JSON.parse(readFileSync(new URL(`./fixtures/tautulli/${n}`, import.meta.url), 'utf8')).response
@@ -118,6 +119,21 @@ test('tautulli: container and host options join the Plex container and its host'
   assert.deepEqual(entity.keys, ['app:plex', 'svc:plex', 'svc:binhex-plex']);
   assert.equal(entity.parent, 'key:host:orion');
   assert.equal(mapTautulli(idle).entity.parent, undefined);
+});
+
+test('tautulli: TAUTULLI_HOST as an FQDN joins the same host key Docker/Unraid/Scrutiny give that machine', () => {
+  const act = {
+    ...idle,
+    stream_count: '1',
+    sessions: [{ session_key: '9', transcode_decision: 'transcode', transcode_hw_encoding: 1 }],
+  };
+  const { entity, edges, sessions } = mapTautulli(act, { host: ' Orion.example.lan ' });
+  assert.equal(entity.parent, `key:${hostKey('orion.example.lan')}`);
+  assert.equal(entity.parent, 'key:host:orion');
+  assert.equal(edges.find((e) => e.id === 'tautulli:gpu')?.to, 'key:host:orion');
+  const before = mapTautulli({ ...act, sessions: [{ session_key: '9', transcode_decision: 'transcode' }] }).sessions;
+  const gpu = sessionEvents(before, sessions, false, 'Orion.example.lan');
+  assert.equal(gpu[0]?.target, 'key:host:orion');
 });
 
 test('tautulli: one anonymous beacon per stream, named only with show-titles', () => {
