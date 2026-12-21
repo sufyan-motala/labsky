@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Entity } from '@labsky/model';
 import { AgentRegistry } from '../src/adapters/agents.ts';
+import { mulberry32 } from '../src/adapters/demo.ts';
 import { createApp } from '../src/http.ts';
 import { SCENES, Showtime, buildCast, hash01, profileScene, swarmScene, synthMetrics } from '../src/showtime.ts';
 import { Store } from '../src/store.ts';
@@ -134,7 +135,9 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
     LAB.filter((x) => x.source === 'agents'),
   );
   const agents = new AgentRegistry([], () => now);
-  const st = new Showtime({ store, agents, now: () => now, rnd: Math.random, timer: false });
+  // Seeded: with no agents poll here, swarm/profile beams lose their (not yet existing) actor, so an unlucky
+  // Math.random draw of mostly swarm/profile or target-only scenes left no beam at all (~0.4% of runs).
+  const st = new Showtime({ store, agents, now: () => now, rnd: mulberry32(1), timer: false });
   assert.deepEqual(st.status(), { active: false });
   const before = store.snapshot();
   assert.equal(before.entities.find((x) => x.id === 'docker:orion')!.metrics!.cpu, 0.02);
