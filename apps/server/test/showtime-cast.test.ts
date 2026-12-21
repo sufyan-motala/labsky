@@ -2,7 +2,7 @@
 // body or one from a failing source (the overlay already leaves those alone).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Entity } from '@labsky/model';
+import type { Entity, LabEvent } from '@labsky/model';
 import { AgentRegistry } from '../src/adapters/agents.ts';
 import { Showtime, buildCast } from '../src/showtime.ts';
 import { Store } from '../src/store.ts';
@@ -60,12 +60,12 @@ test('showtime run: no event aims at or names a dead body, or aims at one from a
       timer: false,
     });
     st.start(600, 3);
+    const events: LabEvent[] = [];
     for (let i = 0; i < 4 * 500; i++) {
       now += 250;
       st.tick();
-      store.flush();
+      events.push(...(store.flush()?.events ?? []));
     }
-    const events = store.snapshot().events;
     st.stop();
     const aims = (id: string) => events.filter((x) => x.actor === id || x.target === id).length;
     const named = events.filter((x) => x.source === 'radarr' || /radarr/.test(x.text)).length;
@@ -107,14 +107,52 @@ test('showtime run: scenes about a benched role do not play, even when their tex
     timer: false,
   });
   st.start(600, 3);
+  const texts: string[] = [];
   for (let i = 0; i < 4 * 300; i++) {
     now += 250;
     st.tick();
-    store.flush();
+    for (const x of store.flush()?.events ?? []) texts.push(`[${x.source}] ${x.text}`);
   }
-  const texts = store.snapshot().events.map((x) => `[${x.source}] ${x.text}`);
   st.stop();
   assert.ok(texts.length > 20, 'the agent scenes still play');
   const lab = texts.filter((t) => !t.startsWith('[jarvis]'));
   assert.deepEqual(lab, [], 'no lab scene plays when every body it is about is down');
+});
+
+test('showtime run: a down app is not deployed or named, and a down reporter (prometheus) reports nothing', () => {
+  const run = (down: string) => {
+    let now = 1_000_000;
+    let seed = 13;
+    const store = new Store('lab', ['showtime', 'docker', 'agents']);
+    const apps = ['komodo', 'sonarr', 'grafana', 'prometheus', 'plex', 'ollama', 'technitium'];
+    store.applyResult('docker', [
+      e({ id: 'docker:h', kind: 'host', label: 'h', metrics: { cpu: 0.1, gpu: 0.1 } }),
+      e({ id: 'docker:core', kind: 'core', label: 'gateway' }),
+      ...apps.map((n) =>
+        e({ id: `docker:h/${n}`, kind: 'service', label: n, parent: 'docker:h', status: n === down ? 'down' : 'ok' }),
+      ),
+    ]);
+    const st = new Showtime({
+      store,
+      agents: new AgentRegistry([], () => now),
+      now: () => now,
+      rnd: () => (seed = (seed * 48271) % 2147483647) / 2147483647,
+      timer: false,
+    });
+    st.start(1200, 3);
+    const events: LabEvent[] = []; // collected per flush: the snapshot keeps only the latest events
+    for (let i = 0; i < 4 * 900; i++) {
+      now += 250;
+      st.tick();
+      events.push(...(store.flush()?.events ?? []));
+    }
+    st.stop();
+    return events;
+  };
+  const sonarr = (evs: ReturnType<typeof run>) => evs.filter((x) => /sonarr/.test(x.text)).length;
+  const prom = (evs: ReturnType<typeof run>) => evs.filter((x) => x.source === 'prometheus-queries').length;
+  const healthy = run('none');
+  assert.ok(sonarr(healthy) > 0 && prom(healthy) > 0, 'non-vacuous: both appear when healthy');
+  assert.equal(sonarr(run('sonarr')), 0, 'no "pulled .../sonarr" or "sonarr recreated" for a dead sonarr');
+  assert.equal(prom(run('prometheus')), 0, 'no prometheus readings while prometheus is down');
 });

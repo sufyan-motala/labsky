@@ -192,7 +192,11 @@ export interface SceneCtx {
 
 const pick = <T>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length) % xs.length];
 /** A role to talk about, never a benched one (a dead app does not get "slow" or "unhealthy, then healthy" lines). */
-const pickWorking = (rnd: () => number, roles: string[], benched?: ReadonlySet<string>): string | undefined => {
+const pickWorking = (
+  rnd: () => number,
+  roles: readonly string[],
+  benched?: ReadonlySet<string>,
+): string | undefined => {
   const ok = benched ? roles.filter((r) => !benched.has(r)) : roles;
   return ok.length ? pick(rnd, ok) : undefined;
 };
@@ -208,10 +212,16 @@ const num = (rnd: () => number, lo: number, hi: number) => Math.round(lo + rnd()
 
 type Scene = (c: SceneCtx) => Beat[];
 
+/** Images the deploy scene pulls, by role. */
+const IMAGES: Record<string, string> = {
+  sonarr: 'linuxserver/sonarr:latest',
+  grafana: 'grafana/grafana:latest',
+  homeassistant: 'ghcr.io/home-assistant/home-assistant:stable',
+};
 const MOVIES = ['a new release', 'a 4K remux', "a director's cut", 'a film from the watchlist'];
 const SHOWS = ['a new episode', 'a season finale', 'a back-catalogue season'];
 
-/** `needs`: the roles a scene is about; it is skipped while any of them is benched. */
+/** `needs`: the roles a scene is about or reported by (its line's source); it is skipped while any is benched. */
 export const SCENES: { weight: number; name: string; run: Scene; needs?: readonly string[] }[] = [
   {
     name: 'stream',
@@ -292,7 +302,7 @@ export const SCENES: { weight: number; name: string; run: Scene; needs?: readonl
   },
   {
     name: 'wan-surge',
-    needs: ['core'],
+    needs: ['core', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => {
       const hi = num(rnd, 220, 780);
@@ -307,7 +317,7 @@ export const SCENES: { weight: number; name: string; run: Scene; needs?: readonl
   },
   {
     name: 'gpu-burst',
-    needs: ['gpuHost'],
+    needs: ['gpuHost', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -328,7 +338,7 @@ export const SCENES: { weight: number; name: string; run: Scene; needs?: readonl
   },
   {
     name: 'dns',
-    needs: ['dns'],
+    needs: ['dns', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -343,29 +353,36 @@ export const SCENES: { weight: number; name: string; run: Scene; needs?: readonl
     name: 'deploy',
     needs: ['komodo', 'host'],
     weight: 1,
-    run: ({ cast, rnd }) => [
-      { at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) },
-      {
-        at: 3000,
-        ev: ev(
-          'docker',
-          `pulled ${pick(rnd, ['linuxserver/sonarr:latest', 'grafana/grafana:latest', 'ghcr.io/home-assistant/home-assistant:stable'])}`,
-          { actor: cast.komodo, target: cast.host, fx: 'deploy' },
-        ),
-      },
-      {
-        at: 5500,
-        ev: ev('docker', `${pick(rnd, ['sonarr', 'grafana', 'prowlarr'])} recreated`, {
-          actor: cast.komodo,
-          target: cast[pick(rnd, ['sonarr', 'grafana'] as const)],
-          fx: 'deploy',
-        }),
-      },
-      { at: 9000, ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }) },
-    ],
+    run: ({ cast, rnd, benched }) => {
+      // the apps it names are picked among working ones (same draws as a plain pick when nothing is benched)
+      const image = pickWorking(rnd, Object.keys(IMAGES), benched);
+      const app = pickWorking(rnd, ['sonarr', 'grafana', 'prowlarr'], benched);
+      const to = pickWorking(rnd, ['sonarr', 'grafana'], benched);
+      const beats: Beat[] = [{ at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) }];
+      if (image)
+        beats.push({
+          at: 3000,
+          ev: ev('docker', `pulled ${IMAGES[image]}`, { actor: cast.komodo, target: cast.host, fx: 'deploy' }),
+        });
+      if (app)
+        beats.push({
+          at: 5500,
+          ev: ev('docker', `${app} recreated`, {
+            actor: cast.komodo,
+            target: to ? cast[to] : undefined,
+            fx: 'deploy',
+          }),
+        });
+      beats.push({
+        at: 9000,
+        ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }),
+      });
+      return beats;
+    },
   },
   {
     name: 'slow-probe',
+    needs: ['prometheus'],
     weight: 1,
     run: ({ cast, rnd, benched }) => {
       const who = pickWorking(rnd, ['plex', 'sonarr', 'radarr', 'grafana'], benched);
@@ -434,6 +451,7 @@ export const SCENES: { weight: number; name: string; run: Scene; needs?: readonl
   },
   {
     name: 'container-cpu',
+    needs: ['prometheus'],
     weight: 2,
     run: ({ cast, rnd, benched }) => {
       const who = pickWorking(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'], benched);
