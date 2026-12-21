@@ -69,7 +69,10 @@ test('showtime run: no event aims at a dead body or one from a failing source', 
     return { radarr: aims('docker:h/radarr'), plex: aims('node:plex') };
   };
   const healthy = run('ok', false);
-  assert.ok(healthy.radarr > 0 && healthy.plex > 0, `the scenes do aim at them when healthy: ${JSON.stringify(healthy)}`);
+  assert.ok(
+    healthy.radarr > 0 && healthy.plex > 0,
+    `the scenes do aim at them when healthy: ${JSON.stringify(healthy)}`,
+  );
   const broken = run('down', true);
   assert.deepEqual(broken, { radarr: 0, plex: 0 });
 });
