@@ -170,7 +170,7 @@ interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
     "label": "GPU {name}",
     "metric": "power",
     "unit": "W",
-    "parent": "key:host:the-ark"
+    "parent": "key:host:orion"
   }
 ]
 ```

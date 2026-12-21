@@ -101,7 +101,7 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
 
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
   assert.equal(
-    dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'the-ark'),
+    dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'),
     null,
     'no image name, no line',
   );
@@ -111,13 +111,13 @@ test('docker: an image pull is a deploy comet that lands on the host; other imag
       Action: 'pull',
       Actor: { ID: 'sha256:abc', Attributes: { name: 'ghcr.io/sufyan-motala/labsky:latest' } },
     },
-    'the-ark',
+    'orion',
   )!;
   assert.equal(e.text, 'pulled sufyan-motala/labsky:latest');
-  assert.equal(e.target, 'key:host:the-ark');
+  assert.equal(e.target, 'key:host:orion');
   assert.equal(e.fx, 'deploy');
   assert.equal(
-    dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'the-ark'),
+    dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'orion'),
     null,
   );
 });

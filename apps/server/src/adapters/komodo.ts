@@ -23,7 +23,7 @@ import {
   updateEvents,
 } from './komodo-map.ts';
 
-/** `Local=the-ark,x=y` -> Komodo server name (lower-cased) -> host name. */
+/** `Local=orion,x=y` -> Komodo server name (lower-cased) -> host name. */
 export function parseHostAliases(spec: string): Map<string, string> {
   const m = new Map<string, string>();
   for (const part of spec.split(',')) {

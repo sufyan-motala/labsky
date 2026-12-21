@@ -15,8 +15,8 @@ const LAB: Entity[] = [
   e({
     id: 'docker:ark',
     kind: 'host',
-    label: 'the-ark',
-    keys: ['host:the-ark'],
+    label: 'orion',
+    keys: ['host:orion'],
     metrics: { cpu: 0.02, rx: 5, tx: 5, gpu: 0, power: 20, mem: 0.5 },
   }),
   e({
