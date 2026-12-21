@@ -35,14 +35,16 @@ test('cast: down, unknown and failing-source bodies are not cast; a working name
   assert.equal(warn.plex, 'docker:plex');
 });
 
-test('showtime run: no event aims at a dead body or one from a failing source', () => {
-  const run = (radarrStatus: Entity['status'], plexFailing: boolean) => {
+test('showtime run: no event aims at or names a dead body, or aims at one from a failing source', () => {
+  const run = (radarrStatus: Entity['status'] | 'absent', plexFailing: boolean) => {
     let now = 1_000_000;
     let seed = 5;
     const store = new Store('lab', ['showtime', 'docker', 'node', 'agents']);
     store.applyResult('docker', [
       e({ id: 'docker:h', kind: 'host', label: 'h', metrics: { cpu: 0.1, gpu: 0.1 } }),
-      e({ id: 'docker:h/radarr', kind: 'service', label: 'radarr', parent: 'docker:h', status: radarrStatus }),
+      ...(radarrStatus === 'absent'
+        ? []
+        : [e({ id: 'docker:h/radarr', kind: 'service', label: 'radarr', parent: 'docker:h', status: radarrStatus })]),
       e({ id: 'docker:h/sonarr', kind: 'service', label: 'sonarr', parent: 'docker:h' }),
       e({ id: 'docker:h/sabnzbd', kind: 'service', label: 'sabnzbd', parent: 'docker:h' }),
       e({ id: 'docker:h/seerr', kind: 'service', label: 'seerr', parent: 'docker:h' }),
@@ -66,7 +68,8 @@ test('showtime run: no event aims at a dead body or one from a failing source', 
     const events = store.snapshot().events;
     st.stop();
     const aims = (id: string) => events.filter((x) => x.actor === id || x.target === id).length;
-    return { radarr: aims('docker:h/radarr'), plex: aims('node:plex') };
+    const named = events.filter((x) => x.source === 'radarr' || /radarr/.test(x.text)).length;
+    return { radarr: aims('docker:h/radarr'), plex: aims('node:plex'), named };
   };
   const healthy = run('ok', false);
   assert.ok(
@@ -74,5 +77,7 @@ test('showtime run: no event aims at a dead body or one from a failing source', 
     `the scenes do aim at them when healthy: ${JSON.stringify(healthy)}`,
   );
   const broken = run('down', true);
-  assert.deepEqual(broken, { radarr: 0, plex: 0 });
+  assert.deepEqual(broken, { radarr: 0, plex: 0, named: 0 }, 'no beam and no line about a dead radarr');
+  assert.ok(healthy.named > 0);
+  assert.ok(run('absent', false).named > 0, 'a lab without radarr still gets the scripted radarr lines');
 });

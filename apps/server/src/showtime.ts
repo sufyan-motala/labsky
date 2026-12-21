@@ -130,6 +130,19 @@ const ROLES: Record<string, RegExp> = {
   mediacms: /^mediacms$/,
 };
 
+const matches = (e: Entity, re: RegExp) => !e.id.startsWith(`${SOURCE_ID}:`) && re.test(e.label.toLowerCase());
+
+/**
+ * Roles the lab has but none of whose bodies is working (a dead radarr). Scene lines naming them are dropped, so the log
+ * never claims activity next to a dimmed body. A role the lab simply lacks is not benched: its lines still play, they
+ * just have nothing to aim at.
+ */
+export function benchedRoles(entities: Entity[], cast: Cast): RegExp[] {
+  return Object.entries(ROLES)
+    .filter(([role, re]) => cast[role] === undefined && entities.some((e) => matches(e, re)))
+    .map(([, re]) => re);
+}
+
 /**
  * Pass the real lab (`store.entitiesWithout(SOURCE_ID)`) and whether a source is failing. Bodies that are down, unknown
  * or from a failing source are left out: no scene line or beam claims activity on something that is not working.
@@ -140,7 +153,7 @@ export function buildCast(entities: Entity[], failing: (source: string) => boole
   for (const [role, re] of Object.entries(ROLES)) {
     // services first (a moon), then anything else with that name; probes are the last resort
     const rank = (e: Entity) => (e.kind === 'service' ? 0 : e.kind === 'stack' ? 1 : e.kind === 'probe' ? 3 : 2);
-    const hit = real.filter((e) => re.test(e.label.toLowerCase())).sort((a, b) => rank(a) - rank(b))[0];
+    const hit = real.filter((e) => matches(e, re)).sort((a, b) => rank(a) - rank(b))[0];
     if (hit) cast[role] = hit.id;
   }
   cast.core = real.find((e) => e.kind === 'core')?.id;
@@ -645,10 +658,13 @@ export class Showtime {
 
     // Scenes
     if (now >= this.nextScene) {
-      const cast = buildCast(store.entitiesWithout(SOURCE_ID), this.failing);
+      const lab = store.entitiesWithout(SOURCE_ID);
+      const cast = buildCast(lab, this.failing);
+      const benched = benchedRoles(lab, cast);
       const scene = pickScene(this.rnd);
       for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned })) {
-        // beats aimed at nothing real still print, but they would be the same line over and over: skip ones that lost every target
+        // (a beat with an `after` hook flips agent state and always plays)
+        if (!b.after && benched.some((re) => re.test(b.ev.source) || re.test(b.ev.text.toLowerCase()))) continue;
         this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
       }
       if (this.spawned.size) this.deps.wakeAgents?.();
