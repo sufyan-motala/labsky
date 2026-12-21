@@ -100,11 +100,7 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
 });
 
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
-  assert.equal(
-    dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'),
-    null,
-    'no image name, no line',
-  );
+  assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'), null, 'no image name, no line');
   const e = dockerEventToLab(
     {
       Type: 'image',
