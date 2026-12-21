@@ -275,3 +275,16 @@ test('snapshot carries a boot id: stable for one store, new for another (a resta
   assert.equal(s.snapshot().boot, b);
   assert.notEqual(new Store('lab').snapshot().boot, b);
 });
+
+test('diffEntity unsets metrics when the whole object goes; applyPatch then leaves no metrics field', () => {
+  const { metrics: _m, ...bare } = ent('a:1');
+  for (const a of [ent('a:1'), { ...bare, metrics: {} }]) {
+    const p = diffEntity(a, bare)!;
+    assert.deepEqual(p.unset, ['metrics']);
+    assert.deepEqual(p.dropMetrics, Object.keys(a.metrics!));
+    assert.deepEqual(applyPatch(a, p), bare);
+  }
+  const back = diffEntity(bare, ent('a:1', 0.3))!;
+  assert.equal(back.unset, undefined);
+  assert.deepEqual(applyPatch(bare, back), ent('a:1', 0.3));
+});

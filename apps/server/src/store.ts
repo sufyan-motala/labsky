@@ -63,8 +63,8 @@ export function diffEntity(a: Entity, b: Entity): EntityPatch | null {
     if (!(k in bm)) (p.dropMetrics ??= []).push(k), (any = true);
   }
   if (a.metrics && !b.metrics) {
-    // Whole object gone: unset it so the client does not keep an empty `metrics: {}` (dropMetrics for older pages).
-    p.dropMetrics = Object.keys(am);
+    // Whole object gone (its keys are in dropMetrics above): unset it, or the client keeps an empty `metrics: {}`.
+    p.dropMetrics ??= []; // pages loaded before `unset` covered metrics still clear it, as before
     (p.unset ??= []).push('metrics');
     any = true;
   }

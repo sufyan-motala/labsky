@@ -200,3 +200,17 @@ test('GET /api/history: 404 when off or empty, frames when recorded', async () =
   assert.equal(body.step, 30_000);
   assert.equal((await app.request('/api/history?from=junk&step=-3')).status, 200, 'bad params fall back to defaults');
 });
+
+test('an entity that stops reporting metrics has no metrics field in a replay base folded past that frame', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1), ent('b', 0.1)]));
+  r.tick(30_000);
+  const { metrics: _m, ...bare } = ent('a', 0.1);
+  r.h.record(snap([bare, ent('b', 0.1)]));
+  r.tick(30_000);
+  r.h.record(snap([bare, ent('b', 0.5)]));
+  const q = r.h.query({ from: r.at() - 10_000 })!;
+  const a = q.base.entities.find((e) => e.id === 'a')!;
+  assert.ok(a, 'a is in the base');
+  assert.equal('metrics' in a, false);
+});
