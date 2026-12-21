@@ -174,6 +174,54 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
   assert.deepEqual(agents.specs(), [], 'its agents are gone');
 });
 
+test('showtime: the overlay never hides the real state of the lab', () => {
+  let now = 1_000_000;
+  const store = new Store('lab', ['showtime', 'docker', 'arr', 'node']);
+  const sab = e({ id: 'docker:ark/sab', kind: 'service', label: 'sabnzbd', parent: 'docker:ark' });
+  store.applyResult('docker', [LAB[0], LAB[1], sab]);
+  // a dead *arr app with no container of its own: a weak `down`, and a weak `unknown`
+  store.applyResult('arr', [
+    e({ id: 'arr:radarr', kind: 'service', label: 'radarr', source: 'arr', status: 'down', weak: true }),
+    e({ id: 'arr:sonarr', kind: 'service', label: 'sonarr', source: 'arr', status: 'unknown', weak: true }),
+  ]);
+  store.applyResult('node', [e({ id: 'node:pi', kind: 'host', label: 'pi', source: 'node', metrics: { cpu: 0.3 } })]);
+  store.setSource({ id: 'node', label: 'node', ok: false, error: 'timeout' });
+  const st = new Showtime({
+    store,
+    agents: new AgentRegistry([], () => now),
+    now: () => now,
+    rnd: () => 0.5,
+    timer: false,
+  });
+  const run = (ms: number) => {
+    for (let i = 0; i < ms / 250; i++) {
+      now += 250;
+      st.tick();
+    }
+  };
+  const get = (id: string) => store.snapshot().entities.find((x) => x.id === id);
+  st.start(120);
+  run(3000);
+  assert.ok(get('docker:ark/plex')!.metrics!.streams !== undefined, 'live bodies are overlaid');
+  assert.equal(get('docker:ark/plex')!.source, 'showtime');
+  const radarr = get('arr:radarr')!;
+  assert.equal(radarr.status, 'down', 'a weak down stays down');
+  assert.equal(radarr.metrics?.queue, undefined, 'a dead app gets no synthetic queue');
+  assert.equal(radarr.source, 'arr');
+  assert.equal(get('arr:sonarr')!.status, 'unknown', 'a weak unknown is not turned ok');
+  assert.equal(get('arr:sonarr')!.metrics?.queue, undefined, 'an unreachable app gets no synthetic queue');
+  assert.equal(get('arr:sonarr')!.source, 'arr');
+  const pi = get('node:pi')!;
+  assert.equal(pi.source, 'node', 'a failing source keeps its bodies (so the page dims them)');
+  assert.equal(pi.metrics!.cpu, 0.3, 'and their real numbers');
+
+  assert.ok(get('docker:ark/sab')!.metrics!.dl !== undefined, 'the downloader is overlaid');
+  store.applyResult('docker', [LAB[0], LAB[1]]); // the downloader container is removed mid-show
+  run(1000);
+  assert.equal(get('docker:ark/sab'), undefined, 'a removed body is not kept alive by the overlay');
+  st.stop();
+});
+
 test('http: agents and showtime need the token; agents come and go; showtime starts and stops', async () => {
   const store = new Store('lab', ['showtime', 'docker']);
   const agents = new AgentRegistry();

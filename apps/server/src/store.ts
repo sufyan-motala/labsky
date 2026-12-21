@@ -212,6 +212,20 @@ export class Store {
     return this.sources.get(id);
   }
 
+  /**
+   * The merged entities as they would be if `source` reported nothing (not quantised; ids match `snapshot()`). Showtime
+   * overlays the real lab and must read it without its own output: from the merged view, its bodies would keep
+   * themselves alive. A copy: merged entities share objects (metrics, keys) with the adapters' raw results.
+   */
+  entitiesWithout(source: string): Entity[] {
+    const input: SourceData[] = [];
+    for (const id of this.order) {
+      const r = id === source ? undefined : this.raw.get(id);
+      if (r) input.push({ source: id, entities: r.entities, edges: r.edges });
+    }
+    return structuredClone(stitch(input).entities);
+  }
+
   has(id: string): boolean {
     this.sync();
     return this.entities.has(id);
