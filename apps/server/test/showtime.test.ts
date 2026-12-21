@@ -13,25 +13,25 @@ const e = (o: Partial<Entity> & Pick<Entity, 'id' | 'kind' | 'label'>): Entity =
 });
 const LAB: Entity[] = [
   e({
-    id: 'docker:ark',
+    id: 'docker:orion',
     kind: 'host',
-    label: 'the-ark',
-    keys: ['host:the-ark'],
+    label: 'orion',
+    keys: ['host:orion'],
     metrics: { cpu: 0.02, rx: 5, tx: 5, gpu: 0, power: 20, mem: 0.5 },
   }),
   e({
-    id: 'docker:ark/plex',
+    id: 'docker:orion/plex',
     kind: 'service',
     label: 'binhex-plex',
-    parent: 'docker:ark',
+    parent: 'docker:orion',
     keys: ['svc:binhex-plex'],
     metrics: { cpu: 0, mem: 0.01 },
   }),
-  e({ id: 'docker:ark/sabnzbd', kind: 'service', label: 'sabnzbd', parent: 'docker:ark', metrics: { cpu: 0 } }),
-  e({ id: 'docker:ark/radarr', kind: 'service', label: 'radarr', parent: 'docker:ark' }),
-  e({ id: 'docker:ark/sonarr', kind: 'service', label: 'sonarr', parent: 'docker:ark' }),
-  e({ id: 'docker:ark/seerr', kind: 'service', label: 'seerr', parent: 'docker:ark' }),
-  e({ id: 'docker:ark/hermes', kind: 'service', label: 'hermes', parent: 'docker:ark' }),
+  e({ id: 'docker:orion/sabnzbd', kind: 'service', label: 'sabnzbd', parent: 'docker:orion', metrics: { cpu: 0 } }),
+  e({ id: 'docker:orion/radarr', kind: 'service', label: 'radarr', parent: 'docker:orion' }),
+  e({ id: 'docker:orion/sonarr', kind: 'service', label: 'sonarr', parent: 'docker:orion' }),
+  e({ id: 'docker:orion/seerr', kind: 'service', label: 'seerr', parent: 'docker:orion' }),
+  e({ id: 'docker:orion/hermes', kind: 'service', label: 'hermes', parent: 'docker:orion' }),
   e({ id: 'prom:core', kind: 'core', label: 'UDM-Pro', keys: ['core'] }),
   e({ id: 'agent:jarvis', kind: 'agent', label: 'jarvis', source: 'agents', keys: ['agent:jarvis'] }),
 ];
@@ -54,10 +54,10 @@ test('showtime: numbers are deterministic, bounded and only replace keys the bod
 
 test('showtime: the cast finds real bodies by name and ignores its own agents', () => {
   const cast = buildCast([...LAB, e({ id: 'agent:showtime-scout', kind: 'agent', label: 'scout' })]);
-  assert.equal(cast.plex, 'docker:ark/plex');
-  assert.equal(cast.radarr, 'docker:ark/radarr');
+  assert.equal(cast.plex, 'docker:orion/plex');
+  assert.equal(cast.radarr, 'docker:orion/radarr');
   assert.equal(cast.core, 'prom:core');
-  assert.equal(cast.gpuHost, 'docker:ark');
+  assert.equal(cast.gpuHost, 'docker:orion');
   assert.equal(cast.jarvis, 'agent:jarvis');
   assert.equal(buildCast([]).plex, undefined);
 });
@@ -137,7 +137,7 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
   const st = new Showtime({ store, agents, now: () => now, rnd: Math.random, timer: false });
   assert.deepEqual(st.status(), { active: false });
   const before = store.snapshot();
-  assert.equal(before.entities.find((x) => x.id === 'docker:ark')!.metrics!.cpu, 0.02);
+  assert.equal(before.entities.find((x) => x.id === 'docker:orion')!.metrics!.cpu, 0.02);
 
   st.start(120, 2);
   assert.equal(st.status().active, true);
@@ -146,15 +146,15 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
     now += 250;
     st.tick();
     store.flush();
-    const ark = store.snapshot().entities.find((x) => x.id === 'docker:ark')!;
-    overlaid.add(Math.round(ark.metrics!.cpu * 50));
+    const orion = store.snapshot().entities.find((x) => x.id === 'docker:orion')!;
+    overlaid.add(Math.round(orion.metrics!.cpu * 50));
     if (i === 40) assert.ok(store.snapshot().sources.some((s) => s.id === 'showtime'));
   }
   const mid = store.snapshot();
   assert.ok(mid.events.length >= 15, `events: ${mid.events.length}`);
   assert.ok(overlaid.size > 5, 'cpu moves over time');
-  assert.equal(mid.entities.filter((x) => x.id === 'docker:ark').length, 1, 'same body, not a second one');
-  assert.ok(mid.entities.find((x) => x.id === 'docker:ark/plex')!.metrics!.streams !== undefined);
+  assert.equal(mid.entities.filter((x) => x.id === 'docker:orion').length, 1, 'same body, not a second one');
+  assert.ok(mid.entities.find((x) => x.id === 'docker:orion/plex')!.metrics!.streams !== undefined);
   assert.ok(
     mid.events.some((x) => x.actor && x.target),
     'at least one beam',
@@ -168,8 +168,8 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
     after.sources.some((s) => s.id === 'showtime'),
     false,
   );
-  assert.equal(after.entities.find((x) => x.id === 'docker:ark')!.metrics!.cpu, 0.02, 'real numbers are back');
-  assert.equal(after.entities.find((x) => x.id === 'docker:ark/plex')!.metrics!.streams, undefined);
+  assert.equal(after.entities.find((x) => x.id === 'docker:orion')!.metrics!.cpu, 0.02, 'real numbers are back');
+  assert.equal(after.entities.find((x) => x.id === 'docker:orion/plex')!.metrics!.streams, undefined);
   now += 400_000;
   assert.deepEqual(agents.specs(), [], 'its agents are gone');
 });
@@ -177,7 +177,7 @@ test('showtime: a run plays scenes, overlays numbers on real bodies, and leaves 
 test('showtime: the overlay never hides the real state of the lab', () => {
   let now = 1_000_000;
   const store = new Store('lab', ['showtime', 'docker', 'arr', 'node']);
-  const sab = e({ id: 'docker:ark/sab', kind: 'service', label: 'sabnzbd', parent: 'docker:ark' });
+  const sab = e({ id: 'docker:orion/sab', kind: 'service', label: 'sabnzbd', parent: 'docker:orion' });
   store.applyResult('docker', [LAB[0], LAB[1], sab]);
   // a dead *arr app with no container of its own: a weak `down`, and a weak `unknown`
   store.applyResult('arr', [
@@ -202,8 +202,8 @@ test('showtime: the overlay never hides the real state of the lab', () => {
   const get = (id: string) => store.snapshot().entities.find((x) => x.id === id);
   st.start(120);
   run(3000);
-  assert.ok(get('docker:ark/plex')!.metrics!.streams !== undefined, 'live bodies are overlaid');
-  assert.equal(get('docker:ark/plex')!.source, 'showtime');
+  assert.ok(get('docker:orion/plex')!.metrics!.streams !== undefined, 'live bodies are overlaid');
+  assert.equal(get('docker:orion/plex')!.source, 'showtime');
   const radarr = get('arr:radarr')!;
   assert.equal(radarr.status, 'down', 'a weak down stays down');
   assert.equal(radarr.metrics?.queue, undefined, 'a dead app gets no synthetic queue');
@@ -215,10 +215,10 @@ test('showtime: the overlay never hides the real state of the lab', () => {
   assert.equal(pi.source, 'node', 'a failing source keeps its bodies (so the page dims them)');
   assert.equal(pi.metrics!.cpu, 0.3, 'and their real numbers');
 
-  assert.ok(get('docker:ark/sab')!.metrics!.dl !== undefined, 'the downloader is overlaid');
+  assert.ok(get('docker:orion/sab')!.metrics!.dl !== undefined, 'the downloader is overlaid');
   store.applyResult('docker', [LAB[0], LAB[1]]); // the downloader container is removed mid-show
   run(1000);
-  assert.equal(get('docker:ark/sab'), undefined, 'a removed body is not kept alive by the overlay');
+  assert.equal(get('docker:orion/sab'), undefined, 'a removed body is not kept alive by the overlay');
   st.stop();
 });
 

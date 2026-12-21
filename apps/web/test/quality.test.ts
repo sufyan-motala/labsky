@@ -65,10 +65,10 @@ test('pixel ratio: tier 0 keeps min(dpr, 1.5); high tiers cap at 2 and supersamp
   assert.equal(pixelRatio(4, 1), 1.5);
   assert.equal(pixelRatio(4, 3), 2);
   assert.equal(pixelRatio(2, 1.5), 1.5);
-  assert.equal(pixelRatio(2, 3), 1.5); // the argus tier never raises the pixel ratio
+  assert.equal(pixelRatio(2, 3), 1.5); // the reference-kiosk tier never raises the pixel ratio
 });
 
-test('tier 1 is unchanged and tier 2 stays argus-safe: no MSAA, no supersampling, cheap detail only', () => {
+test('tier 1 is unchanged and tier 2 stays kiosk-safe: no MSAA, no supersampling, cheap detail only', () => {
   const t1 = TIERS[1];
   assert.deepEqual(
     [

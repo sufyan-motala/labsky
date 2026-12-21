@@ -4,7 +4,7 @@
 // Tier 0 is exactly the original look and cost (the Pentium N3700 / HD 405 kiosk baseline). Higher tiers spend
 // GPU headroom on real fidelity: sharper pixels, smoother edges, denser dust and stars, finer curves.
 //
-// Tier 1 is what the argus kiosk (N3700 / HD 405) held before; tier 2 is the richest step measured to still hold
+// Tier 1 is what the reference kiosk (N3700 / HD 405) held before; tier 2 is the richest step measured to still hold
 // ~60 fps there (no MSAA, no pixel-ratio change: only cheap detail); tiers 3 and 4 are for real GPUs.
 // Added points are dimmer (see `gainFor`; stars, WAN stream and the sun's corona dust use GAIN_REF): more points make the picture smoother, never brighter.
 

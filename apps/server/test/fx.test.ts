@@ -76,19 +76,19 @@ const dev = (action: string, name: string, attrs: Record<string, string> = {}, t
 
 test('docker: create then start is a recreate (a deploy comet); a plain start is not', () => {
   const t = new LifecycleTracker();
-  assert.equal(t.event(dev('create', 'sonarr'), 'ark', 0), null);
-  const re = t.event(dev('start', 'sonarr'), 'ark', 5000)!;
+  assert.equal(t.event(dev('create', 'sonarr'), 'orion', 0), null);
+  const re = t.event(dev('start', 'sonarr'), 'orion', 5000)!;
   assert.equal(re.text, 'sonarr recreated');
   assert.equal(re.fx, 'deploy');
   assert.equal(re.actor, '~komodo');
-  assert.equal(t.event(dev('start', 'sonarr'), 'ark', 9000)!.text, 'sonarr started', 'created is consumed');
-  t.event(dev('create', 'radarr'), 'ark', 0);
-  assert.equal(t.event(dev('start', 'radarr'), 'ark', 500_000)!.text, 'radarr started', 'too long after the create');
+  assert.equal(t.event(dev('start', 'sonarr'), 'orion', 9000)!.text, 'sonarr started', 'created is consumed');
+  t.event(dev('create', 'radarr'), 'orion', 0);
+  assert.equal(t.event(dev('start', 'radarr'), 'orion', 500_000)!.text, 'radarr started', 'too long after the create');
 });
 
 test('docker: three failures in ten minutes is a restart loop; slow trickles are not', () => {
   const t = new LifecycleTracker();
-  const die = (at: number) => t.event(dev('die', 'flaky', { exitCode: '1' }), 'ark', at)!;
+  const die = (at: number) => t.event(dev('die', 'flaky', { exitCode: '1' }), 'orion', at)!;
   assert.equal(die(0).level, 'warn');
   assert.equal(die(60_000).level, 'warn');
   const loop = die(120_000);
@@ -96,28 +96,24 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
   assert.match(loop.text, /restart loop \(3 in 10 min\)/);
   const slow = new LifecycleTracker();
   for (let i = 0; i < 5; i++)
-    assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'ark', i * 700_000)!.level, 'warn');
+    assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'orion', i * 700_000)!.level, 'warn');
 });
 
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
-  assert.equal(
-    dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'the-ark'),
-    null,
-    'no image name, no line',
-  );
+  assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'), null, 'no image name, no line');
   const e = dockerEventToLab(
     {
       Type: 'image',
       Action: 'pull',
       Actor: { ID: 'sha256:abc', Attributes: { name: 'ghcr.io/sufyan-motala/labsky:latest' } },
     },
-    'the-ark',
+    'orion',
   )!;
   assert.equal(e.text, 'pulled sufyan-motala/labsky:latest');
-  assert.equal(e.target, 'key:host:the-ark');
+  assert.equal(e.target, 'key:host:orion');
   assert.equal(e.fx, 'deploy');
   assert.equal(
-    dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'the-ark'),
+    dockerEventToLab({ Type: 'image', Action: 'delete', Actor: { Attributes: { name: 'x:y' } } }, 'orion'),
     null,
   );
 });

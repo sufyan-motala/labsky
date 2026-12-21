@@ -222,7 +222,7 @@ export interface UniverseState extends RipplePool, SparkPool, MeteorPool {
   disposables: { dispose(): void }[];
 }
 
-/** What a quality tier changes in the universe's geometry. The default tier is the original (argus baseline) cost. */
+/** What a quality tier changes in the universe's geometry. The default tier is the original (reference-kiosk baseline) cost. */
 export interface Quality {
   dust: number; // 1 = full budget, 0.5 = half, >1 = denser galaxies (needs a rebuild)
   edgeSegs: number; // segments per network link curve

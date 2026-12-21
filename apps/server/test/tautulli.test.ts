@@ -114,9 +114,9 @@ const hwSession = {
 };
 
 test('tautulli: container and host options join the Plex container and its host', () => {
-  const { entity } = mapTautulli(idle, { container: 'binhex-plex', host: 'The-Ark' });
+  const { entity } = mapTautulli(idle, { container: 'binhex-plex', host: 'Orion' });
   assert.deepEqual(entity.keys, ['app:plex', 'svc:plex', 'svc:binhex-plex']);
-  assert.equal(entity.parent, 'key:host:the-ark');
+  assert.equal(entity.parent, 'key:host:orion');
   assert.equal(mapTautulli(idle).entity.parent, undefined);
 });
 
@@ -154,15 +154,15 @@ test('tautulli: remote viewers draw a gateway edge; hardware transcodes draw a G
     kind: 'net',
     rate: 1_000_000,
   });
-  const withHost = mapTautulli(act, { host: 'the-ark' });
+  const withHost = mapTautulli(act, { host: 'orion' });
   assert.deepEqual(
     withHost.edges.map((e) => [e.id, e.kind, e.to]),
     [
       ['tautulli:wan', 'net', 'tautulli:plex'],
-      ['tautulli:gpu', 'flow', 'key:host:the-ark'],
+      ['tautulli:gpu', 'flow', 'key:host:orion'],
     ],
   );
-  assert.deepEqual(mapTautulli(idle, { host: 'the-ark' }).edges, []);
+  assert.deepEqual(mapTautulli(idle, { host: 'orion' }).edges, []);
 });
 
 test('tautulli: plays today go in the metrics and the idle detail only when known', () => {
@@ -198,11 +198,11 @@ test('tautulli: pause, resume, buffering, switch to transcode, GPU beam, remote 
   const gpu = text(
     at({ transcode_decision: 'transcode' }),
     at({ transcode_decision: 'transcode', transcode_hw_encoding: 1 }),
-    'the-ark',
+    'orion',
   );
   assert.deepEqual(
     gpu.map((e) => [e.text, e.actor, e.target]),
-    [['hardware transcode on the GPU', 'tautulli:plex', 'key:host:the-ark']],
+    [['hardware transcode on the GPU', 'tautulli:plex', 'key:host:orion']],
   );
   assert.deepEqual(
     text(at({ transcode_decision: 'transcode' }), at({ transcode_decision: 'transcode', transcode_hw_encoding: 1 })),
@@ -279,7 +279,7 @@ test("tautulli: adapter fetches activity, today's plays and recent items; extras
       apiKey: 'k',
       showTitles: false,
       container: 'binhex-plex',
-      host: 'the-ark',
+      host: 'orion',
       intervalMs: 1,
     });
     const lines: string[] = [];

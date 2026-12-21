@@ -53,7 +53,7 @@ export function synthMetrics(e: Entity, t: number): Record<string, number> | und
         if (has('gpuTemp')) out.gpuTemp = 46 + 30 * out.gpu;
         if (has('gpuMem')) out.gpuMem = 0.2 + 0.5 * wave(t, 41, p);
       }
-      // temperatures are never faked: a real warning (argus running hot) must stay true on screen
+      // temperatures are never faked: a real warning (a host running hot) must stay true on screen
       break;
     }
     case 'core': {

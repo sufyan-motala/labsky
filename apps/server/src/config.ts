@@ -117,7 +117,7 @@ export const config = {
     intervalMs: ms(env.LABSKY_SABNZBD_INTERVAL, 10000),
   },
   unraid: {
-    url: env.UNRAID_URL ?? '', // e.g. http://192.168.1.201 ; GraphQL at /graphql, Viewer-role key
+    url: env.UNRAID_URL ?? '', // e.g. http://192.168.1.10 ; GraphQL at /graphql, Viewer-role key
     apiKey: env.UNRAID_API_KEY ?? '',
     intervalMs: ms(env.LABSKY_UNRAID_INTERVAL, 30000),
   },

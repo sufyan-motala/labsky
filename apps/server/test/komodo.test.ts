@@ -178,7 +178,7 @@ test('komodo: HTTP failure throws without leaking the secret', async () => {
 
 test('komodo: host aliases point servers and stacks at the real host', async () => {
   const { applyHostAliases, parseHostAliases } = await import('../src/adapters/komodo.ts');
-  const a = parseHostAliases('Local=the-ark');
+  const a = parseHostAliases('Local=orion');
   const out = applyHostAliases(
     [
       {
@@ -203,8 +203,8 @@ test('komodo: host aliases point servers and stacks at the real host', async () 
     ],
     a,
   );
-  assert.deepEqual(out[0].keys, ['host:the-ark']);
-  assert.equal(out[0].label, 'the-ark');
-  assert.equal(out[1].parent, 'key:host:the-ark');
+  assert.deepEqual(out[0].keys, ['host:orion']);
+  assert.equal(out[0].label, 'orion');
+  assert.equal(out[1].parent, 'key:host:orion');
   assert.equal(applyHostAliases(out, new Map()), out);
 });
