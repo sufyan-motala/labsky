@@ -98,6 +98,11 @@ export function synthMetrics(e: Entity, t: number): Record<string, number> | und
 // ---------------------------------------------------------------------------------------------------------------
 // The cast: which real bodies the scenes can aim at
 // ---------------------------------------------------------------------------------------------------------------
+/** A body showtime may animate: not down or unknown, and its source is not failing. Shared by the cast and the overlay. */
+function isWorking(e: Entity, failing: (source: string) => boolean): boolean {
+  return e.status !== 'down' && e.status !== 'unknown' && !failing(e.source);
+}
+
 /** Entities of the real lab by what they are called; anything missing is simply not in the scenes. */
 export interface Cast {
   [role: string]: string | undefined; // role -> entity id
@@ -125,9 +130,31 @@ const ROLES: Record<string, RegExp> = {
   mediacms: /^mediacms$/,
 };
 
-export function buildCast(entities: Entity[]): Cast {
-  const cast: Cast = {};
+/**
+ * Roles the lab has but could not cast, because none of those bodies is working (a dead radarr, a GPU host that is
+ * down). Scenes that need one are skipped, so the log never claims activity next to a dimmed body. A role the lab
+ * simply lacks is not benched: its scenes still play, they just have nothing to aim at.
+ */
+export function benchedRoles(entities: Entity[], cast: Cast): Set<string> {
   const real = entities.filter((e) => !e.id.startsWith(`${SOURCE_ID}:`));
+  const has: Record<string, (e: Entity) => boolean> = {
+    core: (e) => e.kind === 'core',
+    host: (e) => e.kind === 'host',
+    gpuHost: (e) => e.kind === 'host' && e.metrics?.gpu !== undefined,
+  };
+  for (const [role, re] of Object.entries(ROLES)) has[role] = (e) => re.test(e.label.toLowerCase());
+  const out = new Set<string>();
+  for (const [role, test] of Object.entries(has)) if (cast[role] === undefined && real.some(test)) out.add(role);
+  return out;
+}
+
+/**
+ * Pass the real lab (`store.entitiesWithout(SOURCE_ID)`) and whether a source is failing. Bodies that are down, unknown
+ * or from a failing source are left out: no scene line or beam claims activity on something that is not working.
+ */
+export function buildCast(entities: Entity[], failing: (source: string) => boolean = () => false): Cast {
+  const cast: Cast = {};
+  const real = entities.filter((e) => !e.id.startsWith(`${SOURCE_ID}:`) && isWorking(e, failing));
   for (const [role, re] of Object.entries(ROLES)) {
     // services first (a moon), then anything else with that name; probes are the last resort
     const rank = (e: Entity) => (e.kind === 'service' ? 0 : e.kind === 'stack' ? 1 : e.kind === 'probe' ? 3 : 2);
@@ -135,7 +162,7 @@ export function buildCast(entities: Entity[]): Cast {
     if (hit) cast[role] = hit.id;
   }
   cast.core = real.find((e) => e.kind === 'core')?.id;
-  const hosts = real.filter((e) => e.kind === 'host' && !e.weak);
+  const hosts = real.filter((e) => e.kind === 'host');
   cast.host = hosts.find((e) => e.metrics?.gpu !== undefined)?.id ?? hosts[0]?.id;
   cast.gpuHost = hosts.find((e) => e.metrics?.gpu !== undefined)?.id;
   cast.jarvis = real.find((e) => e.kind === 'agent' && !e.id.startsWith('agent:showtime-'))?.id;
@@ -159,9 +186,20 @@ export interface SceneCtx {
   agents: AgentRegistry;
   /** Names of agents this show registered, so stop() can remove them. */
   spawned: Set<string>;
+  /** Roles present but not working (see benchedRoles): scenes that pick a role at random leave these out. */
+  benched?: ReadonlySet<string>;
 }
 
 const pick = <T>(rnd: () => number, xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length) % xs.length];
+/** A role to talk about, never a benched one (a dead app does not get "slow" or "unhealthy, then healthy" lines). */
+const pickWorking = (
+  rnd: () => number,
+  roles: readonly string[],
+  benched?: ReadonlySet<string>,
+): string | undefined => {
+  const ok = benched ? roles.filter((r) => !benched.has(r)) : roles;
+  return ok.length ? pick(rnd, ok) : undefined;
+};
 const ev = (source: string, text: string, o: Partial<NewEvent> = {}): NewEvent => ({
   source,
   level: 'info',
@@ -174,12 +212,20 @@ const num = (rnd: () => number, lo: number, hi: number) => Math.round(lo + rnd()
 
 type Scene = (c: SceneCtx) => Beat[];
 
+/** Images the deploy scene pulls, by role. */
+const IMAGES: Record<string, string> = {
+  sonarr: 'linuxserver/sonarr:latest',
+  grafana: 'grafana/grafana:latest',
+  homeassistant: 'ghcr.io/home-assistant/home-assistant:stable',
+};
 const MOVIES = ['a new release', 'a 4K remux', "a director's cut", 'a film from the watchlist'];
 const SHOWS = ['a new episode', 'a season finale', 'a back-catalogue season'];
 
-export const SCENES: { weight: number; name: string; run: Scene }[] = [
+/** `needs`: the roles a scene is about or reported by (its line's source); it is skipped while any is benched. */
+export const SCENES: { weight: number; name: string; run: Scene; needs?: readonly string[] }[] = [
   {
     name: 'stream',
+    needs: ['plex', 'tautulli'],
     weight: 4,
     run: ({ cast, rnd }) => {
       const how = pick(rnd, [
@@ -213,6 +259,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'movie-request',
+    needs: ['seerr', 'radarr', 'sabnzbd', 'plex', 'tautulli'],
     weight: 3,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('seerr', 'new request: movie', { target: cast.seerr }) },
@@ -234,6 +281,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'episode',
+    needs: ['sonarr', 'sabnzbd', 'plex', 'tautulli'],
     weight: 3,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('sonarr', `grabbed ${pick(rnd, SHOWS)}`, { actor: cast.sonarr, target: cast.sabnzbd }) },
@@ -254,6 +302,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'wan-surge',
+    needs: ['core', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => {
       const hi = num(rnd, 220, 780);
@@ -268,6 +317,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'gpu-burst',
+    needs: ['gpuHost', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -288,6 +338,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'dns',
+    needs: ['dns', 'prometheus'],
     weight: 2,
     run: ({ cast, rnd }) => [
       {
@@ -300,33 +351,42 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'deploy',
+    needs: ['komodo', 'host'],
     weight: 1,
-    run: ({ cast, rnd }) => [
-      { at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) },
-      {
-        at: 3000,
-        ev: ev(
-          'docker',
-          `pulled ${pick(rnd, ['linuxserver/sonarr:latest', 'grafana/grafana:latest', 'ghcr.io/home-assistant/home-assistant:stable'])}`,
-          { actor: cast.komodo, target: cast.host, fx: 'deploy' },
-        ),
-      },
-      {
-        at: 5500,
-        ev: ev('docker', `${pick(rnd, ['sonarr', 'grafana', 'prowlarr'])} recreated`, {
-          actor: cast.komodo,
-          target: cast[pick(rnd, ['sonarr', 'grafana'] as const)],
-          fx: 'deploy',
-        }),
-      },
-      { at: 9000, ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }) },
-    ],
+    run: ({ cast, rnd, benched }) => {
+      // the apps it names are picked among working ones (same draws as a plain pick when nothing is benched)
+      const image = pickWorking(rnd, Object.keys(IMAGES), benched);
+      const app = pickWorking(rnd, ['sonarr', 'grafana', 'prowlarr'], benched);
+      const to = pickWorking(rnd, ['sonarr', 'grafana'], benched);
+      const beats: Beat[] = [{ at: 0, ev: ev('komodo', 'ops: deploy started', { target: cast.komodo }) }];
+      if (image)
+        beats.push({
+          at: 3000,
+          ev: ev('docker', `pulled ${IMAGES[image]}`, { actor: cast.komodo, target: cast.host, fx: 'deploy' }),
+        });
+      if (app)
+        beats.push({
+          at: 5500,
+          ev: ev('docker', `${app} recreated`, {
+            actor: cast.komodo,
+            target: to ? cast[to] : undefined,
+            fx: 'deploy',
+          }),
+        });
+      beats.push({
+        at: 9000,
+        ev: ev('komodo', 'ops: deployed', { actor: cast.komodo, target: cast.komodo, fx: 'deploy' }),
+      });
+      return beats;
+    },
   },
   {
     name: 'slow-probe',
+    needs: ['prometheus'],
     weight: 1,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'grafana'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['plex', 'sonarr', 'radarr', 'grafana'], benched);
+      if (!who) return [];
       return [
         {
           at: 0,
@@ -340,8 +400,9 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
     // A critical moment: the target goes supernova, then comes back.
     name: 'incident',
     weight: 1,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['plex', 'sonarr', 'radarr', 'ollama'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['plex', 'sonarr', 'radarr', 'ollama'], benched);
+      if (!who) return [];
       return [
         { at: 0, ev: ev('docker', `${who} unhealthy`, { level: 'crit', target: cast[who] }) },
         { at: 9000, ev: ev('docker', `${who} healthy`, { target: cast[who] }) },
@@ -350,6 +411,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'home',
+    needs: ['scrypted', 'homeassistant'],
     weight: 1,
     run: ({ cast, rnd }) => [
       {
@@ -369,6 +431,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'mover',
+    needs: ['host'],
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('unraid', 'mover started: cache to array', { target: cast.host }) },
@@ -380,6 +443,7 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'backup',
+    needs: ['host'],
     weight: 1,
     run: ({ cast, rnd }) => [
       { at: 0, ev: ev('cron', `nightly backup finished (${num(rnd, 12, 70)} GB)`, { target: cast.host }) },
@@ -387,9 +451,11 @@ export const SCENES: { weight: number; name: string; run: Scene }[] = [
   },
   {
     name: 'container-cpu',
+    needs: ['prometheus'],
     weight: 2,
-    run: ({ cast, rnd }) => {
-      const who = pick(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'] as const);
+    run: ({ cast, rnd, benched }) => {
+      const who = pickWorking(rnd, ['ollama', 'hermes', 'honcho', 'plex', 'grafana'], benched);
+      if (!who) return [];
       return [
         {
           at: 0,
@@ -533,7 +599,7 @@ const ALL_SCENES = [
   { name: 'profile', weight: 3, run: profileScene },
 ];
 
-export function pickScene(rnd: () => number): { name: string; run: Scene } {
+export function pickScene(rnd: () => number): { name: string; run: Scene; needs?: readonly string[] } {
   const total = ALL_SCENES.reduce((n, s) => n + s.weight, 0);
   let r = rnd() * total;
   for (const s of ALL_SCENES) {
@@ -579,6 +645,8 @@ export class Showtime {
   private nextScene = 0;
   private ticks = 0;
   private spawned = new Set<string>();
+
+  private failing = (source: string) => this.deps.store.getSource(source)?.ok === false;
 
   constructor(deps: ShowtimeDeps) {
     this.deps = deps;
@@ -634,12 +702,13 @@ export class Showtime {
 
     // Scenes
     if (now >= this.nextScene) {
-      const cast = buildCast(store.snapshot().entities);
+      const lab = store.entitiesWithout(SOURCE_ID);
+      const cast = buildCast(lab, this.failing);
+      const benched = benchedRoles(lab, cast);
       const scene = pickScene(this.rnd);
-      for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned })) {
-        // beats aimed at nothing real still print, but they would be the same line over and over: skip ones that lost every target
-        this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
-      }
+      if (!scene.needs?.some((r) => benched.has(r)))
+        for (const b of scene.run({ cast, rnd: this.rnd, agents: this.deps.agents, spawned: this.spawned, benched }))
+          this.queue.push({ due: now + b.at, ev: b.ev, after: b.after });
       if (this.spawned.size) this.deps.wakeAgents?.();
       this.nextScene = now + (1200 + this.rnd() * 2600) / this.intensity;
     }
@@ -663,7 +732,7 @@ export class Showtime {
     for (const e of store.entitiesWithout(SOURCE_ID)) {
       // A dead or unreachable body, or one from a failing source, stays exactly as it is (dim, still numbers, its own
       // source): no fake activity on something that is not working.
-      if (e.status === 'down' || e.status === 'unknown' || store.getSource(e.source)?.ok === false) continue;
+      if (!isWorking(e, this.failing)) continue;
       const metrics = synthMetrics(e, t);
       if (!metrics) continue;
       // Same id, kind, label and keys as the real body, so the stitcher folds this into it. Registered first, so these
