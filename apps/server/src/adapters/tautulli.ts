@@ -4,6 +4,7 @@ import type { Edge, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
+import { hostKey } from './keys.ts';
 import { baseUrl, getJson } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
@@ -184,7 +185,7 @@ export function mapTautulli(
         ? `idle · ${plural(plays, 'play')} today`
         : 'idle',
   };
-  if (opts.host) entity.parent = `key:host:${opts.host.toLowerCase()}`;
+  if (opts.host) entity.parent = `key:${hostKey(opts.host)}`;
 
   // Edges: remote viewers arrive through the gateway; a hardware transcode loads the host's GPU.
   const edges: Edge[] = [];
@@ -202,7 +203,7 @@ export function mapTautulli(
     edges.push({
       id: 'tautulli:gpu',
       from: PLEX_ID,
-      to: `key:host:${opts.host.toLowerCase()}`,
+      to: `key:${hostKey(opts.host)}`,
       kind: 'flow',
       rate: all.filter((i) => i.hw).reduce((n, i) => n + i.bytesPerSec, 0),
     });
@@ -253,7 +254,7 @@ export function sessionEvents(
     if (was.decision !== 'transcode' && s.decision === 'transcode')
       out.push(line(`stream switched to transcode (${s.how})${who(s)}`, { level: 'warn' }));
     if (!was.hw && s.hw && host)
-      out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:host:${host.toLowerCase()}` }));
+      out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:${hostKey(host)}` }));
   }
   for (const [k, s] of prev) {
     if (next.has(k)) continue;
