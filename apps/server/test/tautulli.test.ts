@@ -338,3 +338,94 @@ test('tautulli: negative counts, plays and bandwidth clamp to 0', () => {
   assert.equal(entity.detail, 'idle');
   assert.equal(mapTautulli(busy, { playsToday: Number.POSITIVE_INFINITY }).entity.metrics?.playsToday, 0);
 });
+
+// TAUTULLI_HOST normalisation: every site that uses the host (Plex parent, GPU edge, GPU event) must give the
+// same key hostKey() gives that machine — trimmed, lower-cased, domain dropped unless it is an IPv4 address.
+const hostCases: [string, string][] = [
+  [' Orion.Example.LAN ', 'key:host:orion'],
+  ['ORION', 'key:host:orion'],
+  ['\torion\n', 'key:host:orion'],
+  ['orion', 'key:host:orion'],
+  ['10.0.0.5', 'key:host:10.0.0.5'],
+  [' 192.0.2.17 ', 'key:host:192.0.2.17'],
+  ['Nas-01.example.lan', 'key:host:nas-01'],
+];
+const hwOn = { session_key: '9', transcode_decision: 'transcode', transcode_hw_encoding: 1 };
+const hwOff = { session_key: '9', transcode_decision: 'transcode' };
+const hwAct = (s: object) => ({ ...idle, stream_count: '1', sessions: [s] });
+
+for (const [host, want] of hostCases) {
+  test(`tautulli: host ${JSON.stringify(host)} -> ${want} on parent, GPU edge and GPU event`, () => {
+    assert.equal(`key:${hostKey(host)}`, want, 'agrees with the shared hostKey()');
+    const { entity, edges, sessions } = mapTautulli(hwAct(hwOn), { host });
+    assert.equal(entity.parent, want, 'Plex entity parent');
+    const gpuEdges = edges.filter((e) => e.id === 'tautulli:gpu');
+    assert.equal(gpuEdges.length, 1);
+    assert.equal(gpuEdges[0].to, want, 'tautulli:gpu edge target');
+    assert.equal(gpuEdges[0].from, 'tautulli:plex');
+    const before = mapTautulli(hwAct(hwOff)).sessions;
+    const ev = sessionEvents(before, sessions, false, host);
+    assert.deepEqual(
+      ev.map((e) => [e.text, e.actor, e.target]),
+      [['hardware transcode on the GPU', 'tautulli:plex', want]],
+      'GPU event target',
+    );
+  });
+}
+
+test('tautulli: an IP host is kept whole, never cut at its first dot', () => {
+  const { entity, edges, sessions } = mapTautulli(hwAct(hwOn), { host: '10.0.0.5' });
+  for (const v of [entity.parent, edges.find((e) => e.id === 'tautulli:gpu')?.to]) {
+    assert.notEqual(v, 'key:host:10');
+    assert.equal(v, 'key:host:10.0.0.5');
+  }
+  const ev = sessionEvents(mapTautulli(hwAct(hwOff)).sessions, sessions, false, '10.0.0.5');
+  assert.equal(ev[0]?.target, 'key:host:10.0.0.5');
+});
+
+test('tautulli: differently written names for one machine give one identical key everywhere', () => {
+  const spellings = ['orion', 'Orion', ' ORION ', 'orion.example.lan', 'Orion.Example.Lan.'];
+  const keys = new Set<string | undefined>();
+  for (const host of spellings) {
+    const { entity, edges, sessions } = mapTautulli(hwAct(hwOn), { host });
+    keys.add(entity.parent);
+    keys.add(edges.find((e) => e.id === 'tautulli:gpu')?.to);
+    keys.add(sessionEvents(mapTautulli(hwAct(hwOff)).sessions, sessions, false, host)[0]?.target);
+  }
+  assert.deepEqual([...keys], ['key:host:orion']);
+});
+
+test('tautulli: the polling adapter beams the GPU event at the normalised TAUTULLI_HOST', async () => {
+  let act: object = hwAct(hwOff);
+  const srv = http.createServer((req, res) => {
+    const cmd = new URL(req.url ?? '', 'http://x').searchParams.get('cmd') ?? '';
+    const data = cmd === 'get_activity' ? act : cmd === 'get_recently_added' ? { recently_added: [] } : {};
+    res
+      .writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ response: { result: 'success', data } }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const a = tautulliAdapter({
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
+      apiKey: 'test-key',
+      showTitles: false,
+      container: 'binhex-plex',
+      host: ' Orion.Example.LAN ',
+      intervalMs: 1,
+    });
+    const events: { text: string; target?: string }[] = [];
+    a.start?.((e) => events.push(e));
+    const first = await a.poll(AbortSignal.timeout(2000));
+    assert.equal(first.entities[0].parent, 'key:host:orion');
+    act = hwAct(hwOn);
+    const second = await a.poll(AbortSignal.timeout(2000));
+    assert.equal(second.entities[0].parent, 'key:host:orion');
+    assert.equal(second.edges?.find((e) => e.id === 'tautulli:gpu')?.to, 'key:host:orion');
+    const gpu = events.filter((e) => e.text === 'hardware transcode on the GPU');
+    assert.equal(gpu.length, 1);
+    assert.equal(gpu[0].target, 'key:host:orion');
+  } finally {
+    srv.close();
+  }
+});
