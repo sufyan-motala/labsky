@@ -144,7 +144,8 @@ export class Store {
       if (this.serialized.get(e.id) !== json) {
         this.serialized.set(e.id, json);
         this.pendingUpsert.add(e.id);
-        this.pendingRemove.delete(e.id);
+        // Back before its removal was flushed: a client that snapshotted in the gap lacks it, so send it whole.
+        if (this.pendingRemove.delete(e.id)) this.sent.delete(e.id);
       }
     }
     for (const id of this.entities.keys()) {

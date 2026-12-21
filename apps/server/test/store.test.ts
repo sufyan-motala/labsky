@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Delta, Entity } from '@labsky/model';
 import { Store, diffEntity } from '../src/store.ts';
-import { applyPatch } from '../../web/src/state.ts';
+import { Store as WebStore, applyPatch } from '../../web/src/state.ts';
 
 const ent = (id: string, cpu = 0.1): Entity => ({
   id,
@@ -49,6 +49,28 @@ test('entities a source stops reporting are removed', () => {
     ['a:1', 'b:1'],
     'other sources untouched',
   );
+});
+
+test('an entity back before its removal was flushed reaches clients that snapshotted in the gap', () => {
+  for (const cpu of [0.1, 0.5]) {
+    const s = new Store('lab');
+    s.applyResult('a', [ent('a:1'), ent('a:2')]);
+    s.flush();
+    s.applyResult('a', [ent('a:2')]);
+    const gap = new WebStore();
+    gap.applySnapshot(s.snapshot()); // taken while a:1 is gone
+    const before = new WebStore();
+    before.applySnapshot({ ...s.snapshot(), entities: [{ ...ent('a:1'), source: 'a' }, ...s.snapshot().entities] }); // still holds a:1
+    s.applyResult('a', [ent('a:1', cpu), ent('a:2')]);
+    const d = s.flush()!;
+    const a1 = { ...ent('a:1', cpu), source: 'a' };
+    assert.deepEqual(d.upsert, [a1], 'sent whole, not as a patch or nothing');
+    assert.equal(d.remove, undefined);
+    gap.applyDelta(d);
+    before.applyDelta(d);
+    assert.deepEqual(gap.entities.get('a:1'), a1);
+    assert.deepEqual(before.entities.get('a:1'), a1);
+  }
 });
 
 test('edges are only sent when they change', () => {
