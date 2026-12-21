@@ -51,25 +51,17 @@ test('entities a source stops reporting are removed', () => {
   );
 });
 
-test('an entity back before its removal was flushed reaches clients that snapshotted in the gap', () => {
+test('a client that snapshots between flushes gets an entity dropped and back in that gap', () => {
   for (const cpu of [0.1, 0.5]) {
     const s = new Store('lab');
     s.applyResult('a', [ent('a:1'), ent('a:2')]);
     s.flush();
     s.applyResult('a', [ent('a:2')]);
-    const gap = new WebStore();
-    gap.applySnapshot(s.snapshot()); // taken while a:1 is gone
-    const before = new WebStore();
-    before.applySnapshot({ ...s.snapshot(), entities: [{ ...ent('a:1'), source: 'a' }, ...s.snapshot().entities] }); // still holds a:1
+    const client = new WebStore();
+    client.applySnapshot(s.snapshot()); // taken while a:1 is gone
     s.applyResult('a', [ent('a:1', cpu), ent('a:2')]);
-    const d = s.flush()!;
-    const a1 = { ...ent('a:1', cpu), source: 'a' };
-    assert.deepEqual(d.upsert, [a1], 'sent whole, not as a patch or nothing');
-    assert.equal(d.remove, undefined);
-    gap.applyDelta(d);
-    before.applyDelta(d);
-    assert.deepEqual(gap.entities.get('a:1'), a1);
-    assert.deepEqual(before.entities.get('a:1'), a1);
+    client.applyDelta(s.flush()!);
+    assert.deepEqual(client.entities.get('a:1'), { ...ent('a:1', cpu), source: 'a' });
   }
 });
 
@@ -82,18 +74,20 @@ test('edges are only sent when they change', () => {
   assert.equal(s.flush(), null);
 });
 
-test('events ring keeps the newest and snapshots skip unflushed events', () => {
+test('events ring keeps the newest; a snapshot flushes pending events so a new client sees each once', () => {
   const s = new Store('lab');
+  const live: Delta[] = [];
+  s.subscribe(({ delta }) => live.push(delta));
   for (let i = 0; i < 250; i++) s.addEvent({ source: 't', text: `e${i}` });
-  assert.equal(s.snapshot().events.length, 0, 'not flushed yet: they arrive with the next delta');
-  const d = s.flush()!;
-  assert.equal(d.events?.length, 250);
   const snap = s.snapshot();
+  assert.equal(live.length, 1, 'watchers got the pending events before the snapshot was taken');
+  assert.equal(live[0].events?.length, 250);
+  assert.equal(snap.rev, live[0].rev);
   assert.equal(snap.events.length, 60);
   assert.equal(snap.events.at(-1)?.text, 'e249');
+  assert.equal(s.flush(), null, 'nothing left for the next delta');
   s.applyResult('t', [ent('x')]);
   s.addEvent({ source: 't', text: 'late', level: 'warn', target: 'x' });
-  assert.equal(s.snapshot().events.at(-1)?.text, 'e249');
   const d2 = s.flush()!;
   assert.equal(d2.events?.[0].level, 'warn');
   assert.equal(d2.events?.[0].target, 'x');

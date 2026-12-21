@@ -19,6 +19,12 @@ class Rig {
   flushes = 0;
   constructor(order: string[] = ['a', 'b']) {
     this.server = new Store('lab', order);
+    // Like the SSE stream: clients get every delta the store broadcasts, including flushes a snapshot triggers.
+    this.server.subscribe(({ delta }) => {
+      for (const c of this.clients) {
+        assert.doesNotThrow(() => c.store.applyDelta(wire(delta)), `${c.name} threw on flush ${this.flushes}`);
+      }
+    });
   }
   /** A client connecting now: fresh snapshot, then every later delta. */
   connect(name = `c${this.clients.length}`): WebStore {
@@ -30,15 +36,10 @@ class Rig {
   disconnect(i: number): void {
     this.clients.splice(i, 1);
   }
-  /** Flush, deliver the delta to every client (must not throw), then check every client against the server. */
+  /** Flush (the subscription delivers it; no client may throw), then check every client against the server. */
   flush(why = ''): Delta | null {
-    const d = this.server.flush();
     this.flushes++;
-    if (d) {
-      for (const c of this.clients) {
-        assert.doesNotThrow(() => c.store.applyDelta(wire(d)), `${c.name} threw on flush ${this.flushes} ${why}`);
-      }
-    }
+    const d = this.server.flush(); // delivered to every client by the subscription
     this.check(why);
     return d;
   }

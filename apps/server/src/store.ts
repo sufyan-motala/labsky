@@ -144,8 +144,7 @@ export class Store {
       if (this.serialized.get(e.id) !== json) {
         this.serialized.set(e.id, json);
         this.pendingUpsert.add(e.id);
-        // Back before its removal was flushed: a client that snapshotted in the gap lacks it, so send it whole.
-        if (this.pendingRemove.delete(e.id)) this.sent.delete(e.id);
+        this.pendingRemove.delete(e.id);
       }
     }
     for (const id of this.entities.keys()) {
@@ -232,10 +231,13 @@ export class Store {
     return this.entities.has(id);
   }
 
+  /**
+   * Flushes first, so a snapshot holds exactly what deltas have been diffed against: a client that snapshots between
+   * flushes would otherwise hold unflushed state that later deltas skip (a field changed and back, an entity dropped
+   * and back) and stay wrong until it reconnects. Subscribe in the same tick to get every later delta.
+   */
   snapshot(): Snapshot {
-    this.sync();
-    // Events not flushed yet go out in the next delta; leaving them out here stops a new client seeing them twice.
-    const cut = this.pendingEvents.length ? Math.min(...this.pendingEvents.map((e) => e.id)) : Infinity;
+    this.flush();
     return {
       rev: this.rev,
       boot: this.boot,
@@ -244,7 +246,7 @@ export class Store {
       ...(Object.keys(this.display).length ? { display: this.display } : {}),
       entities: [...this.entities.values()],
       edges: this.edges,
-      events: this.events.filter((e) => e.id < cut).slice(-60),
+      events: this.events.slice(-60),
       sources: [...this.sources.values()],
     };
   }

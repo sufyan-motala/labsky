@@ -119,7 +119,7 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_HISTORY_MAX_MB` | `48` | Hard cap on the history ring, in MB. Whole hour-long segments are dropped from the oldest end when it is hit, whatever the hours say. |
 | `LABSKY_HISTORY_SAMPLE_S` | `30` | Seconds between recorded frames. |
 | `LABSKY_HISTORY_DIR` | unset | Directory to save the ring to (on shutdown and every 10 min) and reload from at start, so a restart keeps the timelapse. Unset = memory only. |
-| `LABSKY_FLUSH_MS` | `1000` | Minimum time between live updates sent to browsers, in ms. |
+| `LABSKY_FLUSH_MS` | `1000` | How often pending changes go out to browsers as a live update, in ms (a page load or new stream also sends them). |
 | `LABSKY_WEB_DIST` | bundled | Path to the built web app. Only needed for development setups. |
 | `PROMETHEUS_URL` | unset | Prometheus base URL (e.g. `http://prometheus:9090`). Enables the Prometheus source. Behind basic auth: `http://user:pass@prometheus:9090` (percent-encode special characters). |
 | `LABSKY_PROMETHEUS_INTERVAL` | `15000` | Prometheus poll interval in ms. |

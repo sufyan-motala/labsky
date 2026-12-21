@@ -60,8 +60,9 @@ change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: 
 - `GET /healthz` -> `ok`.
 - `GET /api/snapshot` -> `Snapshot` JSON.
 - `GET /api/stream` -> SSE. First message `event: snapshot` (data = Snapshot JSON), then `event: delta` (data = Delta JSON)
-  at most once per `LABSKY_FLUSH_MS` (default 1000), plus `event: ping` every 25 s. Client applies deltas in order;
-  on reconnect it gets a fresh snapshot. A Delta carries `upsert` (whole entities the client has never been sent),
+  every `LABSKY_FLUSH_MS` (default 1000) when something changed, plus `event: ping` every 25 s. Client applies deltas
+  in order; on reconnect it gets a fresh snapshot. Taking any snapshot flushes first (so it never holds state later
+  deltas are not diffed against); that can send a delta sooner than `LABSKY_FLUSH_MS`. A Delta carries `upsert` (whole entities the client has never been sent),
   `patch` (`EntityPatch[]`: only the changed fields of entities it has; `metrics` = added/changed values,
   `dropMetrics` = removed keys, `unset` = optional fields deleted), `remove`, `edges`/`sources` (whole lists), `events`.
   The store quantises noisy metrics before diffing (`quantise.ts`: fractions to 0.5%, rates/sizes to 3 significant
