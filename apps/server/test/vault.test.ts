@@ -12,6 +12,12 @@ test('vault: wikilink parsing handles alias, heading, path, code and embeds', ()
   assert.deepEqual(wikilinks(t), ['one', 'two', 'three', 'four', 'five']);
 });
 
+test('vault: an alias pipe escaped for a markdown table still links', () => {
+  // String.raw: the note really holds `[[One\|first]]`, one backslash
+  const t = String.raw`| [[One\|first]] | [[dir/Two#Head\|x]] ![[Three\|300]] |`;
+  assert.deepEqual(wikilinks(t), ['one', 'two', 'three']);
+});
+
 test('vault: allowlist, exclude, edges, dedupe and parents', () => {
   const r = mapVault(
     [
