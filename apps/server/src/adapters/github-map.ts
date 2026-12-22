@@ -11,6 +11,8 @@ export interface GhRepo {
 }
 export interface GhRun {
   id: number;
+  /** 1 for the first run; a re-run keeps the id and counts up */
+  run_attempt?: number;
   name?: string | null;
   head_branch?: string | null;
   status?: string | null;
@@ -130,14 +132,19 @@ export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
     const ok = r.conclusion === 'success';
     const wf = hide ? 'workflow' : (r.name ?? 'workflow');
     const on = hide ? '' : ` on ${clip(r.head_branch ?? '?', 24)}`;
-    add(`run:${r.id}`, ms(r.updated_at), ok ? 'info' : 'warn', `${name} CI: ${wf} ${ok ? 'passed' : 'failed'}${on}`);
+    add(
+      `run:${r.id}:${r.run_attempt ?? 1}`,
+      ms(r.updated_at),
+      ok ? 'info' : 'warn',
+      `${name} CI: ${wf} ${ok ? 'passed' : 'failed'}${on}`,
+    );
   }
   // PR titles only for public repos (or with the opt-in): a private repo's titles can say more than a wall screen should
   const title = (p: GhPull) => (hide || !p.title ? '' : `: ${clip(p.title, 60)}`);
   for (const p of d.pulls) {
     if (p.merged_at) add(`pr:${p.number}:merged`, ms(p.merged_at), 'info', `${name} PR #${p.number} merged${title(p)}`);
     else if (p.state === 'closed')
-      add(`pr:${p.number}:closed`, ms(p.closed_at), 'info', `${name} PR #${p.number} closed${title(p)}`);
+      add(`pr:${p.number}:closed:${p.closed_at}`, ms(p.closed_at), 'info', `${name} PR #${p.number} closed${title(p)}`);
     else add(`pr:${p.number}:opened`, ms(p.created_at), 'info', `${name} PR #${p.number} opened${title(p)}`);
   }
   for (const r of d.releases) {
@@ -153,16 +160,30 @@ export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
   return out;
 }
 
+/** Bound on remembered keys (one poll lists at most ~70 per repo); the current poll's are always kept. */
+const MAX_SEEN = 5000;
+
 /**
  * New lines out of every repo's candidates. `seen` = keys already reported; undefined = first poll, which seeds only
  * the `seed` most recent candidates overall (everything else is marked seen so it never shows up later).
+ * Keys outlive the poll that saw them: a repo or endpoint that fails once contributes no candidates, and forgetting
+ * its keys would announce its whole history again when it recovers.
  */
 export function newGithubEvents(
   seen: Set<string> | undefined,
   cands: Candidate[],
   seed = 3,
 ): { events: NewEvent[]; seen: Set<string> } {
-  const next = new Set(cands.map((c) => c.key));
+  const next = new Set(seen);
+  for (const c of cands) {
+    next.delete(c.key); // re-added at the end: the oldest keys are the ones GitHub stopped listing longest ago
+    next.add(c.key);
+  }
+  let excess = next.size - Math.max(MAX_SEEN, cands.length);
+  for (const k of next) {
+    if (excess-- <= 0) break;
+    next.delete(k);
+  }
   const fresh = (seen ? cands.filter((c) => !seen.has(c.key)) : [...cands]).sort(
     (a, b) => (b.ev.ts ?? 0) - (a.ev.ts ?? 0),
   );

@@ -234,3 +234,72 @@ test('github: a repo configured in other casing keeps its last body when one pol
     s.restore();
   }
 });
+
+for (const [what, broken] of [
+  ['an endpoint', '/actions/runs'],
+  ['a whole repo', '/repos/example-owner/widget'],
+] as const) {
+  test(`github: ${what} that fails once does not repeat its history when it recovers`, async () => {
+    let fail = false;
+    const other = { ...fx('repo.json'), id: 2, name: 'other', full_name: 'example-owner/other' };
+    const s = stubFetch((url) =>
+      fail && url.includes(broken)
+        ? new Response('{}', { status: 500 })
+        : json(url.endsWith('/repos/example-owner/other') ? other : route(url)),
+    );
+    try {
+      const a = githubAdapter({
+        repos: 'example-owner/widget,example-owner/other',
+        token: '',
+        intervalMs: 1,
+        showPrivate: false,
+      });
+      const lines: NewEvent[] = [];
+      a.start?.((e) => lines.push(e));
+      const poll = () => a.poll(new AbortController().signal);
+      await poll();
+      lines.length = 0; // the first poll's seed
+      fail = true;
+      await poll();
+      fail = false;
+      await poll();
+      assert.deepEqual(
+        lines.map((e) => e.text),
+        [],
+      );
+    } finally {
+      s.restore();
+    }
+  });
+}
+
+test('github: remembered keys are bounded, dropping the ones not listed for longest', () => {
+  const cand = (n: number) => ({ key: `r:${n}`, ev: { source: 'github', text: `${n}`, ts: n } as NewEvent });
+  const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => cand(from + i));
+  let { seen } = newGithubEvents(undefined, range(0, 100));
+  for (let from = 100; from < 12_000; from += 100) seen = newGithubEvents(seen, [cand(0), ...range(from, 100)]).seen;
+  assert.equal(seen.size, 5000);
+  assert.ok(seen.has('r:0') && seen.has('r:11999') && !seen.has('r:1'));
+  // more than the bound in one poll: none of them may be forgotten, or they would repeat
+  const many = range(20_000, 6000);
+  const big = newGithubEvents(seen, many);
+  assert.deepEqual(newGithubEvents(big.seen, many).events, []);
+});
+
+test('github: a re-run (same run id) and a second close of a PR are news, not repeats', () => {
+  const run = { ...fx('runs.json').workflow_runs[0], id: 900, name: 'CI', head_branch: 'main', status: 'completed' };
+  const pr = { number: 77, title: 'Flaky', state: 'closed', created_at: '2026-12-13T10:00:00Z', merged_at: null };
+  const at = (runs: object[], pulls: object[]) =>
+    repoCandidates({ ...data(), runs, pulls, releases: [] } as Parameters<typeof repoCandidates>[0]);
+  const failed = { ...run, run_attempt: 1, conclusion: 'failure', updated_at: '2026-12-13T12:00:00Z' };
+  const passed = { ...run, run_attempt: 2, conclusion: 'success', updated_at: '2026-12-13T13:00:00Z' };
+  const first = at([failed], [{ ...pr, closed_at: '2026-12-13T12:30:00Z' }]);
+  const again = at([passed], [{ ...pr, closed_at: '2026-12-13T13:30:00Z' }]);
+  const a = newGithubEvents(undefined, first);
+  const b = newGithubEvents(a.seen, again);
+  assert.deepEqual(
+    b.events.map((e) => e.text),
+    ['widget CI: CI passed on main', 'widget PR #77 closed: Flaky'],
+  );
+  assert.deepEqual(newGithubEvents(b.seen, again).events, []);
+});
