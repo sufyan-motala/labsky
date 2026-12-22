@@ -35,6 +35,22 @@ test('shortHost: the address pattern is anchored and exact (mutation guards)', (
   assert.equal(shortHost('host-1.example'), 'host-1');
 });
 
+test('shortHost: an IPv6 literal with an embedded IPv4 part is kept whole', () => {
+  // documentation ranges (RFC 5737 / RFC 3849)
+  assert.equal(shortHost('::ffff:192.0.2.10'), '::ffff:192.0.2.10');
+  assert.equal(shortHost(' ::FFFF:192.0.2.10 '), '::ffff:192.0.2.10');
+  assert.equal(shortHost('2001:db8::198.51.100.7'), '2001:db8::198.51.100.7');
+  // two different machines must not collapse into one key
+  assert.notEqual(hostKey('::ffff:192.0.2.10'), hostKey('::ffff:192.0.2.11'));
+  assert.equal(hostKey('2001:db8::1'), 'host:2001:db8::1');
+});
+
+test('shortHost: a host:port (one colon) is a name, not an IPv6 literal', () => {
+  // Prometheus instance fallback when there is no nodename/host label
+  assert.equal(shortHost('nas.lan:9100'), 'nas');
+  assert.equal(hostKey('nas.lan:9100'), hostKey('NAS')); // still merges with Docker/Komodo
+});
+
 test('shortHost: names without a dot, empty and odd input', () => {
   assert.equal(shortHost('Pi'), 'pi');
   assert.equal(shortHost(''), '');
