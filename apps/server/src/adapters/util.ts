@@ -149,23 +149,29 @@ export const baseUrl = (url: string) => url.replace(/\/+$/, '');
 
 /** Network throughput the way routers and Grafana print it: bits per second, decimal prefixes. 1_250_000 B/s -> "10 Mb/s". */
 export function fmtBitRate(bytesPerSec: number): string {
-  const units = ['b', 'kb', 'Mb', 'Gb', 'Tb'];
-  let n = bytesPerSec * 8;
-  let i = 0;
-  while (n >= 1000 && i < units.length - 1) {
-    n /= 1000;
-    i++;
-  }
-  return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}/s`;
+  return `${scaled(bytesPerSec * 8, 1000, ['b', 'kb', 'Mb', 'Gb', 'Tb'])}/s`;
 }
 
 /** 4509715660 -> "4.2 GB". `k` = 1024 for files/rates, 1000 for drive capacities (as printed on the label). */
 export function fmtBytes(n: number, k = 1024): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  return scaled(n, k, ['B', 'KB', 'MB', 'GB', 'TB', 'PB']);
+}
+
+/** `n` in the largest unit below `base`, judged on the printed (rounded) digits: 1023.96 KB is "1.0 MB", not "1024 KB".
+ *  Same rule as scaled() in apps/web/src/format.ts (separate packages); keep the two in step. */
+function scaled(n: number, base: number, units: string[]): string {
   let i = 0;
-  while (n >= k && i < units.length - 1) {
-    n /= k;
+  while (n >= base && i < units.length - 1) {
+    n /= base;
     i++;
   }
-  return `${n.toFixed(n < 10 && i > 0 ? 1 : 0)} ${units[i]}`;
+  let s = digits(n, i);
+  if (i < units.length - 1 && Number(s) >= base) s = digits((n /= base), ++i);
+  return `${s} ${units[i]}`;
+}
+
+/** One decimal below 10, none in the base unit; 9.96 prints "10", never "10.0". */
+function digits(n: number, i: number): string {
+  const s = n.toFixed(i > 0 ? 1 : 0);
+  return i > 0 && Number(s) >= 10 ? n.toFixed(0) : s;
 }
