@@ -68,6 +68,9 @@ curl -fsS -X POST http://labsky.local:8080/api/agents \
 | `ttl` | seconds until it fades unless refreshed by posting again: 3 to 3600, default 300. |
 | `state` | optional: `idle`, `working` or `waiting`. See [Agent state](#agent-state). Works on permanent agents too (post just `name` and `state`). |
 
+Posting again for a live agent keeps the `parent` and `label` you leave out, so `{"name", "state"}` is enough to change
+its state. `"state": "idle"` without a `ttl` also leaves the fade-out time as it was.
+
 The response is returned after the body exists, so an event posted right afterwards can already point at it.
 `DELETE /api/agents/<name>` removes one now. At most 32 short-lived agents exist at once. Agents declared with
 `LABSKY_AGENTS` are permanent and cannot be replaced or removed this way. Events with an `actor` and a `target` that

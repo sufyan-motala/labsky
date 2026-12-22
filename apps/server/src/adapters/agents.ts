@@ -84,13 +84,15 @@ export class AgentRegistry {
       return { ok: false, error: 'state must be idle, working or waiting' };
     if (input.state !== undefined) this.setState(key, input.state as AgentState);
     if (this.fixed.some((f) => f.name.toLowerCase() === key)) return { ok: true, name }; // already permanent
-    let parent: string | undefined;
+    this.prune();
+    const live = this.dyn.get(key); // a re-post keeps what it leaves out (a state update sends only name and state)
+    let parent = live?.parent;
     if (input.parent !== undefined) {
       if (typeof input.parent !== 'string' || input.parent.length > 200)
         return { ok: false, error: 'parent must be a string of at most 200 characters' };
       parent = normaliseParent(input.parent.replace(LABEL_CONTROL, ' ').trim()) || undefined;
     }
-    let label: string | undefined;
+    let label = live?.label;
     if (input.label !== undefined) {
       if (typeof input.label !== 'string') return { ok: false, error: 'label must be a string' };
       label = input.label.replace(LABEL_CONTROL, ' ').trim().slice(0, 40) || undefined;
@@ -101,10 +103,11 @@ export class AgentRegistry {
         return { ok: false, error: 'ttl must be a number of seconds' };
       ttl = Math.min(3600, Math.max(3, input.ttl));
     }
-    this.prune();
-    if (!this.dyn.has(key) && this.dyn.size >= MAX_DYNAMIC_AGENTS)
+    if (!live && this.dyn.size >= MAX_DYNAMIC_AGENTS)
       return { ok: false, error: `at most ${MAX_DYNAMIC_AGENTS} short-lived agents at once` };
-    this.dyn.set(key, { ...(parent ? { parent } : {}), ...(label ? { label } : {}), expires: this.now() + ttl * 1000 });
+    // Going idle is not a sign of life: it must not stretch a finishing agent's short fade-out back to the default.
+    const expires = live && input.state === 'idle' && input.ttl === undefined ? live.expires : this.now() + ttl * 1000;
+    this.dyn.set(key, { ...(parent ? { parent } : {}), ...(label ? { label } : {}), expires });
     return { ok: true, name };
   }
 

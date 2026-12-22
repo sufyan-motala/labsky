@@ -70,3 +70,22 @@ test('agents: a short-lived agent keeps its state until it is removed', async ()
   reg.remove('sub1');
   assert.equal(reg.stateOf('sub1'), 'idle');
 });
+
+test('agents: a state-only post keeps the parent, label and fade-out of a short-lived agent', async () => {
+  let now = 1_000_000;
+  const reg = new AgentRegistry(parseAgents('jarvis'), () => now);
+  const sub = async () =>
+    (await agentsAdapter(reg).poll(AbortSignal.timeout(1000))).entities.find((e) => e.id === 'agent:sub1');
+
+  // the order the Hermes plugin sends: the body first, then {name, state}
+  reg.upsert({ name: 'sub1', parent: 'agent:jarvis', label: 'audit', ttl: 600 });
+  reg.upsert({ name: 'sub1', state: 'working' });
+  assert.deepEqual([(await sub())?.parent, (await sub())?.label], ['key:agent:jarvis', 'audit']);
+
+  // it finishes: a short linger, then idle; the idle post must not stretch the fade-out back to the default
+  reg.upsert({ name: 'sub1', parent: 'agent:jarvis', label: 'audit', ttl: 20 });
+  reg.upsert({ name: 'sub1', state: 'idle' });
+  assert.equal((await sub())?.label, 'audit');
+  now += 21_000;
+  assert.equal(await sub(), undefined, 'faded after its linger ttl');
+});
