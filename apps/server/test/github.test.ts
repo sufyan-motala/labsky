@@ -19,6 +19,12 @@ test('github: parseRepos accepts owner/repo, urls, dedupes, skips junk', () => {
   assert.deepEqual(parseRepos(''), []);
 });
 
+test('github: parseRepos dedupes case-insensitively (GitHub names are), keeping the first spelling', () => {
+  assert.deepEqual(parseRepos('Example-Owner/Widget,example-owner/widget,https://github.com/EXAMPLE-OWNER/WIDGET'), [
+    'Example-Owner/Widget',
+  ]);
+});
+
 test('github: repo entity is a weak service with metrics; failing default-branch run warns', () => {
   const e = mapRepo(data());
   assert.equal(e.id, 'github:example-owner/widget');
@@ -194,6 +200,36 @@ test('github: rate limited with nothing cached throws a clear error', async () =
   try {
     const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1, showPrivate: false });
     await assert.rejects(a.poll(new AbortController().signal), /rate limited/);
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: a repo configured in other casing keeps its last body when one poll fails', async () => {
+  // The entity id comes from the API's canonical full_name; the config may spell it differently (or name a renamed
+  // repo). A failing poll must still keep that repo's previous body rather than drop it.
+  let failWidget = false;
+  const other = { ...fx('repo.json'), id: 2, name: 'other', full_name: 'example-owner/other' };
+  const s = stubFetch((url) =>
+    url.includes('/other')
+      ? json(url.endsWith('/repos/example-owner/other') ? other : route(url))
+      : failWidget
+        ? new Response('{}', { status: 500 })
+        : json(route(url)),
+  );
+  try {
+    const a = githubAdapter({
+      repos: 'Example-Owner/Widget,example-owner/other',
+      token: '',
+      intervalMs: 1,
+      showPrivate: false,
+    });
+    const r1 = await a.poll(new AbortController().signal);
+    const ids1 = r1.entities.map((e) => e.id).sort();
+    assert.deepEqual(ids1, ['github:example-owner/other', 'github:example-owner/widget']);
+    failWidget = true;
+    const r2 = await a.poll(new AbortController().signal);
+    assert.deepEqual(r2.entities.map((e) => e.id).sort(), ids1);
   } finally {
     s.restore();
   }

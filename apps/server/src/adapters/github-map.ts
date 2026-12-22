@@ -44,7 +44,7 @@ export interface RepoData {
   releases: GhRelease[];
 }
 
-/** `owner/repo,owner/repo` -> unique valid names. Anything that is not `owner/repo` is skipped, not an error. */
+/** `owner/repo,owner/repo` -> unique (case-insensitively) valid names. Anything that is not `owner/repo` is skipped, not an error. */
 export function parseRepos(list: string): string[] {
   const out: string[] = [];
   for (const raw of list.split(',')) {
@@ -53,7 +53,9 @@ export function parseRepos(list: string): string[] {
       .replace(/^https?:\/\/github\.com\//i, '')
       .replace(/\.git$/, '')
       .replace(/\/+$/, '');
-    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) && !out.includes(r)) out.push(r);
+    // GitHub names are case-insensitive: two spellings would fetch one repo twice and emit the same entity id twice
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) && !out.some((o) => o.toLowerCase() === r.toLowerCase()))
+      out.push(r);
   }
   return out;
 }
