@@ -33,7 +33,9 @@ curl -fsS -X DELETE http://labsky.local:8080/api/showtime -H "Authorization: Bea
   only replaces metrics a body already has (plus streams and downloads on bodies named plex, sabnzbd, radarr, sonarr).
   Memory, disks and **temperatures are never faked**, so a real "running hot" warning stays true.
 - **Scenes in the activity log**, aimed at real bodies found by name (Plex, Radarr, Sonarr, SABnzbd, Seerr, Komodo,
-  Prometheus, Grafana, Home Assistant, Scrypted, the gateway, your GPU host...). Anything it cannot find is skipped.
+  Prometheus, Grafana, Home Assistant, Scrypted, the gateway, your GPU host...). Anything it cannot find is skipped,
+  and so is anything that is down, unknown or fed by a failing source: a dead radarr gets no scene, and no beam or line
+  claims activity on a dimmed body.
   A request that flows through Seerr, Radarr, SABnzbd and ends as "new movie added to Plex"; streams that start,
   buffer and end, with a hardware transcode beam to the GPU; WAN, GPU and DNS surges; a deploy; a slow probe that
   recovers; a camera motion event; a backup.
