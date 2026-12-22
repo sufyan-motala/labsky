@@ -242,12 +242,15 @@ export class History {
     const oldest = this.segments[0]?.t0;
     if (oldest === undefined) return null;
     const newest = this.lastTime();
-    let from = Math.max(q.from ?? now - this.windowMs, oldest);
-    let to = Math.min(q.to ?? now, now);
+    // A NaN/Infinity field means "default": NaN would never satisfy `c >= to` (the frame loop spins forever) and an
+    // infinite value would reach the JSON response as null. HTTP input is already finite (parseWhen/parseSpan); this guards direct callers.
+    const fin = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined);
+    let from = Math.max(fin(q.from) ?? now - this.windowMs, oldest);
+    let to = Math.min(fin(q.to) ?? now, now);
     if (to < from) to = from;
     if (from > newest) from = newest;
     const span = to - from;
-    const step = Math.max(1000, q.step ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
+    const step = Math.max(1000, fin(q.step) ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
 
     // Walk every frame in time order; `at` = state after all frames with t <= clock.
     let si = 0;

@@ -106,6 +106,27 @@ test('step coalesces frames and keeps the final state', () => {
   assert.equal(last(coarse), last(fine));
 });
 
+test('query treats NaN/Infinity fields as defaults instead of looping forever', () => {
+  const r = rig();
+  r.h.record(snap([ent('a', 0.1)]));
+  for (let i = 1; i <= 4; i++) {
+    r.tick(30_000);
+    r.h.record(snap([ent('a', 0.1 + i * 0.1)]));
+  }
+  const def = r.h.query()!;
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    for (const q of [{ from: bad }, { to: bad }, { step: bad }]) {
+      const res = r.h.query(q)!;
+      assert.deepEqual(
+        res,
+        def,
+        JSON.stringify(q, (_, v) => String(v)),
+      );
+      assert.ok(Number.isFinite(res.from) && Number.isFinite(res.to) && Number.isFinite(res.step));
+    }
+  }
+});
+
 test('ring is bounded by hours: old segments are evicted, window stays covered', () => {
   const r = rig({ hours: 1, segmentMs: 600_000 });
   for (let i = 0; i < 400; i++) {
