@@ -25,6 +25,12 @@ people walk past, and it also works in a normal desktop browser.
 
 <p align="center"><img src="docs/screenshots/demo-portrait.png" alt="labsky on a half-width kiosk pane (synthetic lab)" width="420"></p>
 
+### 2D view (`?view=2d`)
+
+![labsky in 2D view (synthetic lab), landscape: the same sky seen from straight above](docs/screenshots/demo-2d-landscape.png)
+
+<p align="center"><img src="docs/screenshots/demo-2d-portrait.png" alt="labsky 2D view on a half-width kiosk pane (synthetic lab)" width="420"></p>
+
 ## Quick start
 
 Try it with a synthetic lab:
