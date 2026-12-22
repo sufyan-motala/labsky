@@ -45,6 +45,12 @@ test('shortHost: an IPv6 literal with an embedded IPv4 part is kept whole', () =
   assert.equal(hostKey('2001:db8::1'), 'host:2001:db8::1');
 });
 
+test('shortHost: a host:port (one colon) is a name, not an IPv6 literal', () => {
+  // Prometheus instance fallback when there is no nodename/host label
+  assert.equal(shortHost('nas.lan:9100'), 'nas');
+  assert.equal(hostKey('nas.lan:9100'), hostKey('NAS')); // still merges with Docker/Komodo
+});
+
 test('shortHost: names without a dot, empty and odd input', () => {
   assert.equal(shortHost('Pi'), 'pi');
   assert.equal(shortHost(''), '');
