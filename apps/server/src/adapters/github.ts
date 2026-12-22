@@ -40,6 +40,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   const cache = new Map<string, { etag: string; body: unknown }>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
+  /** configured name -> the entity id its last successful fetch produced */
+  const idOf = new Map<string, string>();
 
   const headers = (etag?: string): Record<string, string> => ({
     accept: 'application/vnd.github+json',
@@ -127,7 +129,9 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       const errors: string[] = [];
       results.forEach((r, i) => {
         if (r.status === 'fulfilled') {
-          entities.push(mapRepo(r.value));
+          const e = mapRepo(r.value);
+          idOf.set(repos[i], e.id);
+          entities.push(e);
           cands.push(...repoCandidates(r.value, { showPrivate: cfg.showPrivate }));
         } else {
           errors.push(`${repos[i]}: ${(r.reason as Error).message}`);
@@ -138,9 +142,11 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       seen = r.seen;
       for (const ev of r.events) emit?.(ev);
       // a repo that failed this time keeps its previous body rather than vanishing
+      // (matched by the id that repo last produced: ids use GitHub's canonical full_name, which can differ from the
+      // configured spelling in case or after a rename)
       const have = new Set(entities.map((e) => e.id));
-      for (const old of lastGood?.entities ?? [])
-        if (!have.has(old.id) && repos.some((n) => old.id === `github:${n}`)) entities.push(old);
+      const failed = new Set(repos.filter((_, i) => results[i].status === 'rejected').map((n) => idOf.get(n)));
+      for (const old of lastGood?.entities ?? []) if (!have.has(old.id) && failed.has(old.id)) entities.push(old);
       lastGood = { entities };
       return lastGood;
     },
