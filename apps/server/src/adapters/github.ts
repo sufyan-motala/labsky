@@ -70,8 +70,12 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     }
     if (res.status === 403 || res.status === 429) {
       const retry = Number(res.headers.get('retry-after'));
-      const limited = remaining === 0 || res.status === 429 || Number.isFinite(retry);
-      await res.body?.cancel();
+      // a missing header reads as 0: without the check every 403 (say, a token without Actions access) would pass for
+      // a rate limit, which stops all repos instead of this one request
+      const none = res.headers.get('x-ratelimit-remaining') !== null && remaining === 0;
+      // a secondary limit may carry no header at all, only a message saying so
+      const says = /rate limit/i.test(await res.text().catch(() => ''));
+      const limited = none || says || res.status === 429 || res.headers.get('retry-after') !== null;
       if (limited) {
         const until = retry > 0 ? Date.now() + retry * 1000 : resetAt;
         backoffUntil = Math.max(backoffUntil, until);

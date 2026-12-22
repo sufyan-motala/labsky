@@ -205,6 +205,60 @@ test('github: rate limited with nothing cached throws a clear error', async () =
   }
 });
 
+for (const [what, forbidden, ids] of [
+  ['an endpoint', '/widget/actions/runs', ['github:example-owner/other', 'github:example-owner/widget']],
+  ['a repo', '/repos/example-owner/widget', ['github:example-owner/other']],
+] as const) {
+  test(`github: a 403 on ${what} that is not a rate limit leaves the rest alone`, async () => {
+    const other = { ...fx('repo.json'), id: 2, name: 'other', full_name: 'example-owner/other' };
+    const s = stubFetch((url) =>
+      url.includes(forbidden)
+        ? new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '4000' } })
+        : json(url.endsWith('/repos/example-owner/other') ? other : route(url)),
+    );
+    try {
+      const a = githubAdapter({
+        repos: 'example-owner/widget,example-owner/other',
+        token: 'tok',
+        intervalMs: 1,
+        showPrivate: false,
+      });
+      const poll = () => a.poll(new AbortController().signal);
+      assert.deepEqual((await poll()).entities.map((e) => e.id).sort(), ids);
+      const n = s.urls.length;
+      await poll();
+      assert.ok(s.urls.length > n, 'no back-off');
+    } finally {
+      s.restore();
+    }
+  });
+}
+
+for (const [what, body, extra] of [
+  ['Retry-After', '{}', { 'retry-after': '60' }],
+  ['only a message', '{"message":"You have exceeded a secondary rate limit."}', {}],
+] as const) {
+  test(`github: a secondary limit (403 with ${what}) keeps last good and backs off`, async () => {
+    let limited = false;
+    const s = stubFetch((url) =>
+      limited && url.includes('/actions/runs')
+        ? new Response(body, { status: 403, headers: { 'x-ratelimit-remaining': '4000', ...extra } })
+        : json(route(url)),
+    );
+    try {
+      const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1, showPrivate: false });
+      const first = await a.poll(new AbortController().signal);
+      limited = true;
+      assert.deepEqual(await a.poll(new AbortController().signal), first);
+      const n = s.urls.length;
+      await a.poll(new AbortController().signal);
+      assert.equal(s.urls.length, n, 'no requests while backing off');
+    } finally {
+      s.restore();
+    }
+  });
+}
+
 test('github: a repo configured in other casing keeps its last body when one poll fails', async () => {
   // The entity id comes from the API's canonical full_name; the config may spell it differently (or name a renamed
   // repo). A failing poll must still keep that repo's previous body rather than drop it.
