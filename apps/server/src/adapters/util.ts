@@ -157,7 +157,8 @@ export function fmtBytes(n: number, k = 1024): string {
   return scaled(n, k, ['B', 'KB', 'MB', 'GB', 'TB', 'PB']);
 }
 
-/** `n` in the largest unit below `base`, judged on the printed (rounded) digits: 1023.96 KB is "1.0 MB", not "1024 KB". */
+/** `n` in the largest unit below `base`, judged on the printed (rounded) digits: 1023.96 KB is "1.0 MB", not "1024 KB".
+ *  Same rule as scaled() in apps/web/src/format.ts (separate packages); keep the two in step. */
 function scaled(n: number, base: number, units: string[]): string {
   let i = 0;
   while (n >= base && i < units.length - 1) {
