@@ -117,7 +117,11 @@ test('query treats NaN/Infinity fields as defaults instead of looping forever', 
   for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
     for (const q of [{ from: bad }, { to: bad }, { step: bad }]) {
       const res = r.h.query(q)!;
-      assert.deepEqual(res, def, JSON.stringify(q, (_, v) => String(v)));
+      assert.deepEqual(
+        res,
+        def,
+        JSON.stringify(q, (_, v) => String(v)),
+      );
       assert.ok(Number.isFinite(res.from) && Number.isFinite(res.to) && Number.isFinite(res.step));
     }
   }
