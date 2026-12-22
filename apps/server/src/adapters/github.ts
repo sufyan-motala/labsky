@@ -37,6 +37,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   const repos = parseRepos(cfg.repos);
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
+  /** when GitHub first answered, by its own clock: compared with its timestamps, so the host's clock may be off */
+  let since: number | undefined;
   const cache = new Map<string, { etag: string; body: unknown }>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
@@ -55,6 +57,9 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   async function get<T>(path: string, signal: AbortSignal): Promise<T> {
     const hit = cache.get(path);
     const res = await request(`${apiBase}${path}`, signal, 'github', { headers: headers(hit?.etag) });
+    // whole seconds, like the timestamps it is compared with
+    const date = Date.parse(res.headers.get('date') ?? '');
+    since ??= Number.isFinite(date) ? date : Math.floor(Date.now() / 1000) * 1000;
     const remaining = Number(res.headers.get('x-ratelimit-remaining'));
     const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
     const resetAt = Number.isFinite(reset) && reset > Date.now() ? reset : Date.now() + 60_000;
@@ -138,7 +143,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         }
       });
       if (!entities.length) throw new Error(errors[0]);
-      const r = newGithubEvents(seen, cands);
+      const r = newGithubEvents(seen, cands, since);
       seen = r.seen;
       for (const ev of r.events) emit?.(ev);
       // a repo that failed this time keeps its previous body rather than vanishing

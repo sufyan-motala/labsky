@@ -273,6 +273,100 @@ for (const [what, broken] of [
   });
 }
 
+for (const [what, broken] of [
+  ['an endpoint', '/repos/example-owner/widget/actions/runs'],
+  ['a whole repo', '/repos/example-owner/widget'],
+] as const) {
+  test(`github: ${what} that fails on the first poll recovers with its news, not its history`, async () => {
+    let fail = true;
+    let runs = fx('runs.json').workflow_runs;
+    const other = { ...fx('repo.json'), id: 2, name: 'other', full_name: 'example-owner/other' };
+    const s = stubFetch((url) => {
+      if (fail && url.includes(broken)) return new Response('{}', { status: 500 });
+      if (url.includes('/widget/actions/runs')) return json({ workflow_runs: runs });
+      return json(url.endsWith('/repos/example-owner/other') ? other : route(url));
+    });
+    try {
+      const a = githubAdapter({
+        repos: 'example-owner/widget,example-owner/other',
+        token: '',
+        intervalMs: 1,
+        showPrivate: false,
+      });
+      const lines: NewEvent[] = [];
+      a.start?.((e) => lines.push(e));
+      const poll = () => a.poll(new AbortController().signal);
+      await poll();
+      assert.equal(lines.length, 3);
+      lines.length = 0; // the first poll's seed
+      // finished while it was still failing: this one is news
+      const updated_at = new Date(Date.now() + 1000).toISOString();
+      runs = [
+        { ...runs[0], id: 900, name: 'Nightly', status: 'completed', conclusion: 'success', updated_at },
+        ...runs,
+      ];
+      fail = false;
+      await poll();
+      assert.equal(lines.length, 1);
+      assert.match(lines[0].text, /^widget CI: Nightly passed/);
+    } finally {
+      s.restore();
+    }
+  });
+}
+
+test("github: what counts as history goes by GitHub's clock, from its first answer", async () => {
+  // The host runs 10 min fast. Every repo fails at first; one recovers on the second poll, the other on the third.
+  const t0 = Math.floor(Date.now() / 1000) * 1000 - 600_000;
+  const at = (s: number) => new Date(t0 + s * 1000).toISOString();
+  const run = (id: number, name: string, updated_at: string) => ({
+    ...fx('runs.json').workflow_runs[0],
+    id,
+    name,
+    status: 'completed',
+    conclusion: 'success',
+    updated_at,
+  });
+  let now = 0;
+  const down = new Set(['widget', 'other']);
+  const s = stubFetch((url) => {
+    const name = url.includes('/other') ? 'other' : 'widget';
+    const date = new Date(t0 + now * 1000).toUTCString();
+    if (down.has(name)) return new Response('{}', { status: 500, headers: { date } });
+    if (url.includes('/actions/runs'))
+      return json(
+        { workflow_runs: name === 'widget' ? [run(1, 'Before', at(-1)), run(2, 'Outage', at(0))] : [] },
+        { date },
+      );
+    if (url.includes('/pulls') || url.includes('/releases')) return json([], { date });
+    return json({ ...fx('repo.json'), name, full_name: `example-owner/${name}` }, { date });
+  });
+  try {
+    const a = githubAdapter({
+      repos: 'example-owner/widget,example-owner/other',
+      token: '',
+      intervalMs: 1,
+      showPrivate: false,
+    });
+    const lines: NewEvent[] = [];
+    a.start?.((e) => lines.push(e));
+    const poll = () => a.poll(new AbortController().signal);
+    await assert.rejects(poll());
+    now = 120;
+    down.delete('other');
+    await poll();
+    now = 240;
+    down.delete('widget');
+    await poll();
+    assert.deepEqual(
+      lines.map((e) => e.text.split(' passed')[0]),
+      ['widget CI: Outage'],
+    );
+  } finally {
+    s.restore();
+  }
+});
+
 test('github: remembered keys are bounded, dropping the ones not listed for longest', () => {
   const cand = (n: number) => ({ key: `r:${n}`, ev: { source: 'github', text: `${n}`, ts: n } as NewEvent });
   const range = (from: number, n: number) => Array.from({ length: n }, (_, i) => cand(from + i));
