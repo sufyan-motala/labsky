@@ -168,10 +168,13 @@ const MAX_SEEN = 5000;
  * the `seed` most recent candidates overall (everything else is marked seen so it never shows up later).
  * Keys outlive the poll that saw them: a repo or endpoint that fails once contributes no candidates, and forgetting
  * its keys would announce its whole history again when it recovers.
+ * `since` = when GitHub first answered (its clock). Anything older that shows up later is history, not news: a repo
+ * or endpoint that failed on the first poll was never seeded, and an old PR re-enters the list when someone comments.
  */
 export function newGithubEvents(
   seen: Set<string> | undefined,
   cands: Candidate[],
+  since = 0,
   seed = 3,
 ): { events: NewEvent[]; seen: Set<string> } {
   const next = new Set(seen);
@@ -184,7 +187,7 @@ export function newGithubEvents(
     if (excess-- <= 0) break;
     next.delete(k);
   }
-  const fresh = (seen ? cands.filter((c) => !seen.has(c.key)) : [...cands]).sort(
+  const fresh = (seen ? cands.filter((c) => !seen.has(c.key) && (c.ev.ts ?? 0) >= since) : [...cands]).sort(
     (a, b) => (b.ev.ts ?? 0) - (a.ev.ts ?? 0),
   );
   if (!seen) fresh.splice(seed);
