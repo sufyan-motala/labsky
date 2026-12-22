@@ -18,6 +18,7 @@ people walk past, and it also works in a normal desktop browser.
 - **Read-only.** labsky only looks. It has no buttons that change anything, and never will.
 - **Zero config to start.** Point it at a Docker host (or nothing at all, with `DEMO=1`) and it already looks full.
 - **Gets richer the more you feed it.** Each extra source adds bodies, metrics and events to the same sky.
+- **3D or 2D.** Add `?view=2d` for a fixed top-down map of the same sky.
 - **Light.** One small Node process; the page runs at 60 fps on a 2015-era Pentium kiosk with Intel graphics.
 
 ![labsky in demo mode (synthetic lab), landscape: crew strip bottom left, agent beams, afterglow embers](docs/screenshots/demo-landscape.png)
@@ -303,6 +304,8 @@ gives a full-screen labsky with no browser bar. It is the same live page; there 
 - Run Chromium full screen with no browser UI:
   `chromium --kiosk --noerrdialogs --disable-infobars --check-for-update-interval=31536000 http://labsky.local:8080`
 - URL parameters:
+  - `?view=2d` looks straight down and stops the slow orbit, so the sky reads like a map. Bodies, links, effects and
+    spotlights are the same; the default is the 3D view.
   - `?quality=low` or `?quality=high` overrides the automatic quality level (`low` for weak integrated GPUs).
   - `?fps=30` caps the frame rate, which halves GPU load and heat on small machines. To set it for every screen at once, use `LABSKY_FPS=30` in the compose file (the page picks it up on its next load).
   - `?debug=fps` shows the frame-rate chip in the header; `?debug` or `?debug=verbose` adds frame-time percentiles, hitches, tier, draw calls and the GPU name; `?debug=off` hides an overlay set by `LABSKY_DEBUG`. It works with `?fps=` caps: the readout shows the cap and the rate actually achieved.

@@ -19,6 +19,8 @@ import {
   smoothstep,
   spotDistance,
   spotLength,
+  TOP_AZ,
+  TOP_ELEV,
   zoomFit,
   zwStep,
 } from '../src/scene/camera.ts';
@@ -142,4 +144,11 @@ test('elevFit tilts towards the spare axis within -0.25..0.7', () => {
   near(elevFit(0, 0.5, 1), 0.3);
   assert.equal(elevFit(0.69, 1, 1), 0.7);
   assert.equal(elevFit(-0.2, -1, 1), -0.25);
+});
+
+test('2d view looks straight down with world +x to screen right', () => {
+  const d = overviewDir(TOP_AZ, TOP_ELEV, new Vector3());
+  assert.ok(d.y > 0.999999);
+  const right = new Vector3(0, 1, 0).cross(d).normalize();
+  near(right.x, 1);
 });

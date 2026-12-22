@@ -114,6 +114,7 @@ if (params.get('scene') !== '0' && webgl2()) {
         q: params.get('q') ?? store.display.q ?? null,
         qmax: params.get('qmax') ?? store.display.qmax ?? null,
         fps: Number(params.get('fps')) || store.display.fps || 0,
+        view: params.get('view'),
         debug: params.get('debug'),
         debugDefault: store.display.debug ?? null,
       }),

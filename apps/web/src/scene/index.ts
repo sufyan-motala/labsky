@@ -22,6 +22,7 @@ export interface SceneOptions {
   q: string | null; // '0'..'4' fixed tier, 'auto' / null = capability guess + runtime governor
   qmax: string | null; // highest tier the governor may use
   fps: number; // 0 = uncapped
+  view: string | null; // '2d' = fixed top-down camera
   debug: string | null; // raw ?debug value (null = parameter absent): the frame-rate overlay, see overlay.ts
   debugDefault: string | null; // LABSKY_DEBUG from the server
 }
@@ -53,7 +54,7 @@ export function start(o: SceneOptions): void {
     lay: { top: 80, term: { l: 0, t: 0, r: 0, b: 0 }, portrait: false },
   };
 
-  const dir = new Director(ctx, motion, reduced);
+  const dir = new Director(ctx, motion, reduced, o.view === '2d');
   const labels = new Labels(ctx, dir);
   // The rig and the loop call into each other (a tier change rebuilds the universe), so the rig gets late-bound hooks.
   let loop: FrameLoop | null = null;

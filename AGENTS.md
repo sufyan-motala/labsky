@@ -1,7 +1,7 @@
 # labsky: notes for agents and contributors
 
 labsky is a self-hosted, read-only "living galaxy" dashboard for any homelab. Data sources (adapters) report entities;
-the browser draws them as a 3D universe with a scrolling activity terminal. It is built for a wall/kiosk screen
+the browser draws them as a 3D universe (or top-down with `?view=2d`) with a scrolling activity terminal. It is built for a wall/kiosk screen
 that people walk past, and must also look good on a desktop browser.
 
 ## Non-negotiables

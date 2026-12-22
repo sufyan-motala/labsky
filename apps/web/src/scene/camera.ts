@@ -55,6 +55,11 @@ export function logLerp(a: number, b: number, k: number): number {
 /** Overview elevation: the base angle, the solver's tilt and a slow sway. */
 export const overviewElev = (elev: number, t: number): number => 0.58 + elev + Math.sin(t * 0.045) * 0.08;
 
+/** `?view=2d`: straight down. A hair off vertical, so lookAt() and the spotlight's screen axes stay defined. */
+export const TOP_ELEV = Math.PI / 2 - 0.001;
+/** `?view=2d`: fixed azimuth, so world +x stays screen right. */
+export const TOP_AZ = Math.PI / 2;
+
 /** Unit vector from the target to the camera for azimuth `az`, elevation `e`. */
 export function overviewDir(az: number, e: number, out: Vector3): Vector3 {
   return out.set(Math.cos(az) * Math.cos(e), Math.sin(e), Math.sin(az) * Math.cos(e));
@@ -183,7 +188,11 @@ export class Director {
   private readonly motion: number;
   private readonly reduced: boolean;
 
-  constructor(ctx: SceneCtx, motion: number, reduced: boolean) {
+  private readonly topDown: boolean;
+
+  constructor(ctx: SceneCtx, motion: number, reduced: boolean, topDown = false) {
+    this.topDown = topDown;
+    if (topDown) this.az = TOP_AZ;
     this.ctx = ctx;
     this.motion = motion;
     this.reduced = reduced;
@@ -330,10 +339,10 @@ export class Director {
     const { uni, camera, hud } = this.ctx;
     const { cur, want, fit } = this;
     this.schedule(dt);
-    this.az += dt * this.motion * ORBIT;
+    if (!this.topDown) this.az += dt * this.motion * ORBIT;
     const spotting = this.spotting;
     // Overview pose: slow orbit, gentle elevation sway; the framing solver keeps it filling the frame.
-    const e = overviewElev(fit.elev, t);
+    const e = this.topDown ? TOP_ELEV : overviewElev(fit.elev, t);
     overviewDir(this.az, e, want.dir);
     const ovDist = this.overviewDist(e) * fit.mul;
     if (spotting) {
