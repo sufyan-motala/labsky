@@ -33,7 +33,8 @@ export function wikilinks(text: string): string[] {
   const out: string[] = [];
   for (const m of body.matchAll(/!?\[\[([^\]\n]+)\]\]/g)) {
     let t = m[1];
-    t = t.split('|')[0].split('#')[0].trim();
+    // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
+    t = t.split(/\\?\|/)[0].split('#')[0].trim();
     if (t.includes('/')) t = t.slice(t.lastIndexOf('/') + 1);
     if (t) out.push(t.toLowerCase());
   }
