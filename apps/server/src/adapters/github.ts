@@ -55,7 +55,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   let lastGood: PollResult | undefined;
   // below the poller's cut-off (min of the interval and 15s), which discards the whole poll: a hanging request has to
   // fail here for old answers to be dropped
-  const deadlineMs = Math.max(1000, Math.min(cfg.intervalMs, 15_000) - 500);
+  const deadlineMs = Math.floor(Math.max(1000, Math.min(cfg.intervalMs, 15_000) - 500));
   /** configured name -> the entity id its last successful fetch produced */
   const idOf = new Map<string, string>();
   /** entity id -> when GitHub gave the oldest answer it is built from */
