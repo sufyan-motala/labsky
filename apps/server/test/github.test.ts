@@ -234,6 +234,54 @@ for (const [what, forbidden, ids] of [
   });
 }
 
+test('github: an endpoint that never answers reads as unknown, and is logged once per outage', async (ctx) => {
+  const warn = ctx.mock.method(console, 'warn', () => {});
+  let fail = true;
+  const s = stubFetch((url) =>
+    fail && /actions\/runs|state=open/.test(url)
+      ? new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '4000' } })
+      : json(route(url)),
+  );
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'sekrit', intervalMs: 1, showPrivate: false });
+    const poll = async () => (await a.poll(new AbortController().signal)).entities[0];
+    let e = await poll();
+    assert.equal(e.detail, 'CI unknown · PRs unknown');
+    assert.deepEqual(Object.keys(e.metrics ?? {}), ['stars']);
+    await poll();
+    const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+    assert.equal(lines.length, 2, 'one line per endpoint, not per poll');
+    assert.match(lines.join(), /widget\/actions\/runs failed: .*403/);
+    assert.doesNotMatch(lines.join(), /sekrit/);
+    fail = false;
+    e = await poll();
+    assert.equal(e.metrics?.openPrs, 1);
+    assert.equal(typeof e.metrics?.failingRuns, 'number');
+    fail = true;
+    await poll();
+    assert.equal(warn.mock.callCount(), 4, 'a new outage is logged again');
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: a failing-CI warning survives a failed runs request', async (ctx) => {
+  ctx.mock.method(console, 'warn', () => {});
+  let fail = false;
+  const s = stubFetch((url) =>
+    fail && url.includes('/actions/runs') ? new Response('{}', { status: 502 }) : json(route(url)),
+  );
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 1, showPrivate: false });
+    const first = await a.poll(new AbortController().signal);
+    assert.equal(first.entities[0].status, 'warn');
+    fail = true;
+    assert.deepEqual(await a.poll(new AbortController().signal), first);
+  } finally {
+    s.restore();
+  }
+});
+
 for (const [what, body, extra] of [
   ['Retry-After', '{}', { 'retry-after': '60' }],
   ['only a message', '{"message":"You have exceeded a secondary rate limit."}', {}],

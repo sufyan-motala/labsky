@@ -40,8 +40,9 @@ export interface GhRelease {
 
 export interface RepoData {
   repo: GhRepo;
-  runs: GhRun[];
-  openPrs: number;
+  /** undefined: GitHub never answered (no Actions access, say), which is not the same as none */
+  runs?: GhRun[];
+  openPrs?: number;
   pulls: GhPull[];
   releases: GhRelease[];
 }
@@ -88,12 +89,13 @@ export interface MapOpts {
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
-  const latest = latestPerWorkflow(d.runs, d.repo.default_branch);
+  const latest = latestPerWorkflow(d.runs ?? [], d.repo.default_branch);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
   else if (latest.length) parts.push('CI passing');
-  parts.push(`${d.openPrs} open PR${d.openPrs === 1 ? '' : 's'}`);
+  else if (!d.runs) parts.push('CI unknown');
+  parts.push(d.openPrs === undefined ? 'PRs unknown' : `${d.openPrs} open PR${d.openPrs === 1 ? '' : 's'}`);
   return {
     id: repoId(d.repo.full_name),
     kind: 'service',
@@ -104,7 +106,12 @@ export function mapRepo(d: RepoData): Entity {
     keys: [`app:github-${d.repo.full_name.toLowerCase()}`],
     weak: true,
     category: 'infra',
-    metrics: { openPrs: d.openPrs, failingRuns: failing, stars: d.repo.stargazers_count ?? 0 },
+    // left out when GitHub never answered: 0 would read as healthy
+    metrics: {
+      ...(d.openPrs !== undefined && { openPrs: d.openPrs }),
+      ...(d.runs && { failingRuns: failing }),
+      stars: d.repo.stargazers_count ?? 0,
+    },
     detail: parts.join(' · '),
   };
 }
@@ -127,7 +134,7 @@ export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
     if (Number.isFinite(ts))
       out.push({ key: `${d.repo.full_name}:${key}`, ev: { source: 'github', level, text, target: id, ts } });
   };
-  for (const r of d.runs) {
+  for (const r of d.runs ?? []) {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     const ok = r.conclusion === 'success';
     const wf = hide ? 'workflow' : (r.name ?? 'workflow');
