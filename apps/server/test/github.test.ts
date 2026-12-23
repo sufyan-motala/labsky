@@ -606,10 +606,12 @@ test('github: a cached part does not get a second hour when the whole repo then 
 
 test('github: hanging requests end before the poller cuts the poll off, so old answers still expire', async (ctx) => {
   ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+  const warn = ctx.mock.method(console, 'warn', () => {});
   let hang = false;
+  let only = /./;
   const real = globalThis.fetch;
   globalThis.fetch = ((url: string, init: RequestInit) =>
-    hang
+    hang && only.test(url)
       ? new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)))
       : Promise.resolve(json(route(url)))) as typeof fetch;
   try {
@@ -623,6 +625,10 @@ test('github: hanging requests end before the poller cuts the poll off, so old a
     const alive = setInterval(() => {}, 100);
     try {
       assert.equal(await poll(), 'CI unknown · PRs unknown');
+      // a hanging sub-request succeeds as a poll, so the log is the only sign of it
+      only = /actions\/runs/;
+      assert.equal(await poll(), 'CI unknown · 1 open PR');
+      assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /actions\/runs failed/);
     } finally {
       clearInterval(alive);
     }

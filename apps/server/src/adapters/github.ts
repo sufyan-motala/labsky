@@ -55,7 +55,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   let lastGood: PollResult | undefined;
   // below the poller's cut-off (min of the interval and 15s), which discards the whole poll: a hanging request has to
   // fail here for old answers to be dropped
-  const deadlineMs = Math.max(1000, Math.min(cfg.intervalMs, 15_000) * 0.8);
+  const deadlineMs = Math.max(1000, Math.min(cfg.intervalMs, 15_000) - 500);
   /** configured name -> the entity id its last successful fetch produced */
   const idOf = new Map<string, string>();
   /** entity id -> when GitHub gave the oldest answer it is built from */
@@ -112,7 +112,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     try {
       body = await res.json();
     } catch {
-      throw new Error('github: response is not JSON');
+      throw new Error(signal.aborted ? 'github: timed out' : 'github: response is not JSON');
     }
     const etag = res.headers.get('etag');
     if (etag) cache.set(path, { etag, body, at: Date.now() });
@@ -120,7 +120,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     return body as T;
   }
 
-  async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData & { at: number }> {
+  async function oneRepo(full: string, signal: AbortSignal, poll: AbortSignal): Promise<RepoData & { at: number }> {
     const repo = await get<GhRepo>(`/repos/${full}`, signal);
     // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs.
     // A failing one keeps its last answer for a while; undefined = no usable answer, so the map can say "unknown", not "none".
@@ -131,8 +131,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         return body;
       } catch (e) {
         if (e instanceof RateLimited) throw e;
-        // once per outage; an aborted poll is reported by the poller
-        if (!signal.aborted && !failing.has(path)) {
+        // once per outage; a poll the poller cut off is reported there (our own deadline is not: log that here)
+        if (!poll.aborted && !failing.has(path)) {
           failing.add(path);
           console.warn(`[github] ${path.split('?')[0]} failed: ${(e as Error).message}`);
         }
@@ -170,7 +170,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       const held = (prev: PollResult) => ({ entities: prev.entities.map((e) => aged(e, okAt.get(e.id) ?? 0)) });
       if (Date.now() < backoffUntil && lastGood) return held(lastGood);
       const bounded = AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]);
-      const results = await Promise.allSettled(repos.map((r) => oneRepo(r, bounded)));
+      const results = await Promise.allSettled(repos.map((r) => oneRepo(r, bounded, signal)));
       const limited = results.find((r) => r.status === 'rejected' && r.reason instanceof RateLimited);
       if (limited) {
         // keep what we had; with nothing yet, say so (the poller shows the error and retries)
