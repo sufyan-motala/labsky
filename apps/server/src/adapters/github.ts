@@ -23,8 +23,15 @@ import {
 const API = 'https://api.github.com';
 /** Stop fetching when this few requests remain in the window. */
 const LOW_WATER = 5;
-/** How long a failing request may keep showing its last answer: access may be gone, and "CI passing" untrue. */
+/** How old an answer may get and still be shown: access may be gone, and "CI passing" untrue. */
 const MAX_STALE_MS = 60 * 60_000;
+
+/** A kept entity whose oldest answer is from `at`: past the limit it claims nothing about CI or PRs. */
+function aged(e: Entity, at: number): Entity {
+  if (Date.now() - at <= MAX_STALE_MS) return e;
+  const metrics = { stars: e.metrics?.stars ?? 0 };
+  return { ...e, status: 'unknown', metrics, detail: 'CI unknown · PRs unknown' };
+}
 
 /** The request failed because of the rate limit (not a real error): the caller backs off. */
 class RateLimited extends Error {
@@ -46,9 +53,12 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   const failing = new Set<string>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
+  // below the poller's cut-off (min of the interval and 15s), which discards the whole poll: a hanging request has to
+  // fail here for old answers to be dropped
+  const deadlineMs = Math.max(1000, Math.min(cfg.intervalMs, 15_000) * 0.8);
   /** configured name -> the entity id its last successful fetch produced */
   const idOf = new Map<string, string>();
-  /** entity id -> when its repo was last fetched */
+  /** entity id -> when GitHub gave the oldest answer it is built from */
   const okAt = new Map<string, number>();
 
   const headers = (etag?: string): Record<string, string> => ({
@@ -106,10 +116,11 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     }
     const etag = res.headers.get('etag');
     if (etag) cache.set(path, { etag, body, at: Date.now() });
+    else cache.delete(path);
     return body as T;
   }
 
-  async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData> {
+  async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData & { at: number }> {
     const repo = await get<GhRepo>(`/repos/${full}`, signal);
     // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs.
     // A failing one keeps its last answer for a while; undefined = no usable answer, so the map can say "unknown", not "none".
@@ -129,13 +140,18 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         return hit && Date.now() - hit.at <= MAX_STALE_MS ? (hit.body as T) : undefined;
       }
     };
+    const runsPath = `/repos/${full}/actions/runs?per_page=50`;
+    const openPath = `/repos/${full}/pulls?state=open&per_page=100`;
     const [runs, open, pulls, releases] = await Promise.all([
-      soft<{ workflow_runs?: GhRun[] }>(`/repos/${full}/actions/runs?per_page=50`),
-      soft<GhPull[]>(`/repos/${full}/pulls?state=open&per_page=100`),
+      soft<{ workflow_runs?: GhRun[] }>(runsPath),
+      soft<GhPull[]>(openPath),
       soft<GhPull[]>(`/repos/${full}/pulls?state=all&sort=updated&direction=desc&per_page=15`),
       soft<GhRelease[]>(`/repos/${full}/releases?per_page=5`),
     ]);
+    // a cached answer makes the entity as old as that answer, so the two ages do not add up
+    const used = [`/repos/${full}`, ...(runs ? [runsPath] : []), ...(open ? [openPath] : [])];
     return {
+      at: Math.min(...used.map((p) => cache.get(p)?.at ?? Date.now())),
       repo,
       runs: runs && (runs.workflow_runs ?? []),
       openPrs: open?.length,
@@ -150,12 +166,15 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       if (!repos.length) return { entities: [] };
-      if (Date.now() < backoffUntil && lastGood) return lastGood;
-      const results = await Promise.allSettled(repos.map((r) => oneRepo(r, signal)));
+      // while rate limited nothing is asked, so what we have ages too
+      const held = (prev: PollResult) => ({ entities: prev.entities.map((e) => aged(e, okAt.get(e.id) ?? 0)) });
+      if (Date.now() < backoffUntil && lastGood) return held(lastGood);
+      const bounded = AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]);
+      const results = await Promise.allSettled(repos.map((r) => oneRepo(r, bounded)));
       const limited = results.find((r) => r.status === 'rejected' && r.reason instanceof RateLimited);
       if (limited) {
         // keep what we had; with nothing yet, say so (the poller shows the error and retries)
-        if (lastGood) return lastGood;
+        if (lastGood) return held(lastGood);
         throw new Error('github: rate limited (set LABSKY_GITHUB_TOKEN for a higher limit)');
       }
       const entities: Entity[] = [];
@@ -165,7 +184,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         if (r.status === 'fulfilled') {
           const e = mapRepo(r.value);
           idOf.set(repos[i], e.id);
-          okAt.set(e.id, Date.now());
+          okAt.set(e.id, r.value.at);
           entities.push(e);
           cands.push(...repoCandidates(r.value, { showPrivate: cfg.showPrivate }));
         } else {
@@ -181,12 +200,9 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       let expired = false;
       for (const old of lastGood?.entities ?? []) {
         if (have.has(old.id) || !failed.has(old.id)) continue;
-        if (Date.now() - (okAt.get(old.id) ?? 0) <= MAX_STALE_MS) kept.push(old);
-        else {
-          expired ||= old.status !== 'unknown';
-          const metrics = { stars: old.metrics?.stars ?? 0 };
-          kept.push({ ...old, status: 'unknown', metrics, detail: 'CI unknown · PRs unknown' });
-        }
+        const now = aged(old, okAt.get(old.id) ?? 0);
+        expired ||= now.status !== old.status && now.status === 'unknown';
+        kept.push(now);
       }
       // With every repo failing, throw so the source shows the error. Except once, when a body has just expired: the
       // store only takes entities from a poll that returns.

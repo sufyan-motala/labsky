@@ -563,3 +563,70 @@ test('github: with every repo failing, an old body turns unknown once, then the 
     s.restore();
   }
 });
+
+test('github: rate limited for over an hour, the kept body reads as unknown', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+  let limited = false;
+  const s = stubFetch((url) =>
+    limited ? new Response('{}', { status: 429, headers: { 'retry-after': '7200' } }) : json(route(url)),
+  );
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1, showPrivate: false });
+    const poll = async () => (await a.poll(new AbortController().signal)).entities[0].detail;
+    const first = await poll();
+    limited = true;
+    assert.equal(await poll(), first); // the limited answer
+    assert.equal(await poll(), first); // backing off
+    ctx.mock.timers.tick(61 * 60_000);
+    assert.equal(await poll(), 'CI unknown · PRs unknown');
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: a cached part does not get a second hour when the whole repo then fails', async (ctx) => {
+  ctx.mock.method(console, 'warn', () => {});
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+  let broken = /^$/;
+  const s = stubFetch((url) => (broken.test(url) ? new Response('{}', { status: 404 }) : json(route(url))));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1, showPrivate: false });
+    const poll = async () => (await a.poll(new AbortController().signal)).entities[0].detail;
+    await poll();
+    broken = /actions\/runs/;
+    ctx.mock.timers.tick(59 * 60_000);
+    await poll();
+    broken = /./;
+    ctx.mock.timers.tick(2 * 60_000);
+    assert.equal(await poll(), 'CI unknown · PRs unknown');
+  } finally {
+    s.restore();
+  }
+});
+
+test('github: hanging requests end before the poller cuts the poll off, so old answers still expire', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+  let hang = false;
+  const real = globalThis.fetch;
+  globalThis.fetch = ((url: string, init: RequestInit) =>
+    hang
+      ? new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)))
+      : Promise.resolve(json(route(url)))) as typeof fetch;
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 2000, showPrivate: false });
+    // the poller's own signal stays quiet: it would only fire at 2s here
+    const poll = async () => (await a.poll(new AbortController().signal)).entities[0].detail;
+    await poll();
+    hang = true;
+    ctx.mock.timers.tick(61 * 60_000);
+    // AbortSignal.timeout does not keep the process alive by itself
+    const alive = setInterval(() => {}, 100);
+    try {
+      assert.equal(await poll(), 'CI unknown · PRs unknown');
+    } finally {
+      clearInterval(alive);
+    }
+  } finally {
+    globalThis.fetch = real;
+  }
+});
