@@ -246,7 +246,8 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
 - **Radarr, Sonarr, Prowlarr, Bazarr, Seerr**: queues, missing items, indexer health, requests
 - **Komodo**: stack and server state, "update available", and every deploy as a golden comet from Komodo to the stack
   (a failed deploy is a supernova), plus procedure runs such as backups and cleanups
-- **GitHub**: CI runs, PRs and releases for the repos you list
+- **GitHub**: CI runs, PRs and releases for the repos you list. Failed requests keep the last answer for up to an hour;
+  after that (or with no answer yet) CI or PRs read as unknown, not none
 - **Home Assistant**: summary metrics and, from an allowlist, individual entities
 - **WireGuard (wg-easy)**: peers connected and transfer
 - **Scrypted, subgen, Ollama, Honcho, cloudflared**: liveness and the little each one exposes
