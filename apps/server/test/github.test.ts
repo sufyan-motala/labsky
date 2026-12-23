@@ -499,3 +499,67 @@ test('github: a re-run (same run id) and a second close of a PR are news, not re
   );
   assert.deepEqual(newGithubEvents(b.seen, again).events, []);
 });
+
+for (const [what, broken, expired] of [
+  ['the runs request', /actions\/runs/, 'CI unknown · 1 open PR'],
+  ['the PR requests', /\/pulls/, '1 failing run · PRs unknown'],
+  ['a whole repo', /example-owner\/widget/, 'CI unknown · PRs unknown'],
+] as const) {
+  test(`github: the last answer for ${what} is shown for an hour of failures, then reads as unknown`, async (ctx) => {
+    ctx.mock.method(console, 'warn', () => {});
+    ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+    let fail = false;
+    const other = { ...fx('repo.json'), id: 2, name: 'other', full_name: 'example-owner/other' };
+    const s = stubFetch((url, h) => {
+      if (fail && broken.test(url)) return new Response('{}', { status: 404 });
+      if (h.get('if-none-match')) return new Response(null, { status: 304 });
+      return json(url.includes('/other') ? (url.endsWith('/other') ? other : route(url)) : route(url));
+    });
+    try {
+      const a = githubAdapter({
+        repos: 'example-owner/widget,example-owner/other',
+        token: 'tok',
+        intervalMs: 1,
+        showPrivate: false,
+      });
+      const poll = async () =>
+        (await a.poll(new AbortController().signal)).entities.find((e) => e.id === 'github:example-owner/widget');
+      const first = await poll();
+      // a 304 is an answer too: the hour counts from the latest one
+      ctx.mock.timers.tick(45 * 60_000);
+      await poll();
+      fail = true;
+      ctx.mock.timers.tick(59 * 60_000);
+      assert.deepEqual(await poll(), first);
+      ctx.mock.timers.tick(2 * 60_000);
+      const old = await poll();
+      assert.equal(old?.detail, expired);
+      if (what === 'a whole repo') {
+        assert.equal(old?.status, 'unknown');
+        assert.deepEqual(old?.metrics, { stars: 42 });
+      }
+      fail = false;
+      assert.deepEqual(await poll(), first);
+    } finally {
+      s.restore();
+    }
+  });
+}
+
+test('github: with every repo failing, an old body turns unknown once, then the source shows the error', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00Z') });
+  let fail = false;
+  const s = stubFetch((url) => (fail ? new Response('{}', { status: 404 }) : json(route(url))));
+  try {
+    const a = githubAdapter({ repos: 'example-owner/widget', token: 'tok', intervalMs: 1, showPrivate: false });
+    const poll = () => a.poll(new AbortController().signal);
+    await poll();
+    fail = true;
+    await assert.rejects(poll(), /not found/);
+    ctx.mock.timers.tick(61 * 60_000);
+    assert.equal((await poll()).entities[0].detail, 'CI unknown · PRs unknown');
+    await assert.rejects(poll(), /not found/);
+  } finally {
+    s.restore();
+  }
+});

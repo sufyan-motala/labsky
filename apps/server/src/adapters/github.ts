@@ -23,6 +23,8 @@ import {
 const API = 'https://api.github.com';
 /** Stop fetching when this few requests remain in the window. */
 const LOW_WATER = 5;
+/** How long a failing request may keep showing its last answer: access may be gone, and "CI passing" untrue. */
+const MAX_STALE_MS = 60 * 60_000;
 
 /** The request failed because of the rate limit (not a real error): the caller backs off. */
 class RateLimited extends Error {
@@ -39,13 +41,15 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   let seen: Set<string> | undefined;
   /** when GitHub first answered, by its own clock: compared with its timestamps, so the host's clock may be off */
   let since: number | undefined;
-  const cache = new Map<string, { etag: string; body: unknown }>();
+  const cache = new Map<string, { etag: string; body: unknown; at: number }>();
   /** endpoints that failed on their last try, so each outage is logged once */
   const failing = new Set<string>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
   /** configured name -> the entity id its last successful fetch produced */
   const idOf = new Map<string, string>();
+  /** entity id -> when its repo was last fetched */
+  const okAt = new Map<string, number>();
 
   const headers = (etag?: string): Record<string, string> => ({
     accept: 'application/vnd.github+json',
@@ -68,6 +72,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
     if (res.headers.get('x-ratelimit-remaining') !== null && remaining <= LOW_WATER) backoffUntil = resetAt;
     if (res.status === 304 && hit) {
       await res.body?.cancel();
+      hit.at = Date.now();
       return hit.body as T;
     }
     if (res.status === 403 || res.status === 429) {
@@ -100,14 +105,14 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       throw new Error('github: response is not JSON');
     }
     const etag = res.headers.get('etag');
-    if (etag) cache.set(path, { etag, body });
+    if (etag) cache.set(path, { etag, body, at: Date.now() });
     return body as T;
   }
 
   async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData> {
     const repo = await get<GhRepo>(`/repos/${full}`, signal);
     // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs.
-    // A failing one keeps its last answer; undefined = never answered, so the map can say "unknown", not "none".
+    // A failing one keeps its last answer for a while; undefined = no usable answer, so the map can say "unknown", not "none".
     const soft = async <T>(path: string): Promise<T | undefined> => {
       try {
         const body = await get<T>(path, signal);
@@ -120,7 +125,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
           failing.add(path);
           console.warn(`[github] ${path.split('?')[0]} failed: ${(e as Error).message}`);
         }
-        return cache.get(path)?.body as T | undefined;
+        const hit = cache.get(path);
+        return hit && Date.now() - hit.at <= MAX_STALE_MS ? (hit.body as T) : undefined;
       }
     };
     const [runs, open, pulls, releases] = await Promise.all([
@@ -159,23 +165,36 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         if (r.status === 'fulfilled') {
           const e = mapRepo(r.value);
           idOf.set(repos[i], e.id);
+          okAt.set(e.id, Date.now());
           entities.push(e);
           cands.push(...repoCandidates(r.value, { showPrivate: cfg.showPrivate }));
         } else {
           errors.push(`${repos[i]}: ${(r.reason as Error).message}`);
         }
       });
-      if (!entities.length) throw new Error(errors[0]);
-      const r = newGithubEvents(seen, cands, since);
-      seen = r.seen;
-      for (const ev of r.events) emit?.(ev);
-      // a repo that failed this time keeps its previous body rather than vanishing
+      // a repo that failed this time keeps its previous body rather than vanishing, until that is too old to trust
       // (matched by the id that repo last produced: ids use GitHub's canonical full_name, which can differ from the
       // configured spelling in case or after a rename)
       const have = new Set(entities.map((e) => e.id));
       const failed = new Set(repos.filter((_, i) => results[i].status === 'rejected').map((n) => idOf.get(n)));
-      for (const old of lastGood?.entities ?? []) if (!have.has(old.id) && failed.has(old.id)) entities.push(old);
-      lastGood = { entities };
+      const kept: Entity[] = [];
+      let expired = false;
+      for (const old of lastGood?.entities ?? []) {
+        if (have.has(old.id) || !failed.has(old.id)) continue;
+        if (Date.now() - (okAt.get(old.id) ?? 0) <= MAX_STALE_MS) kept.push(old);
+        else {
+          expired ||= old.status !== 'unknown';
+          const metrics = { stars: old.metrics?.stars ?? 0 };
+          kept.push({ ...old, status: 'unknown', metrics, detail: 'CI unknown · PRs unknown' });
+        }
+      }
+      // With every repo failing, throw so the source shows the error. Except once, when a body has just expired: the
+      // store only takes entities from a poll that returns.
+      if (!entities.length && !expired) throw new Error(errors[0]);
+      const r = newGithubEvents(seen, cands, since);
+      seen = r.seen;
+      for (const ev of r.events) emit?.(ev);
+      lastGood = { entities: [...entities, ...kept] };
       return lastGood;
     },
     start(e) {
