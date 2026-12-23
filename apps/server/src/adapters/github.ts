@@ -40,6 +40,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   /** when GitHub first answered, by its own clock: compared with its timestamps, so the host's clock may be off */
   let since: number | undefined;
   const cache = new Map<string, { etag: string; body: unknown }>();
+  /** endpoints that failed on their last try, so each outage is logged once */
+  const failing = new Set<string>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
   /** configured name -> the entity id its last successful fetch produced */
@@ -104,19 +106,36 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
 
   async function oneRepo(full: string, signal: AbortSignal): Promise<RepoData> {
     const repo = await get<GhRepo>(`/repos/${full}`, signal);
-    // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs
-    const soft = <T>(p: Promise<T>, empty: T): Promise<T> =>
-      p.catch((e) => {
+    // runs/PRs/releases are best effort individually: a repo with Actions disabled still has stars and PRs.
+    // A failing one keeps its last answer; undefined = never answered, so the map can say "unknown", not "none".
+    const soft = async <T>(path: string): Promise<T | undefined> => {
+      try {
+        const body = await get<T>(path, signal);
+        failing.delete(path);
+        return body;
+      } catch (e) {
         if (e instanceof RateLimited) throw e;
-        return empty;
-      });
+        // once per outage; an aborted poll is reported by the poller
+        if (!signal.aborted && !failing.has(path)) {
+          failing.add(path);
+          console.warn(`[github] ${path.split('?')[0]} failed: ${(e as Error).message}`);
+        }
+        return cache.get(path)?.body as T | undefined;
+      }
+    };
     const [runs, open, pulls, releases] = await Promise.all([
-      soft(get<{ workflow_runs?: GhRun[] }>(`/repos/${full}/actions/runs?per_page=50`, signal), {}),
-      soft(get<GhPull[]>(`/repos/${full}/pulls?state=open&per_page=100`, signal), []),
-      soft(get<GhPull[]>(`/repos/${full}/pulls?state=all&sort=updated&direction=desc&per_page=15`, signal), []),
-      soft(get<GhRelease[]>(`/repos/${full}/releases?per_page=5`, signal), []),
+      soft<{ workflow_runs?: GhRun[] }>(`/repos/${full}/actions/runs?per_page=50`),
+      soft<GhPull[]>(`/repos/${full}/pulls?state=open&per_page=100`),
+      soft<GhPull[]>(`/repos/${full}/pulls?state=all&sort=updated&direction=desc&per_page=15`),
+      soft<GhRelease[]>(`/repos/${full}/releases?per_page=5`),
     ]);
-    return { repo, runs: runs.workflow_runs ?? [], openPrs: open.length, pulls, releases };
+    return {
+      repo,
+      runs: runs && (runs.workflow_runs ?? []),
+      openPrs: open?.length,
+      pulls: pulls ?? [],
+      releases: releases ?? [],
+    };
   }
 
   return {
