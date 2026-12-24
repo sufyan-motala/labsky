@@ -73,10 +73,11 @@ export function clientKey(c: Pick<Context, 'env'>): string {
 /**
  * Ending a stream only queues the end behind the data already buffered: a client that stopped reading would keep its
  * socket and that data for as long as it likes. Close the socket if the response has not gone out after a grace period.
+ * A client that is merely too slow for that is cut off too; it reconnects to a fresh snapshot either way.
  */
 function closeIfStuck(c: Pick<Context, 'env'>): void {
   const out = (c.env as { outgoing?: ServerResponse } | undefined)?.outgoing;
-  if (!out) return;
+  if (!out || out.destroyed) return; // the usual case: the client left by itself
   setTimeout(() => {
     if (!out.writableFinished) out.destroy();
   }, STREAM_GRACE_MS).unref();

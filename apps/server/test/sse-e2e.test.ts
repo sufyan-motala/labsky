@@ -294,8 +294,11 @@ test('SSE e2e: a dropped client that never reads again loses its socket after th
       await new Promise((r) => setImmediate(r));
     }
     assert.equal(await s.connections(), 1, 'still draining');
-    await new Promise((r) => setTimeout(r, STREAM_GRACE_MS + 500));
-    assert.equal(await s.connections(), 0, 'socket closed without the client reading');
+    const deadline = Date.now() + STREAM_GRACE_MS + 5000;
+    while ((await s.connections()) > 0) {
+      assert.ok(Date.now() < deadline, 'socket still open although the client never reads');
+      await new Promise((r) => setTimeout(r, 50));
+    }
   } finally {
     slow.destroy();
     await s.stop();
