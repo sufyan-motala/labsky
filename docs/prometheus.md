@@ -17,8 +17,9 @@ for the metric names of one well-known exporter and contributes only when those 
 One poll is 10 instant queries, sent in parallel. Each query batches a whole preset: several expressions joined with
 `or`, each tagged with a `lsky_m` label via `label_replace`, so the adapter can tell the results apart. Rates use
 `rate(...[2m])`, so the scrape interval should be 1 minute or less. If Prometheus rejects one query (for example an
-old server missing a function), only that preset sits the poll out. If Prometheus cannot be reached, the poll fails
-and the last good picture stays on screen.
+old server missing a function), only that preset sits the poll out. If Prometheus fails to answer one (overloaded,
+query timeout), that preset keeps its last answer for up to 5 minutes. If Prometheus cannot be reached, or answers
+none of them, the poll fails and the last good picture stays on screen.
 
 ## Host names
 
