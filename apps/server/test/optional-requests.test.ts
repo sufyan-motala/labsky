@@ -286,7 +286,7 @@ test('docker: a container whose stats hang does not freeze the host', async (t) 
   assert.equal(mem['docker:orion/stuck'], undefined);
 });
 
-/** Docker with `stuck` containers listed before three healthy ones; more stuck ones than stats run at a time. */
+/** Docker listing `stuck` hanging containers before `healthy` ones; stats run four at a time. */
 function stuckDocker(t: TestContext, stuck: number, healthy: number) {
   const names = [
     ...Array.from({ length: stuck }, (_, i) => `stuck${i}`),
