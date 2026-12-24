@@ -88,6 +88,16 @@ export function keepsHeaders(configured: URL, next: URL): boolean {
   return next.hostname === configured.hostname && next.protocol === 'https:';
 }
 
+/**
+ * A signal for requests a poll can do without. It fires just before the poller's own cut-off (min of the interval and
+ * 15s), which discards the whole poll: a hanging optional request has to fail here, or it would freeze the required
+ * data along with it. Create it when the poll starts.
+ */
+export function softSignal(signal: AbortSignal, intervalMs: number): AbortSignal {
+  const ms = Math.max(500, Math.min(intervalMs, 15_000) - 500);
+  return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+}
+
 /** request() that insists on a 2xx JSON answer. */
 export async function getJson<T>(url: string, signal: AbortSignal, name: string, opts: RequestOpts = {}): Promise<T> {
   const res = await request(url, signal, name, opts);

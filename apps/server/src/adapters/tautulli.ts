@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
-import { baseUrl, getJson } from './util.ts';
+import { baseUrl, getJson, softSignal } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
 export interface TautulliSession {
@@ -331,25 +331,28 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
     label: 'Tautulli',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const soft = softSignal(signal, cfg.intervalMs);
       const r = (await getJson<Envelope>(api('get_activity'), signal, 'tautulli')).response;
       if (r?.result !== 'success' || !r.data)
         throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
       const now = Date.now();
-      // Optional extras never fail the poll: a Tautulli that lacks them still shows streams.
+      // Optional extras never fail the poll, even when they hang: a Tautulli that lacks them still shows streams.
       const optional = async <T>(url: string): Promise<T | undefined> => {
         try {
-          return await getJson<T>(url, signal, 'tautulli');
+          return await getJson<T>(url, soft, 'tautulli');
         } catch {
           if (signal.aborted) throw new Error('tautulli: timed out');
           return undefined;
         }
       };
+      let seed: NewEvent[] = [];
       if (!prev) {
-        // First successful poll: replay the latest finished streams.
+        // First successful poll: replay the latest finished streams. Printed at the end, with the baseline: a poll that
+        // is cut off below runs this again.
         const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(
           api('get_history', '&length=5'),
         );
-        for (const e of historySeed(h?.response?.data?.data, cfg.showTitles)) emit?.(e);
+        seed = historySeed(h?.response?.data?.data, cfg.showTitles);
       }
       if (now - playsAt >= PLAYS_EVERY_MS) {
         playsAt = now;
@@ -377,6 +380,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         showTitles: cfg.showTitles,
         playsToday: plays,
       });
+      for (const e of seed) emit?.(e);
       for (const e of sessionEvents(prev, sessions, cfg.showTitles, cfg.host)) emit?.(e);
       prev = sessions;
       return { entities: [entity, ...streams], edges };

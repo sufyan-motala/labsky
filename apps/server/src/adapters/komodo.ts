@@ -6,7 +6,7 @@ import type { Config } from '../config.ts';
 import { hostKey } from './keys.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, getJson } from './util.ts';
+import { baseUrl, getJson, softSignal } from './util.ts';
 import {
   type KomodoAlertItem,
   type KomodoProcedureItem,
@@ -67,45 +67,39 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
       hint: (st) => (st === 401 ? ' (check API key and secret)' : ''),
     });
 
+  /** A read the poll can do without: undefined when it fails or the answer (or its `field`) is not a list. */
+  const optional = async <T>(type: string, params: object, signal: AbortSignal, field?: string) => {
+    const r = await read<Record<string, unknown> | null>(type, params, signal).catch(() => undefined);
+    const list = field ? r?.[field] : r;
+    return Array.isArray(list) ? (list as T[]) : undefined;
+  };
+
+  /** Procedures (backup, cleanup, key rotation) and their runs; the poll-* plumbing is excluded in the query. */
+  const procedures = async (signal: AbortSignal) => {
+    const procs = await optional<KomodoProcedureItem>('ListProcedures', {}, signal);
+    if (!procs) return [undefined, undefined] as const;
+    const skip = procs.filter((p) => /^poll-/i.test(p.name)).map((p) => p.id);
+    const query = { 'target.type': 'Procedure', 'target.id': { $nin: skip } };
+    return [procs, await optional<KomodoUpdateItem>('ListUpdates', { query }, signal, 'updates')] as const;
+  };
+
   return {
     id: 'komodo',
     label: 'Komodo',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const soft = softSignal(signal, cfg.intervalMs);
       const [stacks, servers] = await Promise.all([
         read<KomodoStackItem[]>('ListStacks', {}, signal),
         read<KomodoServerItem[]>('ListServers', {}, signal),
       ]);
-      // Updates and alerts are garnish: if they fail the bodies still show, and the next poll catches up. Open alerts
-      // keep their last answer meanwhile: one failed request must not turn an alerting server green.
-      const [updates, alerts] = await Promise.all([
-        read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Stack' } }, signal).then(
-          (r) => r.updates,
-          () => undefined,
-        ),
-        read<{ alerts?: KomodoAlertItem[] }>('ListAlerts', { query: { resolved: false } }, signal).then(
-          (r) => r.alerts,
-          () => undefined,
-        ),
+      // The rest is garnish: if it fails or hangs the bodies still show, and the next poll catches up. Open alerts keep
+      // their last answer meanwhile: one failed request must not turn an alerting server green.
+      const [updates, alerts, [procs, procUpdates]] = await Promise.all([
+        optional<KomodoUpdateItem>('ListUpdates', { query: { 'target.type': 'Stack' } }, soft, 'updates'),
+        optional<KomodoAlertItem>('ListAlerts', { query: { resolved: false } }, soft, 'alerts'),
+        procedures(soft),
       ]);
-
-      // Procedures (backup, cleanup, key rotation) are garnish too; the poll-* plumbing is excluded in the query.
-      const procs = await read<KomodoProcedureItem[]>('ListProcedures', {}, signal).catch(() => undefined);
-      const procUpdates = procs
-        ? await read<{ updates?: KomodoUpdateItem[] }>(
-            'ListUpdates',
-            {
-              query: {
-                'target.type': 'Procedure',
-                'target.id': { $nin: procs.filter((p) => /^poll-/i.test(p.name)).map((p) => p.id) },
-              },
-            },
-            signal,
-          ).then(
-            (r) => r.updates,
-            () => undefined,
-          )
-        : undefined;
 
       const out: NewEvent[] = [];
       if (procs && procUpdates) {
