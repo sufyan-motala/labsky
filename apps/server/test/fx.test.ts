@@ -99,6 +99,40 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
     assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'orion', i * 700_000)!.level, 'warn');
 });
 
+test('docker: one restart counts once towards a loop, even when the old process dies with a non-zero code', () => {
+  // `docker restart` of an app that exits 143 on SIGTERM: kill, die, start, restart
+  // -> whether any of them printed the loop line
+  const restart = (t: LifecycleTracker, at: number, exitCode: string) =>
+    [
+      dev('kill', 'java', { signal: '15' }),
+      dev('die', 'java', { exitCode }),
+      dev('start', 'java'),
+      dev('restart', 'java'),
+    ]
+      .map((e) => t.event(e, 'orion', at)?.text)
+      .some((x) => x?.includes('restart loop'));
+  for (const code of ['143', '137', '0']) {
+    const t = new LifecycleTracker();
+    assert.ok(!restart(t, 0, code));
+    assert.ok(!restart(t, 60_000, code), `two restarts (exit ${code}) are not a loop`);
+    assert.ok(restart(t, 120_000, code), 'three are');
+  }
+  // a crash long before a clean restart is a failure of its own: both count
+  const t = new LifecycleTracker();
+  t.event(dev('die', 'java', { exitCode: '1' }), 'orion', 0);
+  t.event(dev('start', 'java'), 'orion', 1000);
+  restart(t, 60_000, '0');
+  assert.ok(restart(t, 120_000, '0'));
+  // stopped (exit 143) a day before a restart that has no die of its own: that restart still counts
+  const day = 24 * 3600_000;
+  const s = new LifecycleTracker();
+  s.event(dev('die', 'java', { exitCode: '143' }), 'orion', 0);
+  s.event(dev('start', 'java'), 'orion', day);
+  s.event(dev('restart', 'java'), 'orion', day);
+  restart(s, day + 60_000, '0');
+  assert.ok(restart(s, day + 120_000, '0'));
+});
+
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
   assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'), null, 'no image name, no line');
   const e = dockerEventToLab(
