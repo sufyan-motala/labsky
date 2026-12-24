@@ -24,6 +24,7 @@ export class QueryError extends Error {
 
 /** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
 export const KEEP_MS = 5 * 60_000;
+const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
 
 /** URL userinfo is percent-encoded; a stray `%` that is not an escape is taken literally rather than thrown. */
 function decode(s: string): string {
@@ -89,6 +90,7 @@ export function createPrometheusAdapter(opts: {
     const data: PromData = {};
     const at = now();
     let failed = 0;
+    const missing = new Set<QueryName>(); // the server failed to answer, and nothing recent enough is kept
     for (let i = 0; i < settled.length; i++) {
       const name = queries[i][0];
       const r = settled[i];
@@ -103,11 +105,16 @@ export function createPrometheusAdapter(opts: {
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         const kept = last.get(name);
         if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
+        else missing.add(name);
         if (!failing.has(name)) console.warn(`[prometheus] query ${name} failed: HTTP ${status}`);
         failing.add(name);
       } else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
     }
     if (failed === queries.length) throw new Error('prometheus: every query failed');
+    // No `down` answer reads as "every host is up": rather keep the last good picture, dimmed, than turn a dead host green.
+    if (missing.has('down')) throw new Error('prometheus: no answer on which targets are down');
+    // The gateway's body is built from all three; with one missing it would report "internet back" or "0 clients".
+    if (UNIFI.some((q) => missing.has(q))) for (const q of UNIFI) delete data[q];
     const { entities, edges, clientIds } = mapPrometheus(data, {
       hostLabel: opts.hostLabel,
       clientNames: opts.clientNames,

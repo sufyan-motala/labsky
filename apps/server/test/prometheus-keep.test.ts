@@ -8,6 +8,8 @@ import { KEEP_MS, createPrometheusAdapter } from '../src/adapters/prometheus.ts'
 import { type PromData, type QueryName, buildQueries } from '../src/adapters/prometheus-map.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8')) as PromData;
+const { job, instance } = fixture.nodeInfo![0].metric;
+fixture.down = [{ metric: { __name__: 'up', job, instance }, value: [0, '0'] }]; // the recording has every host up
 
 async function setup(t: { after(fn: () => void): void; mock: { method: typeof test.mock.method } }) {
   const warn = t.mock.method(console, 'warn', () => {});
@@ -38,8 +40,11 @@ async function setup(t: { after(fn: () => void): void; mock: { method: typeof te
     intervalMs: 1000,
     now: () => now,
   });
-  const kinds = async () => new Set((await adapter.poll(AbortSignal.timeout(5000))).entities.map((e) => e.kind));
-  return { failing, kinds, warn, advance: (ms: number) => (now += ms) };
+  const lines: string[] = [];
+  adapter.start?.((e) => lines.push(e.text));
+  const poll = async () => (await adapter.poll(AbortSignal.timeout(5000))).entities;
+  const kinds = async () => new Set((await poll()).map((e) => e.kind));
+  return { failing, kinds, poll, lines, warn, advance: (ms: number) => (now += ms) };
 }
 
 for (const status of [429, 500, 503])
@@ -89,3 +94,34 @@ test('prometheus: a failing query is logged once per stretch, without the server
   await s.kinds();
   assert.equal(s.warn.mock.callCount(), 2);
 });
+
+test('prometheus: a down host never reads healthy because the `down` query failed', async (t) => {
+  const s = await setup(t);
+  const down = async () => (await s.poll()).filter((e) => e.kind === 'host' && e.status === 'down').map((e) => e.id);
+  s.failing.set('down', 503);
+  await assert.rejects(down(), /no answer on which targets are down/); // first poll: nothing kept yet
+  s.failing.clear();
+  const before = await down();
+  assert.ok(before.length, 'the fixture has a down host');
+  s.failing.set('down', 503);
+  s.advance(KEEP_MS - 1);
+  assert.deepEqual(await down(), before);
+  s.advance(1);
+  await assert.rejects(down(), /no answer on which targets are down/);
+  s.failing.clear();
+  assert.deepEqual(await down(), before);
+  assert.deepEqual(s.lines, []);
+});
+
+for (const name of ['unifiDevices', 'unifi', 'unifiClients'] as const)
+  test(`prometheus: losing ${name} for long takes the UniFi bodies out together, without false lines`, async (t) => {
+    const s = await setup(t);
+    assert.ok((await s.kinds()).has('core'));
+    s.failing.set(name, 503);
+    s.advance(KEEP_MS);
+    const k = await s.kinds();
+    assert.ok(!k.has('core') && !k.has('device') && !k.has('client') && k.has('host'));
+    s.failing.clear();
+    assert.ok((await s.kinds()).has('core'));
+    assert.deepEqual(s.lines, []);
+  });
