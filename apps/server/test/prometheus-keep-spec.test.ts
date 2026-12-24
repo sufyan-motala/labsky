@@ -265,9 +265,8 @@ test('prometheus keep: one warning per stretch and preset, nothing from the serv
   const { s, poll } = await setup(t);
   await poll();
   assert.equal(s.warnings().length, 0);
-  s.fail = { down: 503 };
   for (const f of [503, 500, 429]) {
-    s.fail = { down: f };
+    s.fail = { probes: f };
     await poll();
   }
   s.clock += KEEP_MS; // expiry is still the same stretch
@@ -276,13 +275,126 @@ test('prometheus keep: one warning per stretch and preset, nothing from the serv
   s.fail = {};
   await poll();
   assert.equal(s.warnings().length, 1);
-  s.fail = { down: 503 };
+  s.fail = { probes: 503 };
   await poll();
   await poll();
   assert.equal(s.warnings().length, 2);
   for (const w of s.warnings()) {
     assert.ok(!w.includes(SERVER_TEXT), w);
     assert.doesNotMatch(w, /https?:|127\.0\.0\.1/);
+  }
+});
+
+/** `down` cannot be answered: the poll fails without naming the server or quoting it. */
+const noDown = (e: Error) => {
+  assert.match(e.message, /^prometheus: /);
+  assert.ok(!e.message.includes(SERVER_TEXT) && !/https?:|127\.0\.0\.1/.test(e.message), e.message);
+  return true;
+};
+
+for (const status of [429, 500, 503]) {
+  test(`prometheus keep: ${status} on down rejects once its answer is KEEP_MS old, without a line`, async (t) => {
+    const { s, poll } = await setup(t);
+    await poll();
+    s.fail = { down: status };
+    s.clock += KEEP_MS - 1;
+    assert.equal(statusOf(await poll(), 'beta'), 'down');
+    s.clock += 1;
+    await assert.rejects(poll(), noDown);
+    s.clock += KEEP_MS;
+    await assert.rejects(poll(), noDown);
+    s.fail = {};
+    assert.equal(statusOf(await poll(), 'beta'), 'down');
+    assert.deepEqual(s.lines, []);
+  });
+
+  test(`prometheus keep: ${status} on down in the first poll rejects, and the next one is the baseline`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.fail = { down: status };
+    await assert.rejects(poll(), noDown);
+    s.fail = {};
+    const es = await poll();
+    assert.equal(statusOf(es, 'beta'), 'down');
+    assert.equal(statusOf(es, 'alpha'), 'ok');
+    assert.deepEqual(s.lines, []);
+  });
+}
+
+test('prometheus keep: a host that recovered while polls were rejected is announced once', async (t) => {
+  const { s, poll } = await setup(t);
+  await poll();
+  s.fail = { down: 503 };
+  s.data.down = [];
+  s.clock += KEEP_MS;
+  await assert.rejects(poll(), noDown);
+  s.fail = {};
+  await poll();
+  await poll();
+  assert.deepEqual(s.lines, ['beta is back up']);
+});
+
+test('prometheus keep: a rejected down expression (400, 422) does not reject the poll', async (t) => {
+  for (const status of [400, 422]) {
+    const { s, poll } = await setup(t);
+    s.fail = { down: status };
+    assert.ok(has(await poll(), 'host'), String(status));
+  }
+});
+
+const UNIFI_KINDS = ['core', 'device', 'client'];
+/** The lab with its internet down, and an access point beside the gateway. */
+const unifiLab = (): PromData => {
+  const d = lab();
+  d.unifiDevices!.push(ser({ name: 'ap', mac: '02:00:00:00:00:bb', type: 'uap' }, '1'));
+  d.unifi = [ser({ name: 'gateway', lsky_m: 'wanUp' }, '0'), ser({ name: 'gateway', lsky_m: 'wanRx' }, '1000')];
+  return d;
+};
+
+for (const name of ['unifiDevices', 'unifi', 'unifiClients'] as const) {
+  test(`prometheus keep: without a usable ${name} answer all of UniFi sits out, silently`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.data = unifiLab();
+    const before = await poll();
+    assert.equal(statusOf(before, 'gateway'), 'warn');
+    for (const k of UNIFI_KINDS) assert.ok(has(before, k), k);
+    s.fail = { [name]: 503 };
+    s.clock += KEEP_MS - 1;
+    assert.deepEqual(await poll(), before);
+    s.clock += 1;
+    const out = await poll();
+    for (const k of UNIFI_KINDS) assert.ok(!has(out, k), k);
+    assert.equal(statusOf(out, 'alpha'), 'ok');
+    assert.equal(statusOf(out, 'beta'), 'down');
+    assert.ok(has(out, 'probe') && has(out, 'service'), 'other presets unaffected');
+    s.fail = {};
+    s.clock += 1000;
+    assert.deepEqual(await poll(), before);
+    assert.deepEqual(s.lines, []);
+  });
+
+  test(`prometheus keep: ${name} failing in the first poll shows no UniFi bodies`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.data = unifiLab();
+    s.fail = { [name]: 503 };
+    const es = await poll();
+    for (const k of UNIFI_KINDS) assert.ok(!has(es, k), k);
+    assert.ok(has(es, 'host') && has(es, 'probe'));
+    assert.deepEqual(s.lines, []);
+  });
+}
+
+test('prometheus keep: a rejected unifi expression (400, 422) drops only its own numbers', async (t) => {
+  for (const status of [400, 422]) {
+    const { s, poll } = await setup(t);
+    s.data = unifiLab();
+    await poll();
+    s.fail = { unifi: status };
+    const es = await poll();
+    for (const k of UNIFI_KINDS) assert.ok(has(es, k), `${status} ${k}`);
+    s.fail = { unifiClients: status };
+    const noClients = await poll();
+    assert.ok(!has(noClients, 'client'));
+    assert.ok(has(noClients, 'core') && has(noClients, 'device'));
   }
 });
 
