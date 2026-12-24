@@ -312,3 +312,31 @@ test('docker: when no container answers with stats the poll keeps failing', asyn
   const a = stuckDocker(t, 5, 0);
   for (let i = 0; i < 3; i++) await assert.rejects(poll(a), /container stats timed out/);
 });
+
+test('docker: containers that recover are asked again although others stay stuck', async (t) => {
+  let hang = true;
+  const names = ['stuck0', 'stuck1', 'stuck2', 'stuck3', 'web0', 'web1'];
+  serve(t, (req) => {
+    if (req.includes('/stats'))
+      return hang || req.includes('/stuck') ? HANG : { memory_stats: { usage: 1000, limit: 4000 } };
+    return req.includes('/info') ? { Name: 'orion' } : names.map(container);
+  });
+  const a = dockerAdapter({ url: 'http://docker.test', socket: '', enabled: true, intervalMs: INTERVAL });
+  for (let i = 0; i < 2; i++) await assert.rejects(poll(a), /container stats timed out/); // all six marked as stuck
+  hang = false;
+  await poll(a).catch(() => {}); // may still spend its turn on the stuck ones
+  const mem = Object.fromEntries((await poll(a)).map((e) => [e.id, e.metrics?.memBytes]));
+  assert.equal(mem['docker:orion/web0'], 1000);
+  assert.equal(mem['docker:orion/web1'], 1000);
+});
+
+test('docker: a slow answer without running containers is not a stats failure', async (t) => {
+  serve(t, (req) => (req.includes('/info') ? { Name: 'orion' } : []));
+  const answer = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.toString().includes('/info')) await new Promise((r) => setTimeout(r, 600)); // soft limit: 500 ms
+    return answer(url, init);
+  });
+  const a = dockerAdapter({ url: 'http://docker.test', socket: '', enabled: true, intervalMs: INTERVAL });
+  assert.deepEqual(byId(await poll(a)), { 'docker:orion': 'ok' });
+});
