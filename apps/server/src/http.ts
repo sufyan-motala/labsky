@@ -12,10 +12,11 @@ import { streamSSE } from 'hono/streaming';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { Snapshot } from '@labsky/model';
 import type { Config } from './config.ts';
-import { TokenBucket, tokenMatches, validateEvents } from './events.ts';
+import { KeyedBuckets, TokenBucket, tokenMatches, validateEvents } from './events.ts';
 import type { AgentRegistry } from './adapters/agents.ts';
 import type { Showtime } from './showtime.ts';
 import type { Store } from './store.ts';
+import { StreamSlots } from './streams.ts';
 import { type History, parseSpan, parseWhen } from './history.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
@@ -24,6 +25,16 @@ const PING_MS = 25000;
 export const MAX_STREAMS = 64;
 /** Unwritten SSE messages one client may queue. A stalled socket otherwise grows the chain without bound; past this we drop it (it reconnects to a fresh snapshot). */
 export const MAX_BACKLOG = 32;
+/**
+ * /api/history parses and folds the ring on the one thread everything else runs on, so it has a budget: per client, so
+ * one device cannot use up another's, and overall, so many addresses cannot add up. A page load asks once. Measured
+ * worst case (a noisy 24 h, 24 MB of JSON): about 0.8 s per query on a desktop-class CPU.
+ */
+export const HISTORY_BURST = 4;
+export const HISTORY_BURST_ALL = 8;
+const HISTORY_RETRY_S = 15; // one more request per client every 15 s
+const HISTORY_RETRY_ALL_S = 5; // and one every 5 s for all of them together
+const HISTORY_CLIENTS = 256; // client budgets remembered
 const brotli = promisify(brotliCompress);
 const gz = promisify(gzip);
 
@@ -45,6 +56,15 @@ export async function compressShell(html: string, enc: 'br' | 'gzip'): Promise<B
   return enc === 'br'
     ? brotli(buf, { params: { [zc.BROTLI_PARAM_QUALITY]: 4, [zc.BROTLI_PARAM_SIZE_HINT]: buf.length } })
     : gz(buf, { level: 4 });
+}
+
+/**
+ * Who is asking: the peer address of the socket. X-Forwarded-For is ignored on purpose (any client can write it), so
+ * everyone behind one reverse proxy or NAT counts as one client.
+ */
+export function clientKey(c: Pick<Context, 'env'>): string {
+  const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
+  return env?.incoming?.socket?.remoteAddress?.replace(/^::ffff:/i, '') ?? 'unknown';
 }
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -143,8 +163,15 @@ export function createApp({ store, poller, config, agents, showtime, history }: 
 
   // ?from=&to= : ms epoch, or a negative age ("-6h", "-90m", "-30s"). ?step= : seconds (or "90s"/"5m"). Defaults: the
   // whole window, one frame per recording interval. Read-only and bounded: a response never holds > 4000 frames.
+  const historyPerClient = new KeyedBuckets(1 / HISTORY_RETRY_S, HISTORY_BURST, HISTORY_CLIENTS);
+  const historyAll = new TokenBucket(1 / HISTORY_RETRY_ALL_S, HISTORY_BURST_ALL);
   app.get('/api/history', compress(), (c) => {
     if (!history?.enabled) return c.json({ error: 'history is off' }, 404);
+    if (history.oldest === null) return c.json({ error: 'no history yet' }, 404);
+    if (!historyPerClient.take(clientKey(c)) || !historyAll.take()) {
+      c.header('Retry-After', String(HISTORY_RETRY_S));
+      return c.json({ error: 'rate limited' }, 429);
+    }
     const now = Date.now();
     const res = history.query({
       from: parseWhen(c.req.query('from'), now),
@@ -156,44 +183,52 @@ export function createApp({ store, poller, config, agents, showtime, history }: 
     return c.json(res);
   });
 
+  const slots = new StreamSlots(MAX_STREAMS);
   app.get('/api/stream', (c) => {
-    if (store.watchers >= MAX_STREAMS) {
+    if (c.req.method === 'HEAD') return c.body(null, 200, { 'Content-Type': 'text/event-stream' }); // nothing to stream
+    const slot = slots.open(clientKey(c));
+    if (!slot) {
       c.header('Retry-After', '10');
       return c.json({ error: 'too many streams' }, 503);
     }
     c.header('X-Accel-Buffering', 'no'); // tell reverse proxies not to buffer the stream
     return streamSSE(c, async (stream) => {
-      const firstWatcher = store.watchers === 0;
-      // Snapshot and subscribe in the same tick so no flush can fall between them; writes are chained to keep order.
-      let chain: Promise<unknown> = stream.writeSSE({
-        event: 'snapshot',
-        data: JSON.stringify(store.snapshot()),
-        retry: 3000,
-      });
-      // A write to a client that has gone rejects; swallow it and end the stream, or it surfaces as an unhandled rejection.
-      let abort: () => void = () => {};
-      chain = chain.catch(() => abort());
-      let pending = 0;
-      const send = (event: string, data: string) => {
-        if (pending >= MAX_BACKLOG) return abort(); // slow/stalled client: stop queueing, let it resync
-        pending++;
-        chain = chain
-          .then(() => stream.writeSSE({ event, data }))
-          .catch(() => abort())
-          .finally(() => pending--);
-      };
-      const unsubscribe = store.subscribe((f) => send('delta', f.json()));
-      if (firstWatcher) poller.wake(); // polls were slowed down while nobody watched: refresh now
-      const ping = setInterval(() => send('ping', String(Date.now())), PING_MS);
-      await new Promise<void>((resolve) => {
-        abort = resolve;
-        stream.onAbort(resolve);
-        const sig = c.req.raw.signal;
-        if (sig.aborted) resolve();
-        else sig.addEventListener('abort', () => resolve(), { once: true });
-      });
-      clearInterval(ping);
-      unsubscribe();
+      try {
+        const firstWatcher = store.watchers === 0;
+        // Snapshot and subscribe in the same tick so no flush can fall between them; writes are chained to keep order.
+        let chain: Promise<unknown> = stream.writeSSE({
+          event: 'snapshot',
+          data: JSON.stringify(store.snapshot()),
+          retry: 3000,
+        });
+        // A write to a client that has gone rejects; swallow it and end the stream, or it surfaces as an unhandled rejection.
+        let abort: () => void = () => {};
+        chain = chain.catch(() => abort());
+        let pending = 0;
+        const send = (event: string, data: string) => {
+          if (pending >= MAX_BACKLOG) return abort(); // slow/stalled client: stop queueing, let it resync
+          pending++;
+          chain = chain
+            .then(() => stream.writeSSE({ event, data }))
+            .catch(() => abort())
+            .finally(() => pending--);
+        };
+        const unsubscribe = store.subscribe((f) => send('delta', f.json()));
+        if (firstWatcher) poller.wake(); // polls were slowed down while nobody watched: refresh now
+        const ping = setInterval(() => send('ping', String(Date.now())), PING_MS);
+        await new Promise<void>((resolve) => {
+          abort = resolve;
+          slot.close = resolve;
+          stream.onAbort(resolve);
+          const sig = c.req.raw.signal;
+          if (sig.aborted) resolve();
+          else sig.addEventListener('abort', () => resolve(), { once: true });
+        });
+        clearInterval(ping);
+        unsubscribe();
+      } finally {
+        slots.release(slot); // also when setting the stream up threw
+      }
     });
   });
 

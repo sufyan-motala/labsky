@@ -32,6 +32,9 @@ For a headless render (a "day in the lab" video), `window.__labskyReplay` is
 - `from`, `to`: ms epoch, or a negative age (`-6h`, `-90m`, `-30s`). Default: the whole window up to now.
 - `step`: seconds (or `90s`, `5m`). Frames are coalesced to this spacing. Default: the recording interval; raised
   automatically so a response never holds more than 4000 frames.
+- `429` with `Retry-After` past a small budget, because building an answer keeps the server busy: 4 requests at once
+  per client address, then one every 15 s (and 8 at once, then one every 5 s, for all clients together). A page asks
+  once per load; if it is refused it shows the live lab. Behind a reverse proxy all viewers share one address.
 - `404` when history is off or empty. Read-only; `Cache-Control: no-store`; compressed when the client accepts it.
 
 ```jsonc
