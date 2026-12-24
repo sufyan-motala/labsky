@@ -345,7 +345,7 @@ gives a full-screen labsky with no browser bar. It is the same live page; there 
   it to `1` to poll at full speed around the clock.
 - A source that keeps failing is retried less and less often (doubling, up to 5 minutes, or its own interval if longer;
   times `LABSKY_IDLE_FACTOR` while nobody watches). Opening the page then polls every source straight away,
-  except one that answered within its own interval.
+  except one that answered within its own interval, or a failing one that an earlier page load already retried.
 
 ## Development
 

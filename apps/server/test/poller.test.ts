@@ -208,6 +208,91 @@ test('poller: wake() does not repeat a poll that succeeded within its interval, 
   }
 });
 
+test('poller: reloading the only page retries a failing source once, then keeps to its backoff', async () => {
+  const warn = mock.method(console, 'warn', () => {});
+  const { store, state, poller, done } = rig(1000, 5);
+  const wake = async () => (poller.wake(), await settle());
+  try {
+    state.next = () => Promise.reject(new Error('down'));
+    poller.start();
+    await settle();
+    store.subscribe(() => {});
+    await wake();
+    assert.equal(state.calls, 2, 'the first page load retries at once');
+    for (let i = 0; i < 19; i++) {
+      mock.timers.tick(100);
+      await wake();
+    }
+    assert.equal(state.calls, 2, 'reloads within the 2 s backoff do not poll');
+    mock.timers.tick(100);
+    await settle();
+    assert.equal(state.calls, 3, 'the reloads did not push the retry back either');
+
+    state.next = () => Promise.resolve({ entities: [ent('a:x')] });
+    mock.timers.tick(4000);
+    await settle();
+    assert.equal(store.getSource('a')!.ok, true);
+    state.next = () => Promise.reject(new Error('down again'));
+    mock.timers.tick(1000);
+    await settle();
+    assert.equal(state.calls, 5);
+    await wake();
+    assert.equal(state.calls, 6, 'a new failure streak gets its own immediate retry');
+  } finally {
+    done();
+    warn.mock.restore();
+  }
+});
+
+test('poller: wake() after a long idle stretch drops the idle delay of a failing source that was already retried', async () => {
+  const warn = mock.method(console, 'warn', () => {});
+  const { state, poller, done } = rig(1000, 5);
+  try {
+    state.next = () => Promise.reject(new Error('down'));
+    poller.start();
+    await settle();
+    poller.wake();
+    await settle();
+    assert.equal(state.calls, 2); // idle: the next poll is 2 s * 5 away
+    mock.timers.tick(500);
+    poller.wake();
+    mock.timers.tick(1499);
+    await settle();
+    assert.equal(state.calls, 2);
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(state.calls, 3, 'after the backoff, not the idle delay');
+    mock.timers.tick(4000); // past the 4 s backoff, idle delay still running
+    poller.wake();
+    await settle();
+    assert.equal(state.calls, 4, 'already due: at once');
+  } finally {
+    done();
+    warn.mock.restore();
+  }
+});
+
+for (const [name, fail] of [
+  ['an answering', false],
+  ['a failing', true],
+] as const) {
+  test(`poller: a delay too long for setTimeout does not turn into a busy loop (${name} source)`, async () => {
+    // Real timers: the overflow to 1 ms is the runtime's, the mock clock does not have it.
+    const warn = mock.method(console, 'warn', () => {});
+    const { adapter, state } = scripted(15_000);
+    if (fail) state.next = () => Promise.reject(new Error('down'));
+    const poller = new Poller([adapter], new Store('lab', ['a']), 200_000);
+    try {
+      poller.start();
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(state.calls, 1);
+    } finally {
+      poller.stop();
+      warn.mock.restore();
+    }
+  });
+}
+
 test('poller: wakeOne() polls only that adapter and resolves when it is done; unknown ids are a no-op', async () => {
   const { state, poller, done } = rig(1000, 5);
   try {
