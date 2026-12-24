@@ -82,6 +82,7 @@ test('cloudflared: the error threshold is per poll interval, so a long idle gap 
   assert.equal(mapCloudflared(errors(7), 200_000, prev, 20_000).status, 'ok', 'a steady trickle over ten intervals');
   assert.equal(mapCloudflared(errors(50), 200_000, prev, 20_000).status, 'warn');
   assert.equal(mapCloudflared(errors(5), 20_100, prev, 20_000).status, 'warn', 'a slightly late poll');
+  assert.equal(mapCloudflared(errors(6), 34_500, prev, 20_000).status, 'warn', 'a poll held up by another probe');
   assert.equal(mapCloudflared(errors(5), 3_000, prev, 20_000).status, 'warn', 'an early poll keeps the minimum');
 });
 

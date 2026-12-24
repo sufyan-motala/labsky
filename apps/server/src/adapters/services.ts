@@ -128,7 +128,7 @@ export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev, interv
   const metrics: Record<string, number> = { haConnections: ha };
   let reqDelta = 0;
   let errDelta = 0;
-  const intervals = prev ? Math.max(1, Math.round((now - prev.at) / intervalMs)) : 1; // rounded: timers fire a little late
+  const intervals = prev ? Math.max(1, Math.floor((now - prev.at) / intervalMs)) : 1; // whole ones: a late poll is still one
   if (prev && cur.requests !== undefined && prev.sample.requests !== undefined && now > prev.at) {
     // a restarted cloudflared resets its counters: a negative delta is "unknown", shown as 0, never negative
     reqDelta = Math.max(0, cur.requests - prev.sample.requests);
