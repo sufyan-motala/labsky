@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { komodoAdapter } from '../src/adapters/komodo.ts';
+import { ALERTS_KEEP_MS, komodoAdapter } from '../src/adapters/komodo.ts';
 import {
   alertEvents,
   mapServers,
@@ -154,6 +154,47 @@ test('komodo: adapter reads only /read, sends the key pair, emits seeded lines o
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('komodo: a failed ListAlerts keeps the open alerts for an hour, then drops them', async (t) => {
+  let now = 1_800_000_000_000;
+  t.mock.method(Date, 'now', () => now);
+  let answer: object | undefined = { alerts };
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const type = JSON.parse(init.body as string).type as string;
+    const body = { ListStacks: stacks, ListServers: servers, ListUpdates: { updates }, ListAlerts: answer }[type];
+    return body ? new Response(JSON.stringify(body)) : new Response('no', { status: 500 });
+  });
+  const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  const box = async () => {
+    const e = (await a.poll(new AbortController().signal)).entities.find((x) => x.id === 'komodo:server/Box');
+    return `${e?.status}: ${e?.detail}`;
+  };
+
+  assert.equal(await box(), 'warn: open alert');
+  answer = undefined;
+  now += ALERTS_KEEP_MS - 1;
+  assert.equal(await box(), 'warn: open alert', 'one failed request does not turn it green');
+  now += 1;
+  assert.equal(await box(), 'ok: connected', 'an old answer stops counting');
+  answer = { alerts };
+  assert.equal(await box(), 'warn: open alert');
+  answer = { alerts: [] };
+  assert.equal(await box(), 'ok: connected', 'a real answer without alerts clears it at once');
+  assert.ok(!lines.some((l) => l.includes('alert')), 'the same alert is not announced again');
+});
+
+test('komodo: ListAlerts failing from the start leaves servers on their own state', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const type = JSON.parse(init.body as string).type as string;
+    const body = { ListStacks: stacks, ListServers: servers }[type];
+    return body ? new Response(JSON.stringify(body)) : new Response('no', { status: 403 });
+  });
+  const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
+  const { entities } = await a.poll(new AbortController().signal);
+  assert.equal(entities.find((e) => e.id === 'komodo:server/Box')?.status, 'ok');
 });
 
 test('komodo: HTTP failure throws without leaking the secret', async () => {
