@@ -153,6 +153,7 @@ All configuration is environment variables. Everything is optional.
 | `OLLAMA_URL`, `HONCHO_URL`, `CLOUDFLARED_METRICS_URL` | unset | Keyless probes: Ollama's loaded models, Honcho's health, the Cloudflare tunnel's up state and request rate (tunnel routes are never read). |
 | `WIREGUARD_URL` + (`WIREGUARD_USER`, `WIREGUARD_PASSWORD`) or `WIREGUARD_API_KEY` | unset | wg-easy v15: peers connected and transfer. Basic auth user/password, or the Bearer password of its metrics endpoint (Admin > General > Metrics). `WIREGUARD_SHOW_NAMES=1` shows peer names. |
 | `SCRYPTED_URL`, `SCRYPTED_USER`/`SCRYPTED_PASSWORD` or `SCRYPTED_TOKEN` | unset | Scrypted liveness and login health only (its device API is an RPC socket). Post motion lines yourself via the events API. |
+| `SCRYPTED_CERT_SHA256`, `SCRYPTED_CA_FILE` | unset | Check Scrypted's HTTPS certificate before the login is sent. Unset, any certificate is accepted (Scrypted's own is self-signed), so a device on your LAN posing as Scrypted could collect the password. See [Scrypted's certificate](#scrypteds-certificate). |
 | `SUBGEN_URL` | unset | subgen liveness and version only (it has no job API). |
 | `HASS_URL`, `HASS_TOKEN` | unset | Home Assistant long-lived token: summary metrics (people home, lights on, open doors, power) and state-change lines. |
 | `LABSKY_HA_ENTITIES`, `LABSKY_HA_SHOW_NAMES` | unset | Every entity state change becomes an activity line (numeric sensors only on a real move, 5 min apart; at most 8 lines per poll). Optional allowlist (`light.*,binary_sensor.front_door`) that draws those entities as bodies; names are generic unless show-names is on, and so are text states (a location or address sensor shows `text`; a bare numeric string (zip code, lat/lon, phone) is hidden too, unless Home Assistant marks it a measurement via device_class, unit or state_class and its id does not name a location; on/off, enum and timestamp sensors stay visible). |
@@ -162,6 +163,23 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_<SOURCE>_INTERVAL` | per source | Every source has its own poll interval in ms: `DOCKER`, `PROMETHEUS`, `SCRUTINY`, `TAUTULLI`, `SABNZBD`, `UNRAID`, `ARR`, `SERVICES`, `KOMODO`, `GITHUB`, `WIREGUARD`, `SCRYPTED`, `SUBGEN`, `HA`, `VAULT`. |
 | `TZ` | system | Time zone for the clock and timestamps. |
 | `LABSKY_AGENTS` | unset | AI agents / automations to draw, as `<name>@<parent>,...`, e.g. `jarvis@~atlas,ci@host:build`. Each becomes body `agent:<name>`; see [docs/events-api.md](docs/events-api.md#agents). |
+
+### Scrypted's certificate
+
+Pin the certificate your Scrypted uses. Run this on the Scrypted machine itself, so nothing can sit in between
+(10443 is Scrypted's default HTTPS port):
+
+```sh
+openssl s_client -connect localhost:10443 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
+```
+
+Set `SCRYPTED_CERT_SHA256` to the result (with or without the colons). If Scrypted gets a new certificate, the source
+fails with "certificate does not match" until you update the value.
+
+If you gave Scrypted a certificate from your own CA, set `SCRYPTED_CA_FILE` to the CA's PEM file instead (mount it into
+the container). Only that CA is trusted, and the host name or IP in `SCRYPTED_URL` must be in the certificate. With both
+set, both must hold. With either set, a bad value, an unreadable file or an `http://` URL fails the source; labsky never
+falls back to an unchecked login. The checked connection is always direct: it does not use an `HTTPS_PROXY`.
 
 ## Wall safety
 
