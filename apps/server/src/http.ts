@@ -1,6 +1,7 @@
 // The HTTP surface (see AGENTS.md "HTTP contract"): health, snapshot, SSE stream, event push, static web app.
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zc, gzip } from 'node:zlib';
@@ -25,6 +26,8 @@ const PING_MS = 25000;
 export const MAX_STREAMS = 64;
 /** Unwritten SSE messages one client may queue. A stalled socket otherwise grows the chain without bound; past this we drop it (it reconnects to a fresh snapshot). */
 export const MAX_BACKLOG = 32;
+/** How long an ended stream may take to hand over what is still buffered before its socket is closed. */
+export const STREAM_GRACE_MS = 5000;
 /**
  * /api/history parses and folds the ring on the one thread everything else runs on, so it has a budget: per client, so
  * one device cannot use up another's, and overall, so many addresses cannot add up. A page load asks once. Measured
@@ -65,6 +68,19 @@ export async function compressShell(html: string, enc: 'br' | 'gzip'): Promise<B
 export function clientKey(c: Pick<Context, 'env'>): string {
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
   return env?.incoming?.socket?.remoteAddress?.replace(/^::ffff:/i, '') ?? 'unknown';
+}
+
+/**
+ * Ending a stream only queues the end behind the data already buffered: a client that stopped reading would keep its
+ * socket and that data for as long as it likes. Close the socket if the response has not gone out after a grace period.
+ * A client that is merely too slow for that is cut off too; it reconnects to a fresh snapshot either way.
+ */
+function closeIfStuck(c: Pick<Context, 'env'>): void {
+  const out = (c.env as { outgoing?: ServerResponse } | undefined)?.outgoing;
+  if (!out || out.destroyed) return; // the usual case: the client left by itself
+  setTimeout(() => {
+    if (!out.writableFinished) out.destroy();
+  }, STREAM_GRACE_MS).unref();
 }
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -228,6 +244,7 @@ export function createApp({ store, poller, config, agents, showtime, history }: 
         unsubscribe();
       } finally {
         slots.release(slot); // also when setting the stream up threw
+        closeIfStuck(c);
       }
     });
   });

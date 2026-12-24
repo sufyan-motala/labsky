@@ -70,7 +70,8 @@ change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: 
   The store quantises noisy metrics before diffing (`quantise.ts`: fractions to 0.5%, rates/sizes to 3 significant
   digits, uptime to the minute; edge `rate` to 3 digits), so a change below what the HUD can show is not a change.
   The SSE stream is not compressed. At most 64 streams (`MAX_STREAMS`): when full, a client address holding fewer takes
-  a slot from the one holding the most (`streams.ts`), otherwise 503 + `Retry-After`.
+  a slot from the one holding the most (`streams.ts`), otherwise 503 + `Retry-After`. A client with 32 unwritten
+  messages (`MAX_BACKLOG`) is dropped; a dropped client's socket is closed if it has not drained within 5 s.
 - `GET /api/history?from=&to=&step=` -> bounded timelapse ring (`apps/server/src/history.ts`): `{ v, from, to, step, base: Snapshot, frames: (Delta & {t})[] }`.
   Drives the page's `?replay=24h&speed=600` (`apps/web/src/replay.ts`, lazy chunk). Stores only what the live stream already exposes. See `docs/history.md`.
   Rate limited per client address and overall (429 + `Retry-After`): a query runs on the main thread.
