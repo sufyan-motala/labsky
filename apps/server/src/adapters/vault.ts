@@ -129,9 +129,21 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   return { entities, edges };
 }
 
-/** Recursively collect .md files under the allowed top-level folders. No symlinks, no hidden entries. */
-async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSignal): Promise<void> {
-  const entries = await readdir(join(root, rel), { withFileTypes: true });
+/** The value, or undefined when the path no longer exists. Any other error is thrown. */
+const ifThere = <T>(p: Promise<T>): Promise<T | undefined> =>
+  p.catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return undefined;
+    throw err;
+  });
+
+/**
+ * Recursively collect .md files under the allowed top-level folders. No symlinks, no hidden entries. Editors and sync
+ * tools rename and delete while we read, so an entry that is gone by its turn is skipped, not the rest of the folder.
+ * False when `rel` itself does not exist.
+ */
+async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSignal): Promise<boolean> {
+  const entries = await ifThere(readdir(join(root, rel), { withFileTypes: true }));
+  if (!entries) return false;
   for (const e of entries) {
     if (signal.aborted) throw new Error('vault: timed out');
     if (e.name.startsWith('.') || e.isSymbolicLink()) continue;
@@ -139,10 +151,13 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
     if (e.isDirectory()) await walk(root, p, out, signal);
     else if (e.isFile() && /\.md$/i.test(e.name)) {
       const full = join(root, p);
-      if ((await stat(full)).size > MAX_FILE) continue;
-      out.push({ path: p, text: await readFile(full, 'utf8') });
+      const info = await ifThere(stat(full));
+      if (!info || info.size > MAX_FILE) continue;
+      const text = await ifThere(readFile(full, 'utf8'));
+      if (text !== undefined) out.push({ path: p, text });
     }
   }
+  return true;
 }
 
 export function parseExclude(src: string): RegExp | null {
@@ -171,17 +186,19 @@ export function vaultAdapter(c: Config['vault']): Adapter {
     intervalMs: c.intervalMs,
     async poll(signal) {
       const files: NoteFile[] = [];
+      let found = false;
       for (const f of opts.folders) {
         try {
-          await walk(c.dir, f, files, signal);
+          if (await walk(c.dir, f, files, signal)) found = true;
         } catch (err) {
           // A time-budget abort is a timeout, not 'read failed'. Fresh error: an fs error raced with
           // the abort carries a vault path in its message, which must not reach the status text.
           if (signal.aborted) throw new Error('vault: timed out');
-          if ((err as NodeJS.ErrnoException).code !== 'ENOENT')
-            throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
+          throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
         }
       }
+      // One missing folder is fine; all of them means the vault is not mounted: keep the last picture, dimmed.
+      if (!found) throw new Error('vault: no VAULT_FOLDERS folder found');
       return mapVault(files, opts);
     },
   };
