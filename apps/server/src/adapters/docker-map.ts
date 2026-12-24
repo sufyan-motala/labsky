@@ -345,6 +345,7 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
 export class LifecycleTracker {
   private created = new Map<string, number>(); // container name -> when it was created
   private bad = new Map<string, number[]>(); // container name -> recent restarts / non-zero exits
+  private counted = new Set<string>(); // containers whose latest exit is already in `bad`
 
   static readonly RECREATE_WINDOW_MS = 120_000;
   static readonly LOOP_WINDOW_MS = 10 * 60_000;
@@ -369,7 +370,14 @@ export class LifecycleTracker {
         return base;
       }
       const code = Number(ev.Actor?.Attributes?.exitCode ?? 0);
-      if (ev.Action === 'restart' || (ev.Action === 'die' && code !== 0 && code !== 137)) {
+      const failed = ev.Action === 'die' && code !== 0 && code !== 137;
+      // `docker restart` sends die, start, restart. An app that exits non-zero on SIGTERM (143) has been counted at
+      // its die: counting the restart too would call two restarts a loop.
+      const again = ev.Action === 'restart' && !this.counted.has(name);
+      if (this.counted.size > 500) this.counted.clear();
+      if (failed) this.counted.add(name);
+      else if (ev.Action === 'die' || ev.Action === 'restart') this.counted.delete(name);
+      if (failed || again) {
         const list = (this.bad.get(name) ?? []).filter((t) => now - t <= LifecycleTracker.LOOP_WINDOW_MS);
         list.push(now);
         if (this.bad.size > 500) this.bad.clear();

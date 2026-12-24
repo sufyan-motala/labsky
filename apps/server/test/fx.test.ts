@@ -99,6 +99,29 @@ test('docker: three failures in ten minutes is a restart loop; slow trickles are
     assert.equal(slow.event(dev('die', 'ok', { exitCode: '1' }), 'orion', i * 700_000)!.level, 'warn');
 });
 
+test('docker: one restart counts once towards a loop, even when the old process dies with a non-zero code', () => {
+  // `docker restart` of an app that exits 143 on SIGTERM: kill, die, start, restart
+  const restart = (t: LifecycleTracker, at: number, exitCode: string) =>
+    [
+      dev('kill', 'java', { signal: '15' }),
+      dev('die', 'java', { exitCode }),
+      dev('start', 'java'),
+      dev('restart', 'java'),
+    ].map((e) => t.event(e, 'orion', at)?.level);
+  for (const code of ['143', '0']) {
+    const t = new LifecycleTracker();
+    assert.ok(!restart(t, 0, code).includes('crit'));
+    assert.ok(!restart(t, 60_000, code).includes('crit'), `two restarts (exit ${code}) are not a loop`);
+    assert.ok(restart(t, 120_000, code).includes('crit'), 'three are');
+  }
+  // a crash long before a clean restart is a failure of its own: both count
+  const t = new LifecycleTracker();
+  t.event(dev('die', 'java', { exitCode: '1' }), 'orion', 0);
+  t.event(dev('start', 'java'), 'orion', 1000);
+  restart(t, 60_000, '0');
+  assert.ok(restart(t, 120_000, '0').includes('crit'));
+});
+
 test('docker: an image pull is a deploy comet that lands on the host; other image events are noise', () => {
   assert.equal(dockerEventToLab({ Type: 'image', Action: 'pull', Actor: {} }, 'orion'), null, 'no image name, no line');
   const e = dockerEventToLab(
