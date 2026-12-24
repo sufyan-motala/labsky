@@ -76,6 +76,15 @@ test('cloudflared: rate from counter delta, never negative, warn on spike, down 
   assert.throws(() => mapCloudflared({ ha: undefined, requests: 1, errors: 0, fiveXx: 0 }, 1));
 });
 
+test('cloudflared: the error threshold is per poll interval, so a long idle gap is not a spike', () => {
+  const prev = { sample: cf, at: 0 };
+  const errors = (n: number) => ({ ...cf, errors: cf.errors! + n });
+  assert.equal(mapCloudflared(errors(7), 200_000, prev, 20_000).status, 'ok', 'a steady trickle over ten intervals');
+  assert.equal(mapCloudflared(errors(50), 200_000, prev, 20_000).status, 'warn');
+  assert.equal(mapCloudflared(errors(5), 20_100, prev, 20_000).status, 'warn', 'a slightly late poll');
+  assert.equal(mapCloudflared(errors(5), 3_000, prev, 20_000).status, 'warn', 'an early poll keeps the minimum');
+});
+
 test('cloudflared: connection drop/recover lines', () => {
   assert.deepEqual(cloudflaredEvents(undefined, 4), []);
   assert.deepEqual(cloudflaredEvents(4, 4), []);

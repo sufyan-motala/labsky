@@ -462,7 +462,12 @@ export function unraidEvents(
       }
     }
   }
-  return { events: out.slice(0, MAX_EVENTS_PER_POLL), state };
+  // Over the cap, drop the least severe lines, not the last ones: a dropped line never comes back.
+  const rank = { info: 0, warn: 1, crit: 2 };
+  const keep = new Set(
+    [...out].sort((a, b) => rank[b.level ?? 'info'] - rank[a.level ?? 'info']).slice(0, MAX_EVENTS_PER_POLL),
+  );
+  return { events: out.filter((e) => keep.has(e)), state };
 }
 
 /** How long a failing optional request keeps its last answer; after that it may be long out of date. */

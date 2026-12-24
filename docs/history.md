@@ -51,7 +51,8 @@ a frame with no change is not stored. Event ids are renumbered 1..n per response
 To rebuild the state at any time: apply `base`, then every frame with `t <=` that time, in order.
 
 While no browser is connected the sources are polled `LABSKY_IDLE_FACTOR` times less often (default 10), so that part
-of the ring has fewer changes in it. Set it to `1` for full detail around the clock.
+of the ring is coarser: short-lived changes can be missing and activity lines late or left out. A replaying page does
+not count as connected. Set it to `1` for full detail around the clock.
 
 ## How much memory
 
