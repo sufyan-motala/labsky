@@ -498,7 +498,7 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
       const x = extraData?.data;
       const notes = x?.notifications && { ...x.notifications, list: objects(x.notifications.list) };
       // Only the unread count outlives a failure: a kept mover flag would draw a flow that may have ended.
-      if (notes) lastNotes = { value: notes, at: now };
+      if (notes?.overview?.unread) lastNotes = { value: notes, at: now };
       const extras: UnraidExtras | undefined = x
         ? { ...x, shares: objects(x.shares), notifications: notes }
         : undefined;

@@ -7,6 +7,7 @@ import { komodoAdapter } from '../src/adapters/komodo.ts';
 import { tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
 import { OPTIONAL_KEEP_MS, unraidAdapter } from '../src/adapters/unraid.ts';
+import { softSignal } from '../src/adapters/util.ts';
 
 const fx = (n: string) => JSON.parse(readFileSync(new URL(`./fixtures/${n}`, import.meta.url), 'utf8'));
 const HANG = Symbol('hang');
@@ -72,6 +73,29 @@ for (const junk of [null, {}, { alerts: {}, updates: {} }, { alerts: [null], upd
     assert.equal((await poll(komodo())).length, stacks.length + servers.length);
   });
 
+test('komodo: a list of nothing but nulls is no answer: deploy lines are not repeated', async (t) => {
+  let updates: unknown = fx('komodo/updates.json');
+  serve(t, (req) => {
+    if (req.includes('"ListStacks"')) return stacks;
+    if (req.includes('"ListServers"')) return servers;
+    return req.includes('"ListUpdates"') ? updates : [];
+  });
+  const a = komodo();
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  await poll(a);
+  assert.equal(lines.length, 3);
+  updates = { updates: [null] };
+  await poll(a);
+  updates = fx('komodo/updates.json');
+  await poll(a);
+  assert.equal(lines.length, 3);
+});
+
+test('softSignal: accepts a fractional interval', () => {
+  assert.equal(softSignal(new AbortController().signal, 5000.5).aborted, false);
+});
+
 const unraid = () => unraidAdapter({ url: 'http://tower.test', apiKey: 'k', intervalMs: INTERVAL });
 const vms = { data: { vms: { domains: [{ id: '1', name: 'desktop', state: 'RUNNING' }] } } };
 const extras = {
@@ -136,6 +160,15 @@ for (const junk of [{}, [null], 'x', null])
     answer = FAIL;
     assert.equal((await poll(a))[0].status, 'ok');
   });
+
+test('unraid: notifications without a count keep the unread alert', async (t) => {
+  let notifications: unknown = extras.data.notifications;
+  serve(t, (req) =>
+    req.includes('parityCheckStatus') ? { data: fx('unraid-array.json') } : { data: { notifications } },
+  );
+  const a = unraid();
+  for (notifications of [notifications, null, { overview: null }]) assert.equal(looks(await poll(a)).alerts, 1);
+});
 
 const activity = fx('tautulli/activity-idle.json');
 const history = { response: { result: 'success', data: { data: [{ stopped: 1_800_000_000 }] } } };

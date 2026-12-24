@@ -95,13 +95,17 @@ export function keepsHeaders(configured: URL, next: URL): boolean {
  * still cost the poll.
  */
 export function softSignal(signal: AbortSignal, intervalMs: number): AbortSignal {
-  const ms = Math.max(500, Math.min(intervalMs, 15_000) - 500);
+  const ms = Math.floor(Math.max(500, Math.min(intervalMs, 15_000) - 500)); // timeout() throws on a fraction
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
-/** The objects in an optional answer that should be a list of them; undefined when it is not a list at all. */
-export const objects = <T>(v: T[] | null | undefined): T[] | undefined =>
-  Array.isArray(v) ? v.filter((x) => typeof x === 'object' && x !== null) : undefined;
+/** The objects in an optional answer that should be a list of them; undefined when it is no such list (not "empty", which
+ *  would clear alerts and event baselines). */
+export function objects<T>(v: T[] | null | undefined): T[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const list = v.filter((x) => typeof x === 'object' && x !== null);
+  return list.length || !v.length ? list : undefined;
+}
 
 /** request() that insists on a 2xx JSON answer. */
 export async function getJson<T>(url: string, signal: AbortSignal, name: string, opts: RequestOpts = {}): Promise<T> {
