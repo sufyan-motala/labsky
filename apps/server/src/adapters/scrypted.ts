@@ -9,11 +9,17 @@
 // What it does: `GET /login` (no credentials needed) proves the server is up. With SCRYPTED_USER plus
 // SCRYPTED_PASSWORD (or SCRYPTED_TOKEN, which Scrypted also accepts as the password) it does `POST /login` and
 // reports an auth problem, so a changed password shows up as a failing source instead of silence.
-// Scrypted serves HTTPS with a self-signed certificate: verification is disabled for THIS adapter's requests only,
-// via a per-request option on node:https (no global setting, no env var, no new dependency).
+// Scrypted serves HTTPS with a self-signed certificate: by default verification is disabled for THIS adapter's requests
+// only, via a per-request option on node:https (no global setting, no new dependency). That means a LAN device posing as
+// Scrypted would be sent the password, so SCRYPTED_CERT_SHA256 (this exact certificate) and/or SCRYPTED_CA_FILE (chain
+// and host name) turn a check on. It happens after the handshake and before the first byte of the request; a setting
+// that cannot be used fails the source, it never falls back to no check.
 // One weak service body (keys app:/svc:scrypted) so the Docker container stays primary.
+import { X509Certificate } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
+import type { TLSSocket } from 'node:tls';
 import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { Adapter } from './types.ts';
@@ -27,14 +33,52 @@ export interface LoginReply {
   hasLogin?: boolean;
 }
 
+/** What the server's certificate must satisfy. Both given: both must hold. */
+export interface CertCheck {
+  /** SHA-256 of the server's own certificate, `AA:BB:...` */
+  sha256?: string;
+  /** PEM: the only CA(s) trusted. The host name in the URL must match the certificate too. */
+  ca?: string;
+}
+
+/** 64 hex digits, with or without colons/spaces or openssl's `sha256 Fingerprint=`, as Node prints it; else null. */
+export function parseFingerprint(v: string): string | null {
+  const hex = v.replace(/^\s*sha-?256 fingerprint\s*[=:]/i, '').replace(/[\s:]/g, '');
+  return /^[0-9a-f]{64}$/i.test(hex) ? hex.toUpperCase().match(/../g)!.join(':') : null;
+}
+
+/** The configured check, or undefined when none is. Throws on a setting that cannot be used. */
+async function loadCheck(cfg: Config['scrypted']): Promise<CertCheck | undefined> {
+  if (!cfg.certSha256 && !cfg.caFile) return undefined;
+  const check: CertCheck = {};
+  if (cfg.certSha256) {
+    const fp = parseFingerprint(cfg.certSha256);
+    if (!fp) throw new Error('scrypted: SCRYPTED_CERT_SHA256 is not a SHA-256 fingerprint');
+    check.sha256 = fp;
+  }
+  if (cfg.caFile) {
+    try {
+      check.ca = await readFile(cfg.caFile, 'utf8'); // every poll, so a replaced file needs no restart
+    } catch (err) {
+      throw new Error(`scrypted: cannot read SCRYPTED_CA_FILE (${(err as NodeJS.ErrnoException).code ?? 'error'})`);
+    }
+    try {
+      new X509Certificate(check.ca); // an empty `ca` would make Node trust the public CAs instead
+    } catch {
+      throw new Error('scrypted: SCRYPTED_CA_FILE is not a PEM certificate');
+    }
+  }
+  return check;
+}
+
 /**
- * One JSON request. `rejectUnauthorized: false` is set on this single request when the URL is https: Scrypted's
- * default certificate is self-signed. Error text never includes the URL, headers or body.
+ * One JSON request. Without `check`, `rejectUnauthorized: false` is set on this single request when the URL is https:
+ * Scrypted's default certificate is self-signed. Error text never includes the URL, headers or body.
  */
 export function requestJson(
   url: string,
   signal: AbortSignal,
-  opts: { method?: 'GET' | 'POST'; body?: unknown } = {},
+  opts: { method?: 'GET' | 'POST'; body?: unknown; check?: CertCheck } = {},
 ): Promise<{ status: number; json: unknown }> {
   return new Promise((resolve, reject) => {
     let u: URL;
@@ -42,6 +86,11 @@ export function requestJson(
       u = new URL(url);
     } catch {
       reject(new Error('scrypted: bad SCRYPTED_URL'));
+      return;
+    }
+    const { check } = opts;
+    if (check && u.protocol !== 'https:') {
+      reject(new Error('scrypted: the certificate check needs an https:// SCRYPTED_URL'));
       return;
     }
     const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body);
@@ -55,7 +104,9 @@ export function requestJson(
           accept: 'application/json',
           ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}),
         },
-        ...(u.protocol === 'https:' ? { rejectUnauthorized: false } : {}),
+        ...(u.protocol === 'https:' ? { rejectUnauthorized: check?.ca !== undefined } : {}),
+        // a fresh connection each time: a reused or resumed one would skip the handshake the check hangs on
+        ...(check ? { agent: false, ...(check.ca !== undefined ? { ca: check.ca } : {}) } : {}),
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -77,8 +128,21 @@ export function requestJson(
     req.on('error', (err: Error & { code?: string }) =>
       reject(new Error(signal.aborted ? 'scrypted: timed out' : `scrypted: ${err.code ?? err.message}`)),
     );
-    if (payload) req.write(payload);
-    req.end();
+    const send = () => {
+      if (payload) req.write(payload);
+      req.end();
+    };
+    if (!check) return send();
+    // Nothing is written until the certificate has passed. With `ca`, Node fails the handshake itself on a bad chain or
+    // name, and 'secureConnect' never fires.
+    req.on('socket', (s) => {
+      const tls = s as TLSSocket;
+      tls.once('secureConnect', () => {
+        if (check.sha256 && tls.getPeerX509Certificate()?.fingerprint256 !== check.sha256)
+          req.destroy(new Error('certificate does not match SCRYPTED_CERT_SHA256'));
+        else send();
+      });
+    });
   });
 }
 
@@ -112,9 +176,14 @@ export function scryptedAdapter(cfg: Config['scrypted']): Adapter {
     label: 'Scrypted',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const check = await loadCheck(cfg);
       const r = canLogin
-        ? await requestJson(`${base}/login`, signal, { method: 'POST', body: { username: cfg.user, password: secret } })
-        : await requestJson(`${base}/login`, signal);
+        ? await requestJson(`${base}/login`, signal, {
+            method: 'POST',
+            body: { username: cfg.user, password: secret },
+            check,
+          })
+        : await requestJson(`${base}/login`, signal, { check });
       if (r.status >= 500) throw new Error(`scrypted: HTTP ${r.status}`);
       if (!r.json || typeof r.json !== 'object') throw new Error('scrypted: unexpected response');
       // the authorization token in a successful reply is dropped here, never kept or logged

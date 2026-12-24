@@ -170,6 +170,9 @@ export const config = {
     user: env.SCRYPTED_USER ?? '',
     password: env.SCRYPTED_PASSWORD ?? '',
     token: env.SCRYPTED_TOKEN ?? '',
+    /** Opt-in certificate checks, made before the password is sent. Unset: any certificate is accepted. */
+    certSha256: env.SCRYPTED_CERT_SHA256 ?? '',
+    caFile: env.SCRYPTED_CA_FILE ?? '',
     showNames: flag(env.SCRYPTED_SHOW_NAMES),
     intervalMs: ms(env.LABSKY_SCRYPTED_INTERVAL, 10000),
   },

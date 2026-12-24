@@ -294,6 +294,8 @@ test('wireguard, scrypted, subgen, home assistant', async () => {
     user: 'su',
     password: 'sp',
     token: 'st',
+    certSha256: '',
+    caFile: '',
     showNames: true,
     intervalMs: 10000,
   });
@@ -399,4 +401,11 @@ test('LABSKY_EVENT_MAX_AGE_HOURS: negative, zero and junk fall back to 24 (a neg
   for (const v of ['-5', '0', 'abc', ''])
     assert.equal((await load({ LABSKY_EVENT_MAX_AGE_HOURS: v })).eventMaxAgeHours, 24, v);
   assert.equal((await load({ LABSKY_EVENT_MAX_AGE_HOURS: '6' })).eventMaxAgeHours, 6);
+});
+
+test('scrypted certificate settings: off by default, passed through as given', async () => {
+  const off = await load();
+  assert.deepEqual([off.scrypted.certSha256, off.scrypted.caFile], ['', '']);
+  const on = await load({ SCRYPTED_CERT_SHA256: 'AB:CD', SCRYPTED_CA_FILE: '/certs/ca.pem' });
+  assert.deepEqual([on.scrypted.certSha256, on.scrypted.caFile], ['AB:CD', '/certs/ca.pem']);
 });
