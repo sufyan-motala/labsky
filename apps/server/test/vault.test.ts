@@ -95,3 +95,54 @@ test('vault: an aborted walk reports a timeout, not a read failure', async (t) =
   ac.abort();
   await assert.rejects(a.poll(ac.signal), /vault: timed out/);
 });
+
+/** A signal whose first look (the walk's per-entry check, so after the folder was listed) runs `then`. */
+function onFirstEntry(then: () => void): AbortSignal {
+  const s = new AbortController().signal;
+  let done = false;
+  Object.defineProperty(s, 'aborted', {
+    get() {
+      if (!done) {
+        done = true;
+        then();
+      }
+      return false;
+    },
+  });
+  return s;
+}
+
+const labels = (r: { entities: { id: string; label: string }[] }) =>
+  r.entities
+    .filter((e) => e.id.startsWith('vault:note:'))
+    .map((e) => e.label)
+    .sort();
+
+test('vault: a note or folder that disappears mid-walk costs only itself', async (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'vault-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  mkdirSync(join(d, 'Notes'));
+  // Directory order is up to the file system: many leavers, so some stayer always comes after one.
+  const gone: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    gone.push(join(d, 'Notes', `gone${i}.md`), join(d, 'Notes', `dir${i}`));
+    writeFileSync(join(d, 'Notes', `gone${i}.md`), '');
+    mkdirSync(join(d, 'Notes', `dir${i}`));
+    writeFileSync(join(d, 'Notes', `stay${i}.md`), '');
+  }
+  const a = vaultAdapter({ dir: d, folders: 'Notes', exclude: '', maxNotes: 50, maxEdges: 50, intervalMs: 1 });
+  const r = await a.poll(onFirstEntry(() => gone.forEach((p) => rmSync(p, { recursive: true }))));
+  assert.deepEqual(labels(r), Array.from({ length: 20 }, (_, i) => `stay${i}`).sort());
+});
+
+test('vault: none of the folders there (not mounted) fails the poll instead of reading as an empty vault', async (t) => {
+  const d = mkdtempSync(join(tmpdir(), 'vault-'));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  const cfg = { folders: 'Notes, Work', exclude: '', maxNotes: 50, maxEdges: 50, intervalMs: 1 };
+  const signal = new AbortController().signal;
+  const none = { message: 'vault: no VAULT_FOLDERS folder found' };
+  await assert.rejects(vaultAdapter({ ...cfg, dir: d }).poll(signal), none);
+  await assert.rejects(vaultAdapter({ ...cfg, dir: join(d, 'nope') }).poll(signal), none);
+  mkdirSync(join(d, 'Work')); // there but empty: a real, empty vault
+  assert.deepEqual(labels(await vaultAdapter({ ...cfg, dir: d }).poll(signal)), []);
+});
