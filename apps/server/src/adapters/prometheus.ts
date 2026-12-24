@@ -5,6 +5,7 @@ import type { NewEvent } from '../store.ts';
 import { newSignalState, signals } from './prometheus-signals.ts';
 import type { Adapter, PollResult } from './types.ts';
 import {
+  MAX_CLIENT_MEMORY,
   type PromData,
   type PromSeries,
   type QueryName,
@@ -15,8 +16,16 @@ import {
 } from './prometheus-map.ts';
 import { request } from './util.ts';
 
-/** Prometheus answered, but rejected this one expression (e.g. a function an old server lacks). */
-export class QueryError extends Error {}
+/** Prometheus answered this one query with an error. */
+export class QueryError extends Error {
+  /** The HTTP status when the server failed to answer (overloaded, query timeout, shutting down), which says nothing
+   *  about the data; undefined when it rejected the expression itself (e.g. a function an old server lacks). */
+  serverStatus?: number;
+}
+
+/** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
+export const KEEP_MS = 5 * 60_000;
+const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
 
 /** URL userinfo is percent-encoded; a stray `%` that is not an escape is taken literally rather than thrown. */
 function decode(s: string): string {
@@ -51,7 +60,11 @@ export async function instantQuery(base: URL, expr: string, signal: AbortSignal)
     error?: string;
     data?: { resultType?: string; result?: PromSeries[] };
   } | null;
-  if (body?.status === 'error') throw new QueryError(body.error ?? `HTTP ${res.status}`);
+  if (body?.status === 'error') {
+    const err = new QueryError(body.error ?? `HTTP ${res.status}`);
+    if (res.status === 429 || res.status >= 500) err.serverStatus = res.status;
+    throw err;
+  }
   if (!res.ok || !body) throw new Error(`prometheus: HTTP ${res.status}`);
   return body.data?.resultType === 'vector' ? (body.data.result ?? []) : [];
 }
@@ -62,30 +75,60 @@ export function createPrometheusAdapter(opts: {
   hostLabel?: string;
   clientNames?: boolean;
   maxClients?: number;
+  now?: () => number;
 }): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
   const state = newTransitionState();
   const sig = newSignalState();
+  const now = opts.now ?? Date.now;
+  const last = new Map<QueryName, { series: PromSeries[]; at: number }>();
+  const failing = new Set<QueryName>(); // already logged: one line per stretch of server-side failures
+  let clientsLate = false; // UniFi was withheld from the first poll, so there is no client baseline yet
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
     const settled = await Promise.allSettled(queries.map(([, q]) => instantQuery(base, q, signal)));
     const data: PromData = {};
-    let rejected = 0;
+    const at = now();
+    let failed = 0;
+    const missing = new Set<QueryName>(); // the server failed to answer, and nothing recent enough is kept
     for (let i = 0; i < settled.length; i++) {
+      const name = queries[i][0];
       const r = settled[i];
-      if (r.status === 'fulfilled') data[queries[i][0]] = r.value;
-      else if (r.reason instanceof QueryError)
-        rejected++; // that preset sits this poll out
-      else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
+      if (r.status === 'fulfilled') {
+        data[name] = r.value;
+        last.set(name, { series: r.value, at });
+        failing.delete(name);
+      } else if (r.reason instanceof QueryError) {
+        failed++;
+        const status = r.reason.serverStatus;
+        if (status === undefined) continue; // rejected: that preset sits this poll out
+        // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
+        const kept = last.get(name);
+        if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
+        else missing.add(name);
+        if (!failing.has(name)) console.warn(`[prometheus] query ${name} failed: HTTP ${status}`);
+        failing.add(name);
+      } else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
     }
-    if (rejected === queries.length) throw new Error('prometheus rejected every query');
+    if (failed === queries.length) throw new Error('prometheus: every query failed');
+    // No `down` answer reads as "every host is up": rather keep the last good picture, dimmed, than turn a dead host green.
+    if (missing.has('down')) throw new Error('prometheus: no answer on which targets are down');
+    // The gateway's body is built from all three; with one missing it would report "internet back" or "0 clients".
+    const withheld = UNIFI.some((q) => missing.has(q));
+    if (withheld) for (const q of UNIFI) delete data[q];
     const { entities, edges, clientIds } = mapPrometheus(data, {
       hostLabel: opts.hostLabel,
       clientNames: opts.clientNames,
       maxClients: opts.maxClients,
     });
+    if (withheld && !state.primed) clientsLate = true;
+    else if (clientsLate && !withheld) {
+      // UniFi's first answer came after the first poll: these clients are the baseline, they did not just join.
+      for (const id of clientIds.slice(0, MAX_CLIENT_MEMORY)) state.clients.add(id);
+      clientsLate = false;
+    }
     for (const e of transitions(state, entities, 5, clientIds)) emit?.(e);
     for (const e of signals(sig, entities)) emit?.(e);
     return { entities, edges };
