@@ -14,7 +14,7 @@ import {
   seedFromEventLines,
   statsToMetrics,
 } from './docker-map.ts';
-import { fetchReason } from './util.ts';
+import { fetchReason, softSignal } from './util.ts';
 
 // Unversioned paths: the engine answers with its own current API version. A fixed /v1.xx prefix breaks on engines
 // that dropped old versions (Engine 29 rejects < 1.44) and socket proxies accept both forms.
@@ -85,6 +85,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (x: T) => Promise<R
 export function dockerAdapter(cfg: Config['docker']): Adapter {
   const target: Target = { url: cfg.url, socket: cfg.socket };
   const samples = new Map<string, StatSample>(); // container id -> previous stats counters
+  const stuck = new Set<string>(); // container ids whose last stats request was cut off, oldest attempt first
   let hostName = '';
   let events: AbortController | null = null;
 
@@ -93,22 +94,42 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
       const raw = await dockerGet<DockerStats>(target, `/containers/${c.Id}/stats?stream=false&one-shot=true`, signal);
       const { metrics, sample } = statsToMetrics(raw, samples.get(c.Id), Date.now());
       samples.set(c.Id, sample);
+      stuck.delete(c.Id);
       return metrics;
     } catch {
+      if (signal.aborted) {
+        stuck.delete(c.Id); // to the end of the queue
+        stuck.add(c.Id);
+      }
       return undefined; // one container's stats failing (e.g. it just stopped) must not fail the whole poll
     }
   }
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
+    // Stats of a stuck container can hang: give up on them before the poller's cut-off discards the whole poll.
+    const soft = softSignal(signal, cfg.intervalMs);
     const info = await dockerGet<DockerInfo>(target, '/info', signal);
     hostName = info.Name || 'docker';
     const containers = await dockerGet<DockerContainer[]>(target, '/containers/json?all=1', signal);
-    const running = containers.filter((c) => c.State === 'running');
-    const results = await mapLimit(running, STATS_CONCURRENCY, (c) => stats(c, signal));
+    // Stuck ones go last, taking turns: otherwise the same few would keep a recovered one from ever being asked.
+    const turn = new Map([...stuck].map((id, i) => [id, i + 1]));
+    const running = containers
+      .filter((c) => c.State === 'running')
+      .sort((a, b) => (turn.get(a.Id) ?? 0) - (turn.get(b.Id) ?? 0));
+    let unasked = false; // a container not known to be stuck never got its turn
+    const results = await mapLimit(running, STATS_CONCURRENCY, async (c) => {
+      if (!soft.aborted) return stats(c, soft);
+      if (!stuck.has(c.Id)) unasked = true;
+      return undefined;
+    });
+    // Fail (keeping the last good data) rather than blank containers that may be fine; the stuck ones go last next time.
+    if (soft.aborted && running.length && (unasked || !results.some(Boolean)))
+      throw new Error('docker: container stats timed out');
     const metrics = new Map<string, Record<string, number>>();
     running.forEach((c, i) => results[i] && metrics.set(c.Id, results[i]));
     const live = new Set(running.map((c) => c.Id));
     for (const id of samples.keys()) if (!live.has(id)) samples.delete(id);
+    for (const id of stuck) if (!live.has(id)) stuck.delete(id);
     return { entities: mapDocker(info, containers, metrics), edges: [] };
   }
 

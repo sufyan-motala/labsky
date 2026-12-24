@@ -4,7 +4,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, getJson } from './util.ts';
+import { baseUrl, getJson, softSignal } from './util.ts';
 import { HourlyGate, digestEvent, digestText } from './digest.ts';
 import {
   type ArrApp,
@@ -120,7 +120,9 @@ export function createArrAdapter(c: Cfg): Adapter {
     label: 'Media apps',
     intervalMs: c.intervalMs,
     async poll(signal) {
-      const results = await Promise.allSettled(apps.map((n) => pollApp(n, signal)));
+      // A hanging app must fail before the poller's cut-off, which would discard the other apps' answers too.
+      const soft = softSignal(signal, c.intervalMs);
+      const results = await Promise.allSettled(apps.map((n) => pollApp(n, soft)));
       const entities: Entity[] = [];
       let failure: unknown;
       results.forEach((r, i) => {
