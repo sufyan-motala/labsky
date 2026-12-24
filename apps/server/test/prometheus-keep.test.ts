@@ -125,3 +125,20 @@ for (const name of ['unifiDevices', 'unifi', 'unifiClients'] as const)
     assert.ok((await s.kinds()).has('core'));
     assert.deepEqual(s.lines, []);
   });
+
+for (const name of ['unifiDevices', 'unifi', 'unifiClients'] as const)
+  test(`prometheus: ${name} failing on the first polls does not announce every client as joined later`, async (t) => {
+    const s = await setup(t);
+    s.failing.set(name, 503);
+    await s.poll();
+    await s.poll();
+    s.failing.clear();
+    assert.ok((await s.kinds()).has('client'));
+    assert.equal(s.lines.length, 0);
+    const [c] = fixture.unifiClients!;
+    const joined = { ...c, metric: { ...c.metric, mac: '02:00:00:00:00:99', ip: '' } };
+    fixture.unifiClients!.push(joined);
+    t.after(() => void fixture.unifiClients!.splice(fixture.unifiClients!.indexOf(joined), 1));
+    await s.poll();
+    assert.equal(s.lines.filter((l) => l.endsWith('joined the network')).length, 1, 'a real join still prints');
+  });

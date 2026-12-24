@@ -5,6 +5,7 @@ import type { NewEvent } from '../store.ts';
 import { newSignalState, signals } from './prometheus-signals.ts';
 import type { Adapter, PollResult } from './types.ts';
 import {
+  MAX_CLIENT_MEMORY,
   type PromData,
   type PromSeries,
   type QueryName,
@@ -83,6 +84,7 @@ export function createPrometheusAdapter(opts: {
   const now = opts.now ?? Date.now;
   const last = new Map<QueryName, { series: PromSeries[]; at: number }>();
   const failing = new Set<QueryName>(); // already logged: one line per stretch of server-side failures
+  let clientsLate = false; // UniFi was withheld from the first poll, so there is no client baseline yet
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
@@ -114,12 +116,19 @@ export function createPrometheusAdapter(opts: {
     // No `down` answer reads as "every host is up": rather keep the last good picture, dimmed, than turn a dead host green.
     if (missing.has('down')) throw new Error('prometheus: no answer on which targets are down');
     // The gateway's body is built from all three; with one missing it would report "internet back" or "0 clients".
-    if (UNIFI.some((q) => missing.has(q))) for (const q of UNIFI) delete data[q];
+    const withheld = UNIFI.some((q) => missing.has(q));
+    if (withheld) for (const q of UNIFI) delete data[q];
     const { entities, edges, clientIds } = mapPrometheus(data, {
       hostLabel: opts.hostLabel,
       clientNames: opts.clientNames,
       maxClients: opts.maxClients,
     });
+    if (withheld && !state.primed) clientsLate = true;
+    else if (clientsLate && !withheld) {
+      // UniFi's first answer came after the first poll: these clients are the baseline, they did not just join.
+      for (const id of clientIds.slice(0, MAX_CLIENT_MEMORY)) state.clients.add(id);
+      clientsLate = false;
+    }
     for (const e of transitions(state, entities, 5, clientIds)) emit?.(e);
     for (const e of signals(sig, entities)) emit?.(e);
     return { entities, edges };
