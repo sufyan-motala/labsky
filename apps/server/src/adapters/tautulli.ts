@@ -314,6 +314,7 @@ export function recentEvents(
 
 const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
 const PLAYS_EVERY_MS = 300_000;
+const RETRY_EVERY_MS = 60_000; // after a failed history request
 const localDay = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -324,7 +325,10 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let prev: Map<string, SessionInfo> | undefined;
   let seen: Set<string> | undefined;
   let recentAt = 0;
-  let playsAt = 0;
+  let playsDue = 0;
+  let seeded = false;
+  let seedDue = 0;
+  let baselineAt: number | undefined; // when `prev` was first set: streams ending after it print live
   let plays: number | undefined;
   return {
     id: 'tautulli',
@@ -345,34 +349,40 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
           return undefined;
         }
       };
-      let seed: NewEvent[] = [];
-      if (!prev) {
-        // First successful poll: replay the latest finished streams. Printed at the end, with the baseline: a poll that
-        // is cut off below runs this again.
-        const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(
-          api('get_history', '&length=5'),
-        );
-        seed = historySeed(objects(h?.response?.data?.data), cfg.showTitles);
+      // First successful poll: replay the latest finished streams, asked for again later if it fails. Printed at the end,
+      // with the baseline: a poll that is cut off below runs this again.
+      const wantSeed = !seeded && (!prev || now >= seedDue);
+      const wantPlays = now >= playsDue;
+      const wantRecent = now - recentAt >= RECENT_EVERY_MS;
+      if (wantRecent) recentAt = now;
+      // Side by side: they share one deadline, so a hanging one must not use up the others' time.
+      const [history, today, added] = await Promise.all([
+        wantSeed
+          ? optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(api('get_history', '&length=5'))
+          : undefined,
+        wantPlays
+          ? optional<{ response?: { data?: { recordsFiltered?: number } } }>(
+              api('get_history', `&length=1&after=${localDay()}`),
+            )
+          : undefined,
+        wantRecent
+          ? optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
+              api('get_recently_added', '&count=10'),
+            )
+          : undefined,
+      ]);
+      const finished = objects(history?.response?.data?.data);
+      if (wantPlays) {
+        const n = today?.response?.data?.recordsFiltered;
+        const ok = typeof n === 'number' && Number.isFinite(n) && n >= 0;
+        if (ok) plays = n;
+        playsDue = now + (ok ? PLAYS_EVERY_MS : RETRY_EVERY_MS);
       }
-      if (now - playsAt >= PLAYS_EVERY_MS) {
-        playsAt = now;
-        const h = await optional<{ response?: { data?: { recordsFiltered?: number } } }>(
-          api('get_history', `&length=1&after=${localDay()}`),
-        );
-        const n = h?.response?.data?.recordsFiltered;
-        if (typeof n === 'number' && Number.isFinite(n) && n >= 0) plays = n;
-      }
-      if (now - recentAt >= RECENT_EVERY_MS) {
-        recentAt = now;
-        const ra = await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
-          api('get_recently_added', '&count=10'),
-        );
-        const rows = objects(ra?.response?.data?.recently_added);
-        if (rows) {
-          const res = recentEvents(seen, rows, cfg.showTitles);
-          seen = res.seen;
-          for (const e of res.events) emit?.(e);
-        }
+      const rows = objects(added?.response?.data?.recently_added);
+      if (rows) {
+        const res = recentEvents(seen, rows, cfg.showTitles);
+        seen = res.seen;
+        for (const e of res.events) emit?.(e);
       }
       const { entity, sessions, streams, edges } = mapTautulli(r.data, {
         container: cfg.container,
@@ -380,9 +390,15 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         showTitles: cfg.showTitles,
         playsToday: plays,
       });
-      for (const e of seed) emit?.(e);
+      if (finished) {
+        seeded = true;
+        // On a late answer, streams that ended after the baseline already had their live line.
+        const old = finished.filter((h) => baselineAt === undefined || (toMs(h.stopped, 's') ?? 0) <= baselineAt);
+        for (const e of historySeed(old, cfg.showTitles)) emit?.(e);
+      } else if (wantSeed) seedDue = now + RETRY_EVERY_MS;
       for (const e of sessionEvents(prev, sessions, cfg.showTitles, cfg.host)) emit?.(e);
       prev = sessions;
+      baselineAt ??= now;
       return { entities: [entity, ...streams], edges };
     },
     start(e) {
