@@ -118,15 +118,17 @@ export interface CfPrev {
   at: number;
 }
 
-/** Errors (proxy errors + 5xx) newly counted since the previous poll that make the tunnel "warn". */
+/** Errors (proxy errors + 5xx) newly counted per poll interval that make the tunnel "warn". */
 export const CF_ERROR_SPIKE = 5;
 
-export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev): Entity {
+/** `intervalMs`: the normal poll interval. Idle polls are further apart, and more errors then are not a spike. */
+export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev, intervalMs = Infinity): Entity {
   if (cur.ha === undefined) throw new Error('cloudflared: no tunnel metrics in response');
   const ha = cur.ha;
   const metrics: Record<string, number> = { haConnections: ha };
   let reqDelta = 0;
   let errDelta = 0;
+  const intervals = prev ? Math.max(1, Math.floor((now - prev.at) / intervalMs)) : 1; // whole ones: a late poll is still one
   if (prev && cur.requests !== undefined && prev.sample.requests !== undefined && now > prev.at) {
     // a restarted cloudflared resets its counters: a negative delta is "unknown", shown as 0, never negative
     reqDelta = Math.max(0, cur.requests - prev.sample.requests);
@@ -139,7 +141,7 @@ export function mapCloudflared(cur: CfSample, now: number, prev?: CfPrev): Entit
   if (ha === 0) {
     status = 'down';
     detail = 'no edge connections';
-  } else if (errDelta >= CF_ERROR_SPIKE) {
+  } else if (errDelta >= CF_ERROR_SPIKE * intervals) {
     status = 'warn';
     detail += ` · ${errDelta} errors`;
   }
@@ -201,7 +203,7 @@ export function createServicesAdapter(c: Config['services']): Adapter {
   async function cloudflared(signal: AbortSignal): Promise<Entity> {
     const now = Date.now();
     const sample = parseCloudflared(await getText(`${baseUrl(c.cloudflaredMetricsUrl)}/metrics`, signal));
-    const e = mapCloudflared(sample, now, cfPrev);
+    const e = mapCloudflared(sample, now, cfPrev, c.intervalMs);
     for (const ev of cloudflaredEvents(haPrev, sample.ha ?? 0)) emit?.(ev);
     haPrev = sample.ha;
     cfPrev = { sample, at: now };

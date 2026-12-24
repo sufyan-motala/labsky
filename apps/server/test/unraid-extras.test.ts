@@ -129,3 +129,17 @@ test('unraid: array stopped or in a bad state is critical (a supernova); startin
   assert.deepEqual(run('STOPPING'), [['warn', 'array stopping']]);
   assert.deepEqual(run('INVALID_EXPANSION'), [['crit', 'array invalid expansion']]);
 });
+
+test('events over the per-poll cap: the least severe lines are dropped, the alert stays', () => {
+  const disks = (temp: number) => ({
+    array: { state: 'STARTED', disks: [1, 2, 3, 4, 5, 6].map((n) => ({ name: `disk${n}`, status: 'DISK_OK', temp })) },
+  });
+  const note = (id: string) => ({ id, title: 'Array', subject: 'needs attention', importance: 'ALERT' });
+  const first = unraidEvents(undefined, disks(30), { notifications: { list: [] } });
+  const { events } = unraidEvents(first.state, disks(70), { notifications: { list: [note('n1')] } });
+  assert.equal(events.length, 5);
+  assert.deepEqual(
+    events.map((e) => e.level),
+    ['warn', 'warn', 'warn', 'warn', 'crit'],
+  );
+});
