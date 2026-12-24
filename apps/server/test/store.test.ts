@@ -99,6 +99,10 @@ test('subscribers receive each delta; unsubscribe stops it', () => {
   const got: Delta[] = [];
   const off = s.subscribe((f) => got.push(f.delta));
   assert.equal(s.watchers, 1);
+  const seen: unknown[] = [];
+  const unobserve = s.observe((f) => seen.push(f.delta));
+  assert.equal(s.watchers, 1, 'an observer is not a viewer');
+  unobserve();
   s.addEvent({ source: 't', text: 'hi' });
   s.flush();
   off();

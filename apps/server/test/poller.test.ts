@@ -30,7 +30,7 @@ function scripted(intervalMs = 1000) {
 }
 
 function rig(intervalMs = 1000, idleFactor = 5) {
-  mock.timers.enable({ apis: ['setTimeout'] });
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });
   const store = new Store('lab', ['a']);
   const { adapter, state } = scripted(intervalMs);
   const poller = new Poller([adapter], store, idleFactor);
@@ -164,6 +164,7 @@ test('poller: wake() polls now instead of waiting out the idle delay, and skips 
     poller.start();
     await settle();
     assert.equal(state.calls, 1);
+    mock.timers.tick(1000); // the last answer is one interval old: no longer fresh
     poller.wake();
     await settle();
     assert.equal(state.calls, 2, 'immediate');
@@ -181,6 +182,27 @@ test('poller: wake() polls now instead of waiting out the idle delay, and skips 
     assert.equal(state.calls, 3, 'no overlapping polls');
     release();
     await settle();
+  } finally {
+    done();
+  }
+});
+
+test('poller: wake() does not repeat a poll that succeeded within its interval, but drops the idle delay', async () => {
+  const { store, state, poller, done } = rig(1000, 5);
+  try {
+    poller.start();
+    await settle();
+    store.subscribe(() => {});
+    mock.timers.tick(400);
+    for (let i = 0; i < 5; i++) poller.wake(); // a page reloading over and over
+    await settle();
+    assert.equal(state.calls, 1, 'still fresh');
+    mock.timers.tick(599);
+    await settle();
+    assert.equal(state.calls, 1);
+    mock.timers.tick(1);
+    await settle();
+    assert.equal(state.calls, 2, 'polled one interval after the last poll, not after the idle delay');
   } finally {
     done();
   }

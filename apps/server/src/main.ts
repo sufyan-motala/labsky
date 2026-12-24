@@ -27,7 +27,7 @@ let historyTimers: ReturnType<typeof setInterval>[] = [];
 if (history.enabled) {
   if (config.history.dir && history.load(config.history.dir))
     console.log('labsky: history restored from ' + config.history.dir);
-  store.subscribe((f) => history.noteEvents(f.delta.events));
+  store.observe((f) => history.noteEvents(f.delta.events));
   history.record(store.snapshot());
   historyTimers = [setInterval(() => history.record(store.snapshot()), config.history.sampleMs)];
   if (config.history.dir) {

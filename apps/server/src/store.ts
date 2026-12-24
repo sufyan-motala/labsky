@@ -106,6 +106,7 @@ export class Store {
   private edgesDirty = false;
   private sourcesDirty = false;
   private listeners = new Set<Listener>();
+  private observers = new Set<Listener>();
 
   /**
    * `sourceOrder` is the adapter registration order (pass the adapter ids). A source missing from it is ordered
@@ -291,17 +292,25 @@ export class Store {
     this.pendingEvents = [];
     this.edgesDirty = false;
     this.sourcesDirty = false;
-    if (this.listeners.size) {
+    if (this.listeners.size || this.observers.size) {
       let json: string | undefined;
       const flushed: Flushed = { delta: d, json: () => (json ??= JSON.stringify(d)) };
+      for (const l of this.observers) l(flushed);
       for (const l of this.listeners) l(flushed);
     }
     return d;
   }
 
+  /** For a viewer (a connected browser): counts in `watchers`, which keeps the pollers at full speed. */
   subscribe(l: Listener): () => void {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
+  }
+
+  /** For the server's own use (history): same deltas, but not a viewer, so the lab may still go idle. */
+  observe(l: Listener): () => void {
+    this.observers.add(l);
+    return () => this.observers.delete(l);
   }
 
   get watchers(): number {

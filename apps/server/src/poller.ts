@@ -29,6 +29,7 @@ export class Poller {
   private running = new Set<string>();
   private truncated = new Set<string>(); // sources already warned about: one line per capped stretch; only a clean (uncapped) poll ends it, a failed poll does not
   private failures = new Map<string, number>(); // consecutive failed polls per adapter; absent = last poll ok
+  private fresh = new Map<string, number>(); // start of the last poll per adapter, only while that poll succeeded
   private stopped = false;
   private adapters: Adapter[];
   private store: Store;
@@ -54,12 +55,19 @@ export class Poller {
     for (const a of this.adapters) a.stop?.();
   }
 
-  /** Poll everything now (a browser connected after an idle stretch). */
+  /**
+   * A browser connected after an idle stretch: poll everything now, except a source that answered less than one
+   * interval ago. That one goes back to its normal pace, so reloading the only open page cannot hammer the sources.
+   */
   wake(): void {
+    if (this.stopped) return;
     for (const a of this.adapters) {
       if (this.running.has(a.id)) continue;
       clearTimeout(this.timers.get(a.id));
-      void this.run(a);
+      const age = Date.now() - (this.fresh.get(a.id) ?? 0);
+      // A negative age means the clock was set back: poll rather than wait out the difference.
+      if (age >= 0 && age < a.intervalMs) this.schedule(a, a.intervalMs - age);
+      else void this.run(a);
     }
   }
 
@@ -74,6 +82,7 @@ export class Poller {
   private async run(a: Adapter): Promise<void> {
     if (this.stopped) return;
     this.running.add(a.id);
+    const started = Date.now();
     const ms = Math.min(a.intervalMs, TIMEOUT_CAP_MS);
     const ctl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -99,7 +108,9 @@ export class Poller {
       this.store.applyResult(a.id, res.entities, res.edges);
       this.store.setSource({ id: a.id, label: a.label, ok: true, lastOk: Date.now() });
       this.failures.delete(a.id);
+      this.fresh.set(a.id, started);
     } catch (err) {
+      this.fresh.delete(a.id);
       this.failures.set(a.id, (this.failures.get(a.id) ?? 0) + 1);
       const prev = this.store.getSource(a.id);
       const msg = err instanceof Error ? err.message : String(err);
@@ -115,6 +126,10 @@ export class Poller {
       this.failures.get(a.id) ?? 0,
       this.store.watchers === 0 ? this.idleFactor : 1,
     );
+    this.schedule(a, delay);
+  }
+
+  private schedule(a: Adapter, delay: number): void {
     this.timers.set(
       a.id,
       setTimeout(() => void this.run(a), delay),
