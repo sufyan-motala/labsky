@@ -328,7 +328,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let playsDue = 0;
   let seeded = false;
   let seedDue = 0;
-  let baselineAt: number | undefined; // when `prev` was first set: streams ending after it print live
+  let baselineAt: number | undefined; // when `prev` was first set: from then on, ends are for sessionEvents() to print
   let plays: number | undefined;
   return {
     id: 'tautulli',
@@ -392,7 +392,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       });
       if (finished) {
         seeded = true;
-        // On a late answer, streams that ended after the baseline already had their live line.
+        // On a late answer, skip streams that ended after the baseline: sessionEvents() prints those.
         const old = finished.filter((h) => baselineAt === undefined || (toMs(h.stopped, 's') ?? 0) <= baselineAt);
         for (const e of historySeed(old, cfg.showTitles)) emit?.(e);
       } else if (wantSeed) seedDue = now + RETRY_EVERY_MS;
