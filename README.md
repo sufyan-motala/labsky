@@ -245,7 +245,8 @@ Sources are adapters in `apps/server/src/adapters/`. Available now:
 - **SABnzbd**: download speed and queue, "download finished" lines
 - **Radarr, Sonarr, Prowlarr, Bazarr, Seerr**: queues, missing items, indexer health, requests
 - **Komodo**: stack and server state, "update available", and every deploy as a golden comet from Komodo to the stack
-  (a failed deploy is a supernova), plus procedure runs such as backups and cleanups
+  (a failed deploy is a supernova), plus procedure runs such as backups and cleanups. A failed alerts request keeps the
+  last open alerts for up to an hour, so an alerting server does not read ok in the meantime
 - **GitHub**: CI runs, PRs and releases for the repos you list. Failed requests keep the last answer for up to an hour;
   after that (or with no answer yet) CI or PRs read as unknown, not none
 - **Home Assistant**: summary metrics and, from an allowlist, individual entities
