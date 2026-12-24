@@ -45,6 +45,9 @@ export function applyHostAliases(entities: Entity[], aliases: Map<string, string
   });
 }
 
+/** How long a failing ListAlerts keeps the last answer. After that an alert may be long resolved, so it stops counting. */
+export const ALERTS_KEEP_MS = 60 * 60_000;
+
 export function komodoAdapter(cfg: Config['komodo']): Adapter {
   const aliases = parseHostAliases(cfg.hosts ?? '');
   const base = baseUrl(cfg.url);
@@ -53,6 +56,7 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
   let seenProcs: SeenUpdates | undefined;
   let seenAvail: Set<string> | undefined;
   let seenAlerts: Set<string> | undefined;
+  let openAlerts: { levels: ReturnType<typeof openAlertLevels>; at: number } | undefined;
 
   /** One read request. Errors name the reason, never the URL or the key pair. */
   const read = <T>(type: string, params: object, signal: AbortSignal): Promise<T> =>
@@ -72,7 +76,8 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
         read<KomodoStackItem[]>('ListStacks', {}, signal),
         read<KomodoServerItem[]>('ListServers', {}, signal),
       ]);
-      // Updates and alerts are garnish: if they fail the bodies still show, and the next poll catches up
+      // Updates and alerts are garnish: if they fail the bodies still show, and the next poll catches up. Open alerts
+      // keep their last answer meanwhile: one failed request must not turn an alerting server green.
       const [updates, alerts] = await Promise.all([
         read<{ updates?: KomodoUpdateItem[] }>('ListUpdates', { query: { 'target.type': 'Stack' } }, signal).then(
           (r) => r.updates,
@@ -120,14 +125,12 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
         const r = alertEvents(seenAlerts, alerts);
         seenAlerts = r.seen;
         out.push(...r.events);
-      }
+        openAlerts = { levels: openAlertLevels(alerts), at: Date.now() };
+      } else if (openAlerts && Date.now() - openAlerts.at >= ALERTS_KEEP_MS) openAlerts = undefined;
       for (const ev of out) emit?.(ev);
 
       return {
-        entities: applyHostAliases(
-          [...mapServers(servers, openAlertLevels(alerts ?? [])), ...mapStacks(stacks)],
-          aliases,
-        ),
+        entities: applyHostAliases([...mapServers(servers, openAlerts?.levels), ...mapStacks(stacks)], aliases),
       };
     },
     start(e) {
