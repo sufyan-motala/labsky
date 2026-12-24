@@ -3,7 +3,10 @@
 import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createArrAdapter } from '../src/adapters/arr.ts';
+import { dockerAdapter } from '../src/adapters/docker.ts';
 import { komodoAdapter } from '../src/adapters/komodo.ts';
+import { createServicesAdapter } from '../src/adapters/services.ts';
 import { tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
 import { OPTIONAL_KEEP_MS, unraidAdapter } from '../src/adapters/unraid.ts';
@@ -221,3 +224,63 @@ for (const junk of [{}, [null], 'x', null])
     serve(t, (req) => (req.includes('get_activity') ? activity : nonsense));
     assert.equal((await poll(tautulli()))[0].id, 'tautulli:plex');
   });
+
+// Sources made of independent parts: a part that hangs (host off, packets dropped) must cost only itself.
+const byId = (list: { id: string; status: string }[]) => Object.fromEntries(list.map((e) => [e.id, e.status]));
+
+test('arr: a hanging app does not freeze the others or lose their lines, and is dimmed', async (t) => {
+  const app = (name: string) => ({ url: `http://${name}.test`, apiKey: 'k' });
+  const off = { url: '', apiKey: '' };
+  let hang = false;
+  let newest = 1;
+  serve(t, (req) => {
+    if (hang && req.includes('sonarr.test')) return HANG;
+    if (req.includes('/history'))
+      return { records: [{ id: newest, eventType: 'grabbed', date: new Date().toISOString() }] };
+    return req.includes('/queue') || req.includes('/wanted') ? { totalRecords: 0 } : [];
+  });
+  const a = createArrAdapter({
+    radarr: app('radarr'),
+    sonarr: app('sonarr'),
+    prowlarr: off,
+    bazarr: off,
+    seerr: off,
+    showTitles: false,
+    intervalMs: INTERVAL,
+  });
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  await poll(a);
+  hang = true;
+  newest = 2;
+  lines.length = 0;
+  assert.deepEqual(byId(await poll(a)), { 'arr:radarr': 'ok', 'arr:sonarr': 'down' });
+  assert.deepEqual(lines, ['movie grabbed']);
+});
+
+test('services: a hanging probe does not freeze the others', async (t) => {
+  serve(t, (req) => (req.includes('honcho.test') ? HANG : req.includes('/api/ps') ? { models: [] } : { version: '1' }));
+  const a = createServicesAdapter({
+    ollamaUrl: 'http://ollama.test',
+    honchoUrl: 'http://honcho.test',
+    cloudflaredMetricsUrl: '',
+    intervalMs: INTERVAL,
+  });
+  assert.deepEqual(byId(await poll(a)), { 'services:ollama': 'ok', 'services:honcho': 'down' });
+});
+
+test('docker: a container whose stats hang does not freeze the host', async (t) => {
+  const container = (n: string) => ({ Id: n, Names: [`/${n}`], Image: `${n}:1`, State: 'running', Status: 'Up' });
+  serve(t, (req) => {
+    if (req.includes('/stuck/stats')) return HANG;
+    if (req.includes('/stats')) return { memory_stats: { usage: 1000, limit: 4000 } };
+    return req.includes('/info') ? { Name: 'orion' } : [container('stuck'), container('web')];
+  });
+  const entities = await poll(
+    dockerAdapter({ url: 'http://docker.test', socket: '', enabled: true, intervalMs: INTERVAL }),
+  );
+  const mem = Object.fromEntries(entities.map((e) => [e.id, e.metrics?.memBytes]));
+  assert.equal(mem['docker:orion/web'], 1000);
+  assert.ok('docker:orion/stuck' in mem, 'still in the sky');
+  assert.equal(mem['docker:orion/stuck'], undefined);
+});

@@ -5,7 +5,7 @@ import type { Category, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBytes, getJson, request } from './util.ts';
+import { baseUrl, fmtBytes, getJson, request, softSignal } from './util.ts';
 
 export const servicesEnabled = (c: Config['services']): boolean =>
   !!(c.ollamaUrl || c.honchoUrl || c.cloudflaredMetricsUrl);
@@ -213,10 +213,12 @@ export function createServicesAdapter(c: Config['services']): Adapter {
     label: 'Services',
     intervalMs: c.intervalMs,
     async poll(signal) {
+      // A hanging probe must fail before the poller's cut-off, which would discard the other probes' answers too.
+      const soft = softSignal(signal, c.intervalMs);
       const jobs: Array<[string, Category, Promise<Entity>]> = [];
-      if (c.ollamaUrl) jobs.push(['ollama', 'ai', ollama(signal)]);
-      if (c.honchoUrl) jobs.push(['honcho', 'ai', honcho(signal)]);
-      if (c.cloudflaredMetricsUrl) jobs.push(['cloudflared', 'network', cloudflared(signal)]);
+      if (c.ollamaUrl) jobs.push(['ollama', 'ai', ollama(soft)]);
+      if (c.honchoUrl) jobs.push(['honcho', 'ai', honcho(soft)]);
+      if (c.cloudflaredMetricsUrl) jobs.push(['cloudflared', 'network', cloudflared(soft)]);
       const res = await Promise.allSettled(jobs.map((j) => j[2]));
       const entities: Entity[] = [];
       const errors: string[] = [];
