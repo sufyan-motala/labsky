@@ -6,7 +6,7 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
-import { request } from './util.ts';
+import { request, softSignal } from './util.ts';
 import {
   type Candidate,
   type GhPull,
@@ -53,9 +53,6 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
   const failing = new Set<string>();
   let backoffUntil = 0;
   let lastGood: PollResult | undefined;
-  // below the poller's cut-off (min of the interval and 15s), which discards the whole poll: a hanging request has to
-  // fail here for old answers to be dropped
-  const deadlineMs = Math.floor(Math.max(1000, Math.min(cfg.intervalMs, 15_000) - 500));
   /** configured name -> the entity id its last successful fetch produced */
   const idOf = new Map<string, string>();
   /** entity id -> when GitHub gave the oldest answer it is built from */
@@ -169,7 +166,8 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       // while rate limited nothing is asked, so what we have ages too
       const held = (prev: PollResult) => ({ entities: prev.entities.map((e) => aged(e, okAt.get(e.id) ?? 0)) });
       if (Date.now() < backoffUntil && lastGood) return held(lastGood);
-      const bounded = AbortSignal.any([signal, AbortSignal.timeout(deadlineMs)]);
+      // a hanging request has to fail before the poller cuts the poll off, for old answers to be dropped
+      const bounded = softSignal(signal, cfg.intervalMs);
       const results = await Promise.allSettled(repos.map((r) => oneRepo(r, bounded, signal)));
       const limited = results.find((r) => r.status === 'rejected' && r.reason instanceof RateLimited);
       if (limited) {

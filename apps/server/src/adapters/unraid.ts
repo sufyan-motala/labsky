@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
 import { hostKey } from './keys.ts';
-import { baseUrl, fmtBytes, getJson } from './util.ts';
+import { baseUrl, fmtBytes, getJson, objects, softSignal } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
 export interface UnraidDisk {
@@ -465,48 +465,52 @@ export function unraidEvents(
   return { events: out.slice(0, MAX_EVENTS_PER_POLL), state };
 }
 
+/** How long a failing optional request keeps its last answer; after that it may be long out of date. */
+export const OPTIONAL_KEEP_MS = 60 * 60_000;
+
 export function unraidAdapter(cfg: Config['unraid']): Adapter {
   const url = `${baseUrl(cfg.url)}/graphql`;
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: UnraidState | undefined;
+  let lastVms: { value: UnraidVm[]; at: number } | undefined;
+  let lastNotes: { value: UnraidExtras['notifications']; at: number } | undefined;
+  /** A query the poll can do without: undefined when the request failed. */
+  const optional = <T>(query: string, signal: AbortSignal) =>
+    gql<T>(url, cfg.apiKey, query, signal).catch(() => undefined);
   return {
     id: 'unraid',
     label: 'Unraid',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const soft = softSignal(signal, cfg.intervalMs);
       const main = await gql<UnraidArrayData>(url, cfg.apiKey, QUERY, signal);
       if (!main.data?.array) throw new Error(`unraid: ${main.errors?.[0]?.message ?? 'empty response'}`);
-      // VMs are optional (the service may be disabled, which the API reports as an error): never fail the poll for them.
-      let vms: UnraidVm[] = [];
-      try {
-        const r = await gql<{ vms?: { domains?: UnraidVm[] | null } }>(url, cfg.apiKey, VM_QUERY, signal);
-        vms = r.data?.vms?.domains ?? [];
-      } catch {
-        if (signal.aborted) throw new Error('unraid: timed out');
-      }
-      // Notifications, mover and shares are garnish: a failure here never fails the poll, and keeps the last verdicts.
-      let extras: UnraidExtras | undefined;
-      try {
-        const x = await gql<UnraidExtras>(url, cfg.apiKey, EXTRAS_QUERY, signal);
-        if (x.data) extras = x.data;
-      } catch {
-        if (signal.aborted) throw new Error('unraid: timed out');
-      }
-      const mapped = mapUnraid(main.data, vms, extras);
+      // VMs are optional (the service may be disabled, which the API answers with an error: no VMs then). Notifications,
+      // mover and shares are garnish. A failed or hanging request never fails the poll and keeps the last answer for a
+      // while: VMs must not vanish, nor an unread alert clear, because one request got lost.
+      const [vmData, extraData] = await Promise.all([
+        optional<{ vms?: { domains?: UnraidVm[] | null } | null }>(VM_QUERY, soft),
+        optional<UnraidExtras>(EXTRAS_QUERY, soft),
+      ]);
+      if (signal.aborted) throw new Error('unraid: timed out');
+      const now = Date.now();
+      if (vmData) lastVms = { value: objects(vmData.data?.vms?.domains) ?? [], at: now };
+      const x = extraData?.data;
+      const notes = x?.notifications && { ...x.notifications, list: objects(x.notifications.list) };
+      // Only the unread count outlives a failure: a kept mover flag would draw a flow that may have ended.
+      if (notes?.overview?.unread) lastNotes = { value: notes, at: now };
+      const extras: UnraidExtras | undefined = x
+        ? { ...x, shares: objects(x.shares), notifications: notes }
+        : undefined;
+      const recent = <T>(last: { value: T; at: number } | undefined) =>
+        last && now - last.at < OPTIONAL_KEEP_MS ? last.value : undefined;
+      const mapped = mapUnraid(main.data, recent(lastVms), { ...extras, notifications: recent(lastNotes) });
       const r = unraidEvents(prev, main.data, extras);
       if (!prev) {
-        // Seed the log from the parity-check history once. Optional (older API versions lack it): never fails the poll.
-        try {
-          const h = await gql<{ parityHistory?: UnraidParityRun[] | null }>(
-            url,
-            cfg.apiKey,
-            PARITY_HISTORY_QUERY,
-            signal,
-          );
-          for (const e of parityHistoryEvents(h.data?.parityHistory ?? [], mapped.entities[0].id)) emit?.(e);
-        } catch {
-          if (signal.aborted) throw new Error('unraid: timed out');
-        }
+        // Seed the log from the parity-check history once. Optional: older API versions lack it.
+        const h = await optional<{ parityHistory?: UnraidParityRun[] | null }>(PARITY_HISTORY_QUERY, soft);
+        if (signal.aborted) throw new Error('unraid: timed out');
+        for (const e of parityHistoryEvents(objects(h?.data?.parityHistory), mapped.entities[0].id)) emit?.(e);
       }
       for (const e of r.events) emit?.(e);
       prev = r.state;
