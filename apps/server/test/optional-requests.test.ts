@@ -66,7 +66,7 @@ for (const type of ['ListAlerts', 'ListUpdates', 'ListProcedures'])
     assert.equal(box?.detail, type === 'ListAlerts' ? 'connected' : 'open alert');
   });
 
-for (const junk of [null, {}, { alerts: {}, updates: {} }, 'x'])
+for (const junk of [null, {}, { alerts: {}, updates: {} }, { alerts: [null], updates: [null] }, [null], 'x'])
   test(`komodo: optional requests answering ${JSON.stringify(junk)} do not fail the poll`, async (t) => {
     serve(t, (req) => (req.includes('"ListStacks"') ? stacks : req.includes('"ListServers"') ? servers : junk));
     assert.equal((await poll(komodo())).length, stacks.length + servers.length);
@@ -74,11 +74,17 @@ for (const junk of [null, {}, { alerts: {}, updates: {} }, 'x'])
 
 const unraid = () => unraidAdapter({ url: 'http://tower.test', apiKey: 'k', intervalMs: INTERVAL });
 const vms = { data: { vms: { domains: [{ id: '1', name: 'desktop', state: 'RUNNING' }] } } };
-const extras = { data: { notifications: { overview: { unread: { alert: 1, warning: 0 } }, list: [] } } };
+const extras = {
+  data: {
+    vars: { shareMoverActive: true },
+    notifications: { overview: { unread: { alert: 1, warning: 0 } }, list: [] },
+  },
+};
 const looks = (entities: Awaited<ReturnType<typeof poll>>) => ({
   vm: entities.some((e) => e.id === 'unraid:vm/1'),
   host: entities[0].status,
   alerts: entities[0].metrics?.unreadAlerts,
+  mover: entities[0].metrics?.moverActive,
 });
 
 for (const [what, broken] of [
@@ -95,15 +101,15 @@ for (const [what, broken] of [
       return req.includes('domains') ? vms : req.includes('shareMoverActive') ? extras : { data: {} };
     });
     const a = unraid();
-    const shown = { vm: true, host: 'warn', alerts: 1 };
-    assert.deepEqual(looks(await poll(a)), shown);
+    const kept = { vm: true, host: 'warn', alerts: 1, mover: undefined };
+    assert.deepEqual(looks(await poll(a)), { ...kept, mover: 1 });
     down = true;
     now += OPTIONAL_KEEP_MS - 1;
-    assert.deepEqual(looks(await poll(a)), shown);
+    assert.deepEqual(looks(await poll(a)), kept, 'but not "mover running"');
     now += 1;
     assert.deepEqual(
       looks(await poll(a)),
-      { vm: false, host: 'ok', alerts: undefined },
+      { vm: false, host: 'ok', alerts: undefined, mover: undefined },
       'an old answer stops counting',
     );
   });
@@ -119,6 +125,17 @@ test('unraid: a real answer replaces the kept one at once', async (t) => {
   vmAnswer = { errors: [{ message: 'VMs are not available' }], data: null }; // the VM service was turned off
   assert.equal(looks(await poll(a)).vm, false);
 });
+
+for (const junk of [{}, [null], 'x', null])
+  test(`unraid: lists answered as ${JSON.stringify(junk)} do not fail the poll, then or later`, async (t) => {
+    const nonsense = { vms: { domains: junk }, shares: junk, notifications: { list: junk }, parityHistory: junk };
+    let answer: unknown = { data: nonsense };
+    serve(t, (req) => (req.includes('parityCheckStatus') ? { data: fx('unraid-array.json') } : answer));
+    const a = unraid();
+    assert.equal((await poll(a))[0].status, 'ok');
+    answer = FAIL;
+    assert.equal((await poll(a))[0].status, 'ok');
+  });
 
 const activity = fx('tautulli/activity-idle.json');
 const history = { response: { result: 'success', data: { data: [{ stopped: 1_800_000_000 }] } } };
@@ -164,3 +181,10 @@ test('tautulli: a poll cut off after the history request does not print it twice
   await poll(a);
   assert.deepEqual(lines, ['stream ended']);
 });
+
+for (const junk of [{}, [null], 'x', null])
+  test(`tautulli: lists answered as ${JSON.stringify(junk)} do not fail the poll`, async (t) => {
+    const nonsense = { response: { result: 'success', data: { data: junk, recently_added: junk } } };
+    serve(t, (req) => (req.includes('get_activity') ? activity : nonsense));
+    assert.equal((await poll(tautulli()))[0].id, 'tautulli:plex');
+  });

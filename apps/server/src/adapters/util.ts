@@ -91,12 +91,17 @@ export function keepsHeaders(configured: URL, next: URL): boolean {
 /**
  * A signal for requests a poll can do without. It fires just before the poller's own cut-off (min of the interval and
  * 15s), which discards the whole poll: a hanging optional request has to fail here, or it would freeze the required
- * data along with it. Create it when the poll starts.
+ * data along with it. Create it when the poll starts. Never under 500ms, so with an interval that short a hang can
+ * still cost the poll.
  */
 export function softSignal(signal: AbortSignal, intervalMs: number): AbortSignal {
   const ms = Math.max(500, Math.min(intervalMs, 15_000) - 500);
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
+
+/** The objects in an optional answer that should be a list of them; undefined when it is not a list at all. */
+export const objects = <T>(v: T[] | null | undefined): T[] | undefined =>
+  Array.isArray(v) ? v.filter((x) => typeof x === 'object' && x !== null) : undefined;
 
 /** request() that insists on a 2xx JSON answer. */
 export async function getJson<T>(url: string, signal: AbortSignal, name: string, opts: RequestOpts = {}): Promise<T> {

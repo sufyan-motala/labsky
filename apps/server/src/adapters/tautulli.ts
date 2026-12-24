@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
-import { baseUrl, getJson, softSignal } from './util.ts';
+import { baseUrl, getJson, objects, softSignal } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
 export interface TautulliSession {
@@ -352,7 +352,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         const h = await optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(
           api('get_history', '&length=5'),
         );
-        seed = historySeed(h?.response?.data?.data, cfg.showTitles);
+        seed = historySeed(objects(h?.response?.data?.data), cfg.showTitles);
       }
       if (now - playsAt >= PLAYS_EVERY_MS) {
         playsAt = now;
@@ -367,7 +367,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         const ra = await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
           api('get_recently_added', '&count=10'),
         );
-        const rows = ra?.response?.data?.recently_added;
+        const rows = objects(ra?.response?.data?.recently_added);
         if (rows) {
           const res = recentEvents(seen, rows, cfg.showTitles);
           seen = res.seen;

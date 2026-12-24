@@ -6,7 +6,7 @@ import type { Config } from '../config.ts';
 import { hostKey } from './keys.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, getJson, softSignal } from './util.ts';
+import { baseUrl, getJson, objects, softSignal } from './util.ts';
 import {
   type KomodoAlertItem,
   type KomodoProcedureItem,
@@ -70,8 +70,7 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
   /** A read the poll can do without: undefined when it fails or the answer (or its `field`) is not a list. */
   const optional = async <T>(type: string, params: object, signal: AbortSignal, field?: string) => {
     const r = await read<Record<string, unknown> | null>(type, params, signal).catch(() => undefined);
-    const list = field ? r?.[field] : r;
-    return Array.isArray(list) ? (list as T[]) : undefined;
+    return objects((field ? r?.[field] : r) as T[] | undefined);
   };
 
   /** Procedures (backup, cleanup, key rotation) and their runs; the poll-* plumbing is excluded in the query. */

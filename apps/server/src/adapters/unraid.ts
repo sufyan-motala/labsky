@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
 import { hostKey } from './keys.ts';
-import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
+import { baseUrl, fmtBytes, getJson, objects, softSignal } from './util.ts';
 import { newestOf, toMs } from './digest.ts';
 
 export interface UnraidDisk {
@@ -473,7 +473,7 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: UnraidState | undefined;
   let lastVms: { value: UnraidVm[]; at: number } | undefined;
-  let lastExtras: { value: UnraidExtras; at: number } | undefined;
+  let lastNotes: { value: UnraidExtras['notifications']; at: number } | undefined;
   /** A query the poll can do without: undefined when the request failed. */
   const optional = <T>(query: string, signal: AbortSignal) =>
     gql<T>(url, cfg.apiKey, query, signal).catch(() => undefined);
@@ -488,23 +488,29 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
       // VMs are optional (the service may be disabled, which the API answers with an error: no VMs then). Notifications,
       // mover and shares are garnish. A failed or hanging request never fails the poll and keeps the last answer for a
       // while: VMs must not vanish, nor an unread alert clear, because one request got lost.
-      const [vmData, extras] = await Promise.all([
+      const [vmData, extraData] = await Promise.all([
         optional<{ vms?: { domains?: UnraidVm[] | null } | null }>(VM_QUERY, soft),
         optional<UnraidExtras>(EXTRAS_QUERY, soft),
       ]);
       if (signal.aborted) throw new Error('unraid: timed out');
       const now = Date.now();
-      if (vmData) lastVms = { value: vmData.data?.vms?.domains ?? [], at: now };
-      if (extras?.data) lastExtras = { value: extras.data, at: now };
+      if (vmData) lastVms = { value: objects(vmData.data?.vms?.domains) ?? [], at: now };
+      const x = extraData?.data;
+      const notes = x?.notifications && { ...x.notifications, list: objects(x.notifications.list) };
+      // Only the unread count outlives a failure: a kept mover flag would draw a flow that may have ended.
+      if (notes) lastNotes = { value: notes, at: now };
+      const extras: UnraidExtras | undefined = x
+        ? { ...x, shares: objects(x.shares), notifications: notes }
+        : undefined;
       const recent = <T>(last: { value: T; at: number } | undefined) =>
         last && now - last.at < OPTIONAL_KEEP_MS ? last.value : undefined;
-      const mapped = mapUnraid(main.data, recent(lastVms), recent(lastExtras));
-      const r = unraidEvents(prev, main.data, extras?.data ?? undefined);
+      const mapped = mapUnraid(main.data, recent(lastVms), { ...extras, notifications: recent(lastNotes) });
+      const r = unraidEvents(prev, main.data, extras);
       if (!prev) {
         // Seed the log from the parity-check history once. Optional: older API versions lack it.
         const h = await optional<{ parityHistory?: UnraidParityRun[] | null }>(PARITY_HISTORY_QUERY, soft);
         if (signal.aborted) throw new Error('unraid: timed out');
-        for (const e of parityHistoryEvents(h?.data?.parityHistory ?? [], mapped.entities[0].id)) emit?.(e);
+        for (const e of parityHistoryEvents(objects(h?.data?.parityHistory), mapped.entities[0].id)) emit?.(e);
       }
       for (const e of r.events) emit?.(e);
       prev = r.state;
