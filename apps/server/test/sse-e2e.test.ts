@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import type { Delta, Snapshot } from '@labsky/model';
-import { MAX_BACKLOG, createApp } from '../src/http.ts';
+import { MAX_BACKLOG, STREAM_GRACE_MS, createApp } from '../src/http.ts';
 import { Store } from '../src/store.ts';
 
 const FLUSH_MS = 25; // the LABSKY_FLUSH_MS equivalent for the in-process wiring
@@ -142,6 +142,8 @@ async function startServer() {
     store,
     port,
     base: `http://127.0.0.1:${port}`,
+    connections: () =>
+      new Promise<number>((resolve, reject) => server.getConnections((e, n) => (e ? reject(e) : resolve(n)))),
     async stop() {
       clearInterval(flusher);
       if ('closeAllConnections' in server) server.closeAllConnections();
@@ -272,6 +274,30 @@ test('SSE e2e: a client that stops reading is cut off once its backlog passes MA
     slow?.destroy();
     fast?.close();
     fresh?.close();
+    await s.stop();
+  }
+});
+
+test('SSE e2e: a dropped client that never reads again loses its socket after the grace period', async () => {
+  const s = await startServer();
+  const slow = connect({ port: s.port, host: '127.0.0.1' });
+  try {
+    slow.on('error', () => {});
+    slow.pause();
+    slow.write(`GET /api/stream HTTP/1.1\r\nHost: 127.0.0.1:${s.port}\r\n\r\n`);
+    await until(() => s.store.watchers === 1, 'client subscribed');
+    const filler = 'x'.repeat(1024 * 1024);
+    for (let i = 0; s.store.watchers === 1; i++) {
+      assert.ok(i < 4000, 'slow client was never dropped');
+      s.store.applyResult('fixture', [host('fixture:alpha', `${filler}${i}`)]);
+      s.store.flush();
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(await s.connections(), 1, 'still draining');
+    await new Promise((r) => setTimeout(r, STREAM_GRACE_MS + 500));
+    assert.equal(await s.connections(), 0, 'socket closed without the client reading');
+  } finally {
+    slow.destroy();
     await s.stop();
   }
 });
