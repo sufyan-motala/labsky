@@ -35,6 +35,7 @@ apps/server/src/
   adapters/types.ts           Adapter interface
   adapters/*.ts               one file per source (demo, docker, ...); adapters/index.ts builds the enabled list
   http.ts                     Hono app (API, SSE, static)
+  streams.ts                  who holds the limited SSE slots
   main.ts                     wires it together
 apps/web/                     Vite app (index.html shell; CSS in src/style.css)
 apps/web/src/
@@ -68,9 +69,11 @@ change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: 
   `metrics` itself), `remove`, `edges`/`sources` (whole lists), `events`.
   The store quantises noisy metrics before diffing (`quantise.ts`: fractions to 0.5%, rates/sizes to 3 significant
   digits, uptime to the minute; edge `rate` to 3 digits), so a change below what the HUD can show is not a change.
-  The SSE stream is not compressed.
+  The SSE stream is not compressed. At most 64 streams (`MAX_STREAMS`): when full, a client address holding fewer takes
+  a slot from the one holding the most (`streams.ts`), otherwise 503 + `Retry-After`.
 - `GET /api/history?from=&to=&step=` -> bounded timelapse ring (`apps/server/src/history.ts`): `{ v, from, to, step, base: Snapshot, frames: (Delta & {t})[] }`.
   Drives the page's `?replay=24h&speed=600` (`apps/web/src/replay.ts`, lazy chunk). Stores only what the live stream already exposes. See `docs/history.md`.
+  Rate limited per client address and overall (429 + `Retry-After`): a query runs on the main thread.
 - `POST /api/events` (only when `LABSKY_EVENT_TOKEN` is set; `Authorization: Bearer <token>`): body is one object or an
   array (max 50) of `{ text, source?, level?, actor?, target? }`. Lets any script, agent or automation put a line in the
   terminal and, with `target`, fire a beam at an entity.

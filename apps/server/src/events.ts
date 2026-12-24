@@ -111,3 +111,31 @@ export class TokenBucket {
     return true;
   }
 }
+
+/** One TokenBucket per key. Holds at most `max` keys; the least recently used one is forgotten first. */
+export class KeyedBuckets {
+  private buckets = new Map<string, TokenBucket>();
+  private rate: number;
+  private burst: number;
+  private max: number;
+  private now: () => number;
+
+  constructor(ratePerSec: number, burst: number, max: number, now: () => number = Date.now) {
+    this.rate = ratePerSec;
+    this.burst = burst;
+    this.max = max;
+    this.now = now;
+  }
+
+  get size(): number {
+    return this.buckets.size;
+  }
+
+  take(key: string): boolean {
+    const b = this.buckets.get(key) ?? new TokenBucket(this.rate, this.burst, this.now);
+    this.buckets.delete(key); // re-insert: a Map iterates in insertion order, so the first key is the stalest
+    this.buckets.set(key, b);
+    if (this.buckets.size > this.max) this.buckets.delete(this.buckets.keys().next().value!);
+    return b.take();
+  }
+}

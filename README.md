@@ -352,6 +352,10 @@ npm run size        # gzip budget: entry chunk < 30 KB, all JS+CSS < 250 KB
 - **No authentication on the read side.** Anyone who can reach the port sees the dashboard and the full snapshot
   (`/api/snapshot`): names of your hosts, containers and their metrics. Keep it on your LAN or behind your reverse
   proxy's auth. Do not expose it to the internet.
+- **Limits on the read side.** At most 64 pages can be live at once. When that is full, a new address takes a slot from
+  the address holding the most, so one device cannot lock the wall out by opening them all. `/api/history` is rate
+  limited per address. This tells clients apart by IP address only: viewers behind the same reverse proxy or NAT count
+  as one, and a device that takes many addresses can still use up the slots.
 - **Events API is off by default.** It only exists when `LABSKY_EVENT_TOKEN` is set. Use a long random token
   (`openssl rand -hex 32`); events can only add terminal lines and beams, never change anything.
 - **Docker access.** Prefer the socket proxy with only `CONTAINERS`, `INFO` and `EVENTS` enabled and `POST=0`.
