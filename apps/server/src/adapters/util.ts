@@ -89,7 +89,7 @@ export function keepsHeaders(configured: URL, next: URL): boolean {
 }
 
 /**
- * A signal for requests a poll can do without. It fires just before the poller's own cut-off (min of the interval and
+ * A signal for requests a poll can do without, or that belong to one independent part of it (one app of several). It fires just before the poller's own cut-off (min of the interval and
  * 15s), which discards the whole poll: a hanging optional request has to fail here, or it would freeze the required
  * data along with it. Create it when the poll starts. Never under 500ms, so with an interval that short a hang can
  * still cost the poll.

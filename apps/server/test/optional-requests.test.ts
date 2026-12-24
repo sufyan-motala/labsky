@@ -269,8 +269,9 @@ test('services: a hanging probe does not freeze the others', async (t) => {
   assert.deepEqual(byId(await poll(a)), { 'services:ollama': 'ok', 'services:honcho': 'down' });
 });
 
+const container = (n: string) => ({ Id: n, Names: [`/${n}`], Image: `${n}:1`, State: 'running', Status: 'Up' });
+
 test('docker: a container whose stats hang does not freeze the host', async (t) => {
-  const container = (n: string) => ({ Id: n, Names: [`/${n}`], Image: `${n}:1`, State: 'running', Status: 'Up' });
   serve(t, (req) => {
     if (req.includes('/stuck/stats')) return HANG;
     if (req.includes('/stats')) return { memory_stats: { usage: 1000, limit: 4000 } };
@@ -283,4 +284,31 @@ test('docker: a container whose stats hang does not freeze the host', async (t) 
   assert.equal(mem['docker:orion/web'], 1000);
   assert.ok('docker:orion/stuck' in mem, 'still in the sky');
   assert.equal(mem['docker:orion/stuck'], undefined);
+});
+
+/** Docker with `stuck` containers listed before three healthy ones; more stuck ones than stats run at a time. */
+function stuckDocker(t: TestContext, stuck: number, healthy: number) {
+  const names = [
+    ...Array.from({ length: stuck }, (_, i) => `stuck${i}`),
+    ...Array.from({ length: healthy }, (_, i) => `web${i}`),
+  ];
+  serve(t, (req) => {
+    if (req.includes('/containers/stuck')) return HANG;
+    if (req.includes('/stats')) return { memory_stats: { usage: 1000, limit: 4000 } };
+    return req.includes('/info') ? { Name: 'orion' } : names.map(container);
+  });
+  return dockerAdapter({ url: 'http://docker.test', socket: '', enabled: true, intervalMs: INTERVAL });
+}
+
+test('docker: stuck containers that keep the others from being asked fail one poll, then go last', async (t) => {
+  const a = stuckDocker(t, 5, 3);
+  await assert.rejects(poll(a), /^Error: docker: container stats timed out$/, 'last good data stays');
+  const mem = Object.fromEntries((await poll(a)).map((e) => [e.id, e.metrics?.memBytes]));
+  for (const n of ['web0', 'web1', 'web2']) assert.equal(mem[`docker:orion/${n}`], 1000);
+  assert.equal(mem['docker:orion/stuck0'], undefined);
+});
+
+test('docker: when no container answers with stats the poll keeps failing', async (t) => {
+  const a = stuckDocker(t, 5, 0);
+  for (let i = 0; i < 3; i++) await assert.rejects(poll(a), /container stats timed out/);
 });
