@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, getJson, softSignal } from './util.ts';
-import { HourlyGate, digestEvent, digestText, newestRows, newestTime, oldestFirst } from './digest.ts';
+import { HourlyGate, NewestRows, digestEvent, digestText, newestTime, oldestFirst } from './digest.ts';
 import {
   type ArrApp,
   type BazarrHistoryRow,
@@ -54,6 +54,8 @@ export function createArrAdapter(c: Cfg): Adapter {
   const since: Partial<Record<ArrApp, number>> = {};
   let bazarrSeen: Set<string> | undefined;
   const bazarrRead: { movies?: number; episodes?: number } = {}; // newest history time read, per list
+  const histories = { radarr: new NewestRows(), sonarr: new NewestRows(), seerr: new NewestRows() };
+  const bazarrLists = { movies: new NewestRows(), episodes: new NewestRows() };
   const last = new Map<ArrApp, Entity>();
   const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
 
@@ -76,7 +78,7 @@ export function createArrAdapter(c: Cfg): Adapter {
           g<HealthItem[]>(`${v3}/health`),
           g<Paged>(`${v3}/wanted/missing?pageSize=1`),
           g<unknown[]>(`${v3}/${app === 'radarr' ? 'movie' : 'series'}`),
-          newestRows(
+          histories[app].read(
             async (n) =>
               (
                 await g<Paged<HistoryRecord>>(
@@ -92,7 +94,7 @@ export function createArrAdapter(c: Cfg): Adapter {
         const events = historyEvents(app, from, rows, c.showTitles);
         since[app] = Math.max(from ?? 0, maxId(rows));
         const gate = gates.get(app) ?? gates.set(app, new HourlyGate()).get(app)!;
-        if (gate.due()) {
+        if (hist && gate.due()) {
           const n = historyCounts(rows, Date.now());
           const text = digestText(app, [
             [n.imported, 'imported'],
@@ -114,7 +116,7 @@ export function createArrAdapter(c: Cfg): Adapter {
         const list = (kind: 'movies' | 'episodes') => {
           const seen = bazarrSeen;
           const read = bazarrRead[kind];
-          return newestRows(
+          return bazarrLists[kind].read(
             async (n) =>
               (await g<{ data?: BazarrHistoryRow[] }>(`/api/${kind}/history?start=0&length=${n}`)).data ?? [],
             10,
@@ -137,7 +139,7 @@ export function createArrAdapter(c: Cfg): Adapter {
         const from = since.seerr;
         const [count, reqs] = await Promise.all([
           g<SeerrCount>('/api/v1/request/count'),
-          newestRows(
+          histories.seerr.read(
             async (n) => (await g<{ results?: SeerrRequest[] }>(`/api/v1/request?take=${n}&sort=added`)).results ?? [],
             10,
             from === undefined ? undefined : (r) => r.id <= from,

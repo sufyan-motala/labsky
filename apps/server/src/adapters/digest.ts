@@ -18,34 +18,53 @@ export function newestOf<T extends { ts?: number }>(items: T[], max = SEED_MAX):
 /** Rows asked for when the usual short page is not enough. Bounded: the store keeps 200 lines for all sources together. */
 export const CATCH_UP_ROWS = 100;
 
+/** Polls that may fail to get the long page before the short one has to do. */
+const CATCH_UP_TRIES = 3;
+
 /**
- * The newest rows of a history that is listed newest first. Normally one short page. When that page is full and holds
- * nothing `known`, more may have happened since the last poll than fits on it (polls slow down while nobody watches, a
- * source can be away for hours): ask once more for a page of CATCH_UP_ROWS. If that fails, the short page has to do.
- * `known` undefined = first poll: the caller only seeds, so the short page is enough.
- *
- * `rows` is the page. `fresh` is what may be new: a long page reaches back past what the first poll saw, so rows that
- * are merely unseen are not new there, and the `known` ones (which include everything older than the last poll) go.
+ * Reads the newest rows of one history that is listed newest first; one instance per history. Normally one short page.
+ * When that page is full and even its oldest row is not `known`, more may have happened since the last poll than fits
+ * on it (polls slow down while nobody watches, a source can be away for hours): ask for CATCH_UP_ROWS as well.
  */
-export async function newestRows<T>(
-  page: (rows: number) => Promise<T[] | undefined>,
-  size: number,
-  known: ((row: T) => boolean) | undefined,
-  signal: AbortSignal,
-): Promise<{ rows: T[]; fresh: T[] } | undefined> {
-  const rows = await page(size);
-  if (!rows) return undefined;
-  if (!known || rows.length < size || rows.some(known)) return { rows, fresh: rows };
-  let long: T[] | undefined;
-  try {
-    long = await page(CATCH_UP_ROWS);
-  } catch (err) {
-    // The poll itself was cut off: its result is thrown away, so nothing may be marked as seen.
-    if (signal.aborted) throw err;
+export class NewestRows {
+  private failed = 0; // polls in a row that needed the long page and did not get it
+
+  /**
+   * `known` undefined = first poll: the caller only seeds, so the short page is enough. `rows` is the page. `fresh` is
+   * what may be new: a long page reaches back past what the first poll saw, so a row that is merely unseen is not new
+   * there, and `known` must also hold for everything older than the last read.
+   *
+   * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
+   */
+  async read<T>(
+    page: (rows: number) => Promise<T[] | undefined>,
+    size: number,
+    known: ((row: T) => boolean) | undefined,
+    signal: AbortSignal,
+  ): Promise<{ rows: T[]; fresh: T[] } | undefined> {
+    const rows = await page(size);
+    if (!rows) return undefined;
+    // The oldest row decides, not any row: one known item can stay on top for good (Plex dates some in the future).
+    if (!known || rows.length < size || known(rows[rows.length - 1])) {
+      this.failed = 0;
+      return { rows, fresh: rows };
+    }
+    let long: T[] | undefined;
+    try {
+      long = await page(CATCH_UP_ROWS);
+    } catch (err) {
+      // The poll itself was cut off: its result is thrown away, so nothing may be marked as seen.
+      if (signal.aborted) throw err;
+    }
+    // Shorter than the short page = not a usable answer either.
+    if (!long || long.length < rows.length) {
+      if (++this.failed < CATCH_UP_TRIES) return undefined;
+      this.failed = 0;
+      return { rows, fresh: rows };
+    }
+    this.failed = 0;
+    return { rows: long, fresh: long.filter((r) => !known(r)) };
   }
-  // A shorter answer than before is no catch-up (a server that ignores or refuses the size).
-  if (!long || long.length < rows.length) return { rows, fresh: rows };
-  return { rows: long, fresh: long.filter((r) => !known(r)) };
 }
 
 /** The newest of `times` and `mark`: how far a history has been read, in the source's own clock. */

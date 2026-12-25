@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
-import { CATCH_UP_ROWS, newestRows } from '../src/adapters/digest.ts';
+import { CATCH_UP_ROWS, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
 import { tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
@@ -158,12 +158,14 @@ function setup(t: TestContext, s: Source) {
   let last = 150; // numbers are never reused, also after a deletion
   const sizes: number[] = [];
   let refuse: (size: number) => boolean = () => false;
+  let blank = () => false;
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     const u = new URL(url);
     if (!s.history(u)) return Response.json(s.other(u));
     const size = Number(u.searchParams.get(s.size));
     sizes.push(size);
     if (refuse(size)) return new Response('no', { status: 500 });
+    if (blank()) return Response.json(s.body([]));
     return Response.json(s.body(rows.toSorted((a, b) => b.t - a.t).slice(0, size)));
   });
   const a = s.make();
@@ -182,6 +184,9 @@ function setup(t: TestContext, s: Source) {
     },
     refuse: (f: (size: number) => boolean) => {
       refuse = f;
+    },
+    blank: (f: () => boolean) => {
+      blank = f;
     },
     /** Poll at T0 + offset; the row numbers printed by it. */
     async poll(offset: number): Promise<number[]> {
@@ -217,12 +222,26 @@ for (const [name, s] of Object.entries(SOURCES)) {
     assert.deepEqual(await w.poll(62 * MIN), []);
   });
 
-  test(`${name}: a refused long page falls back to the short one and does not fail the poll`, async (t) => {
+  test(`${name}: a long page that fails once is asked for again, and nothing is lost`, async (t) => {
     const w = setup(t, s);
     await w.poll(0);
     w.add(45, 60 * MIN);
     w.refuse((size) => size > s.short);
-    assert.deepEqual(await w.poll(60 * MIN), range(196 - s.short, 195));
+    assert.deepEqual(await w.poll(60 * MIN), []);
+    w.refuse(() => false);
+    assert.deepEqual(await w.poll(62 * MIN), range(151, 195));
+  });
+
+  test(`${name}: a long page refused three times: the short one has to do, and the poll never fails`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.add(45, 60 * MIN);
+    w.refuse((size) => size > s.short);
+    assert.deepEqual(await w.poll(60 * MIN), []);
+    assert.deepEqual(await w.poll(62 * MIN), []);
+    assert.deepEqual(await w.poll(64 * MIN), range(196 - s.short, 195));
+    assert.deepEqual(await w.poll(66 * MIN), []);
+    assert.deepEqual(w.sizes, [s.short], 'settled: no more long requests');
   });
 }
 
@@ -251,11 +270,63 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
 
 test('tautulli: an item dated in the future does not hide what is added after it', async (t) => {
   const w = setup(t, SOURCES.tautulli);
-  w.add(1, 24 * 60 * MIN, MIN); // #151, dated tomorrow
+  w.add(1, 24 * 60 * MIN, MIN); // #151, dated tomorrow: stays on top of the list
   await w.poll(0);
-  w.drop((r) => r.n !== 151);
-  w.add(30, 60 * MIN); // #152..#181
+  w.add(30, 60 * MIN);
   assert.deepEqual(await w.poll(60 * MIN), range(152, 181));
+  assert.deepEqual(await w.poll(62 * MIN), []);
+  assert.deepEqual(w.sizes, [10]);
+});
+
+test('tautulli: an empty first answer (Plex still starting) is no baseline: the library is not new later', async (t) => {
+  const w = setup(t, SOURCES.tautulli);
+  w.blank(() => true);
+  assert.deepEqual(await w.poll(0), []);
+  w.blank(() => false);
+  assert.deepEqual(await w.poll(2 * MIN), []);
+  w.add(1, 4 * MIN, MIN);
+  assert.deepEqual(await w.poll(4 * MIN), [151]);
+});
+
+test('sabnzbd: jobs still being unpacked neither hide finished ones nor make old ones new', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const slot = (id: string, status: string, ms: number) => ({
+    nzo_id: id,
+    name: id,
+    status,
+    completed: Math.round(ms / 1000),
+  });
+  // SABnzbd lists unfinished jobs first and dates them "now".
+  const busy = () => range(1, 25).map((n) => slot(`busy${n}`, 'Extracting', Date.now()));
+  const old = range(1, 60).map((n) => slot(`old${n}`, 'Completed', T0 - n * MIN));
+  let slots = () => [...busy(), ...old];
+  let refuse = false;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const u = new URL(url);
+    if (u.searchParams.get('mode') === 'queue') return Response.json({ queue: {} });
+    const limit = Number(u.searchParams.get('limit'));
+    if (refuse && limit > 20) return new Response('no', { status: 500 });
+    return Response.json({ history: { slots: slots().slice(0, limit) } });
+  });
+  const a = SOURCES.sabnzbd.make();
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  const poll = async (offset: number) => {
+    t.mock.timers.setTime(T0 + offset);
+    lines.length = 0;
+    await a.poll(new AbortController().signal);
+    return lines.map((l) => l.replace('download finished: ', ''));
+  };
+  assert.deepEqual(await poll(0), []);
+  assert.deepEqual(await poll(MIN), [], 'no finished job seen yet: the 60 old ones are not new');
+  slots = () => old;
+  assert.deepEqual(await poll(2 * MIN), ['old3', 'old2', 'old1'], 'the usual seed');
+  const done = range(1, 45).map((n) => slot(`new${n}`, 'Completed', T0 + 20 * MIN - n * 1000));
+  slots = () => [...busy(), ...done, ...old];
+  refuse = true;
+  assert.deepEqual(await poll(20 * MIN), []);
+  refuse = false;
+  assert.deepEqual(await poll(21 * MIN), done.map((s) => s.name).reverse());
 });
 
 test('bazarr: a row still listed is never forgotten, however many others came after it', () => {
@@ -269,7 +340,7 @@ test('bazarr: a row still listed is never forgotten, however many others came af
   assert.ok(seen.size <= 4 * CATCH_UP_ROWS);
 });
 
-test('newestRows: a poll that was cut off throws instead of settling for the short page', async () => {
+test('NewestRows: a poll that was cut off throws instead of settling for the short page', async () => {
   const ctl = new AbortController();
   const page = async (n: number) => {
     if (n === 2) return [1, 2];
@@ -277,7 +348,7 @@ test('newestRows: a poll that was cut off throws instead of settling for the sho
     throw new Error('timed out');
   };
   await assert.rejects(
-    newestRows(page, 2, () => false, ctl.signal),
+    new NewestRows().read(page, 2, () => false, ctl.signal),
     /timed out/,
   );
 });

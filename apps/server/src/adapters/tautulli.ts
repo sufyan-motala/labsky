@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { newestOf, newestRows, newestTime, toMs } from './digest.ts';
+import { NewestRows, newestOf, newestTime, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -272,10 +272,10 @@ export interface RecentItem {
   added_at?: string | number; // unix seconds
 }
 
-/** When an item was added. Plex can date one in the future; capped at now, or everything after it would look old. */
+/** When an item was added. Plex can date one in the future: no usable time, or everything after it would look old. */
 const addedMs = (r: RecentItem): number | undefined => {
   const t = toMs(Number(r.added_at), 's');
-  return t === undefined ? undefined : Math.min(t, Date.now());
+  return t !== undefined && t <= Date.now() ? t : undefined;
 };
 
 const MEDIA_WORD: Record<string, string> = {
@@ -338,6 +338,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let prev: Map<string, SessionInfo> | undefined;
   let seen: Set<string> | undefined;
   let recentAt = 0;
+  const recent = new NewestRows();
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
   let seeded = false;
@@ -382,7 +383,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
             )
           : undefined,
         wantRecent
-          ? newestRows(
+          ? recent.read(
               async (n) =>
                 objects(
                   (
@@ -404,7 +405,9 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         if (ok) plays = n;
         playsDue = now + (ok ? PLAYS_EVERY_MS : RETRY_EVERY_MS);
       }
-      if (added) {
+      // Tautulli answers with an empty list while Plex is down. As a first answer that is no baseline: the whole library
+      // would look new once Plex is back.
+      if (added && (seen || added.rows.length)) {
         const res = recentEvents(seen, added.fresh, cfg.showTitles);
         recentRead = newestTime(recentRead, added.rows.map(addedMs));
         seen = res.seen;

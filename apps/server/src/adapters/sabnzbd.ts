@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
-import { HourlyGate, digestEvent, digestText, newestOf, newestRows, newestTime, oldestFirst, toMs } from './digest.ts';
+import { HourlyGate, NewestRows, digestEvent, digestText, newestOf, newestTime, oldestFirst, toMs } from './digest.ts';
 
 export interface SabQueue {
   status?: string; // Downloading | Idle | Paused | ...
@@ -99,6 +99,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
   let read: number | undefined; // newest completion time read so far
+  const history = new NewestRows();
   const gate = new HourlyGate();
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
@@ -115,7 +116,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
       const mark = read;
       const [q, h] = await Promise.all([
         getJson<{ queue?: SabQueue } & SabError>(api('queue'), signal, 'sabnzbd'),
-        newestRows(
+        history.read(
           // Only the catch-up page may be given up on early; without the first one there is no poll.
           async (n) =>
             check(
@@ -134,16 +135,19 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
       if (!queue) throw new Error('sabnzbd: no queue in response');
       const slots = h?.rows;
       const r = historyEvents(seen, h?.fresh, cfg.showNames);
+      // Finished jobs only: SABnzbd dates one that is still being unpacked as "now".
+      const finished = (slots ?? []).filter((s) => FINAL[s.status ?? '']);
       read = newestTime(
         read,
-        (slots ?? []).map((s) => toMs(s.completed, 's')),
+        finished.map((s) => toMs(s.completed, 's')),
       );
       for (const e of oldestFirst(r.events)) emit?.(e);
-      if (gate.due()) {
+      if (slots && gate.due()) {
         const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
       }
-      seen = r.seen;
+      // A first page full of unfinished jobs shows no finished one to start from: still the first poll next time.
+      if (seen || finished.length || (slots ?? []).length < PAGE) seen = r.seen;
       return { entities: [mapSab(queue)] };
     },
     start(e) {
