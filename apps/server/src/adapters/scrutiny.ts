@@ -50,16 +50,18 @@ export const diskId = (wwn: string) => `scrutiny:disk/${wwn.toLowerCase()}`;
 
 /**
  * The drives in an answer. Since 0.4 Scrutiny always sends a `summary` object (`{}` without drives) whose entries all
- * carry a `device.wwn` string (maybe ''). Anything else is not Scrutiny's summary, and must not read as "no drives, all fine".
+ * carry a `device.wwn` string (maybe ''). An answer with none of that is not Scrutiny's summary, and must not read as
+ * "no drives, all fine"; a single bad entry costs only itself, so it cannot hide another drive failing.
  */
 function summaryEntries(answer: ScrutinySummary | null) {
   if (answer?.success === false) throw new Error('scrutiny: API returned success=false');
   const summary = answer?.data?.summary;
-  const entries =
-    summary && typeof summary === 'object' && !Array.isArray(summary) ? Object.values(summary) : undefined;
-  if (!entries?.every((e) => typeof e?.device?.wwn === 'string')) {
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
     throw new Error('scrutiny: unexpected response shape');
   }
+  const all = Object.values(summary);
+  const entries = all.filter((e) => typeof e?.device?.wwn === 'string');
+  if (all.length && !entries.length) throw new Error('scrutiny: unexpected response shape');
   return entries;
 }
 

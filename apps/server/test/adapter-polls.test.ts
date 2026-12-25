@@ -180,6 +180,30 @@ test('scrutiny poll: a 200 in the wrong shape fails instead of reading as no dri
   assert.equal(events.length, 1);
 });
 
+test('scrutiny poll: an entry without a WWN costs only itself; a drive failing beside it is still announced', async (t) => {
+  const smart = { temp: 30, collector_date: '2026-01-01T00:00:00Z' };
+  const drive = (wwn: string, device_status: number) => ({ device: { wwn, device_status }, smart });
+  let summary: Record<string, unknown> = { a: drive('0xa', 0), b: drive('0xb', 0) };
+  stubFetch(t, () => json({ success: true, data: { summary } }));
+  const a = scrutinyAdapter(scrCfg);
+  const events: NewEvent[] = [];
+  a.start?.((e) => events.push(e));
+  await a.poll(sig());
+  summary = { a: drive('0xa', 0), b: drive('0xb', 1), c: { device: {} }, d: null };
+  const r = await a.poll(sig());
+  assert.deepEqual(
+    r.entities.map((e) => [e.id, e.status]),
+    [
+      ['scrutiny:disk/0xa', 'ok'],
+      ['scrutiny:disk/0xb', 'crit'],
+    ],
+  );
+  assert.deepEqual(
+    events.map((e) => [e.level, e.target]),
+    [['crit', 'scrutiny:disk/0xb']],
+  );
+});
+
 test('scrutiny poll: HTTP errors and HTML name the source only', async (t) => {
   stubFetch(t, () => json('nope', 502));
   await assert.rejects(scrutinyAdapter(scrCfg).poll(sig()), /^Error: scrutiny: HTTP 502$/);
