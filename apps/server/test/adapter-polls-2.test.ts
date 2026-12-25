@@ -82,20 +82,44 @@ test('homeassistant poll: transitions emit lines only after the first poll; even
   a.start?.((e) => events.push(e));
   await a.poll(sig());
   assert.equal(events.length, 0, 'first poll is the baseline');
+  body = [{} as (typeof states)[number]];
+  await assert.rejects(a.poll(sig()), /unexpected response shape/);
   body = states.map((s) => (s.entity_id === 'light.l1' ? { ...s, state: 'off' } : s));
-  await a.poll(sig());
+  await a.poll(sig()); // still compared with the first poll: the failed one left the baseline alone
   assert.ok(events.length >= 1, 'a light turning off is worth a line');
   assert.ok(events.every((e) => e.source === 'homeassistant' && !JSON.stringify(e).includes(TOKEN)));
   a.stop?.();
 });
 
-test('homeassistant poll: empty or odd-but-valid payloads give a summary of nothing, not a throw', async () => {
-  for (const body of [[], {}, [null, 5, { entity_id: 'nodot', state: 'on' }, { entity_id: 'light.x' }]]) {
+test('homeassistant poll: an empty list is a summary of nothing; junk entries among real ones are skipped', async () => {
+  const cases: [object, number][] = [
+    [[], 0],
+    [
+      [null, 5, { entity_id: 'nodot', state: 'on' }, { entity_id: 'light.x' }, { entity_id: 'light.y', state: 'on' }],
+      1,
+    ],
+  ];
+  for (const [body, count] of cases) {
     const m = mock.method(globalThis, 'fetch', async () => json(body));
     try {
       const r = await homeassistantAdapter(haCfg).poll(sig());
       assert.equal(r.entities.length, 1, JSON.stringify(body));
-      assert.equal(r.entities[0].metrics?.entities, 0, JSON.stringify(body));
+      assert.equal(r.entities[0].metrics?.entities, count, JSON.stringify(body));
+    } finally {
+      m.mock.restore();
+    }
+  }
+});
+
+test('homeassistant poll: a 200 that is no list of states fails instead of reading as an empty, healthy home', async () => {
+  for (const body of ['null', '"ok"', '{}', '{"message":"hi"}', '[null]', '[{"id":1}]']) {
+    const m = mock.method(globalThis, 'fetch', async () => json(body));
+    try {
+      await assert.rejects(
+        homeassistantAdapter(haCfg).poll(sig()),
+        /^Error: homeassistant: unexpected response shape$/,
+        body,
+      );
     } finally {
       m.mock.restore();
     }

@@ -102,14 +102,19 @@ const num = (v: string): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-/** Valid states only: HA can answer with junk while starting. */
-export const cleanStates = (raw: unknown): HaState[] =>
-  Array.isArray(raw)
-    ? raw.filter(
-        (s): s is HaState =>
-          !!s && typeof s.entity_id === 'string' && s.entity_id.includes('.') && typeof s.state === 'string',
-      )
-    : [];
+/**
+ * Valid states only: HA can answer with some junk while starting. An answer that is no list of states at all (a proxy's
+ * or another app's JSON) throws: read as "0 entities" it would look healthy, and failing keeps the last good picture.
+ */
+export function cleanStates(raw: unknown): HaState[] {
+  if (!Array.isArray(raw)) throw new Error('homeassistant: unexpected response shape');
+  const states = raw.filter(
+    (s): s is HaState =>
+      !!s && typeof s.entity_id === 'string' && s.entity_id.includes('.') && typeof s.state === 'string',
+  );
+  if (raw.length && !states.length) throw new Error('homeassistant: unexpected response shape');
+  return states;
+}
 
 export function parseAllowlist(list: string): { ids: Set<string>; domains: Set<string> } {
   const ids = new Set<string>();

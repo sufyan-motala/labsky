@@ -133,8 +133,11 @@ test('scrutiny poll: summary fixture -> disks parented to the configured host; h
   assert.doesNotMatch(JSON.stringify(r), /example\.test/);
 });
 
-test('scrutiny poll: empty / odd-but-valid summaries give no disks instead of throwing', async () => {
-  for (const body of [{ data: { summary: {} } }, { data: {} }, { success: true }]) {
+test('scrutiny poll: no drives, or only drives without a WWN, give no disks instead of throwing', async () => {
+  for (const body of [
+    { data: { summary: {} } },
+    { success: true, data: { summary: { u1: { device: { wwn: '' } } } } },
+  ]) {
     const m = mock.method(globalThis, 'fetch', async () => json(body));
     try {
       const r = await scrutinyAdapter(scrCfg).poll(sig());
@@ -143,6 +146,38 @@ test('scrutiny poll: empty / odd-but-valid summaries give no disks instead of th
       m.mock.restore();
     }
   }
+});
+
+test('scrutiny poll: a 200 in the wrong shape fails instead of reading as no drives', async (t) => {
+  let body = raw('scrutiny/summary.json');
+  stubFetch(t, () => json(body));
+  const a = scrutinyAdapter(scrCfg);
+  const events: NewEvent[] = [];
+  a.start?.((e) => events.push(e));
+  await a.poll(sig());
+  for (body of [
+    'null',
+    '[]',
+    '{}',
+    '{"success":true}',
+    '{"data":{}}',
+    '{"data":{"summary":null}}',
+    '{"data":{"summary":[]}}',
+    '{"data":{"summary":"x"}}',
+    '{"data":{"summary":{"a":null}}}',
+    '{"data":{"summary":{"a":{"device":{}}}}}',
+  ]) {
+    await assert.rejects(a.poll(sig()), /^Error: scrutiny: unexpected response shape$/, body);
+  }
+  body = '{"success":false}';
+  await assert.rejects(a.poll(sig()), /^Error: scrutiny: API returned success=false$/);
+  // The failures left the baseline alone: a drive that failed meanwhile is still announced.
+  const later = JSON.parse(raw('scrutiny/summary.json'));
+  const first = Object.keys(later.data.summary)[0];
+  later.data.summary[first].device.device_status = 1;
+  body = JSON.stringify(later);
+  await a.poll(sig());
+  assert.equal(events.length, 1);
 });
 
 test('scrutiny poll: HTTP errors and HTML name the source only', async (t) => {

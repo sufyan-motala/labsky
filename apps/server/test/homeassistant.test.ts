@@ -46,7 +46,6 @@ test('ha: empty allowlist still gives a useful summary', () => {
 test('ha: works with almost nothing', () => {
   const e = mapHa([], quiet)[0];
   assert.deepEqual(e.metrics, { entities: 0, unavailable: 0 });
-  assert.equal(mapHa(cleanStates({ nope: 1 }), quiet).length, 1);
 });
 
 test('ha: many unavailable -> warn with detail', () => {
