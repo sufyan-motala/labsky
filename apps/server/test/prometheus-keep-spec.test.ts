@@ -398,6 +398,44 @@ test('prometheus keep: a rejected unifi expression (400, 422) drops only its own
   }
 });
 
+for (const status of [400, 422]) {
+  test(`prometheus keep: a one-off ${status} on down or unifi announces no recovery`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.data = unifiLab();
+    const before = await poll();
+    assert.equal(statusOf(before, 'beta'), 'down');
+    assert.equal(statusOf(before, 'gateway'), 'warn');
+    for (const name of ['down', 'unifi']) {
+      s.fail = { [name]: status };
+      s.clock += 1000;
+      assert.deepEqual(await poll(), before, name);
+      s.fail = {};
+      s.clock += 1000;
+      assert.deepEqual(await poll(), before, name);
+    }
+    assert.deepEqual(s.lines, []);
+    s.data.down = [];
+    s.data.unifi![0] = ser({ name: 'gateway', lsky_m: 'wanUp' }, '1');
+    await poll();
+    assert.deepEqual(s.lines, ['beta is back up', 'gateway: internet back'], 'a real recovery still prints');
+  });
+
+  test(`prometheus keep: ${status} for longer than KEEP_MS: down fails the poll, unifi only loses its numbers`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.data = unifiLab();
+    await poll();
+    s.fail = { down: status };
+    s.clock += KEEP_MS;
+    await assert.rejects(poll(), noDown);
+    s.fail = { unifi: status };
+    s.clock += KEEP_MS;
+    const es = await poll();
+    for (const k of UNIFI_KINDS) assert.ok(has(es, k), k);
+    assert.equal(es.find((e) => e.label === 'gateway')?.metrics?.rx, undefined);
+    for (const w of s.warnings()) assert.ok(w.endsWith('failed: rejected') && !w.includes(SERVER_TEXT), w);
+  });
+}
+
 test('prometheus-queries: a failing rule keeps its last bodies, the others carry on', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const values: Record<string, string> = { qa: '1', qb: '1' };

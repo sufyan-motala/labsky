@@ -19,7 +19,8 @@ One poll is 10 instant queries, sent in parallel. Each query batches a whole pre
 `rate(...[15s])` (Pi-hole's query rate: `[5m]`), and Prometheus needs at least two samples inside that window, so scrape
 those exporters every 5 seconds or faster. At 15 seconds or slower the `[15s]` rates (CPU, host, container, AP and SNMP
 traffic, Technitium queries) are mostly or always missing; in between they can come and go. If Prometheus rejects one
-query (for example an old server missing a function), only that preset sits the poll out. If Prometheus fails to answer
+query (for example an old server missing a function), only that preset sits the poll out; the queries for down targets
+and UniFi device state, once answered, first keep their last answer for up to 5 minutes. If Prometheus fails to answer
 one (overloaded, query timeout), that preset keeps its last answer for up to 5 minutes and then sits out (the UniFi ones
 together). If Prometheus cannot be reached, answers none of them, or cannot say which targets are down, the poll fails
 and the last good picture stays on screen.
