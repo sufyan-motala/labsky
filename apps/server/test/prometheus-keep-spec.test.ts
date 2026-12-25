@@ -420,18 +420,21 @@ for (const status of [400, 422]) {
     assert.deepEqual(s.lines, ['beta is back up', 'gateway: internet back'], 'a real recovery still prints');
   });
 
-  test(`prometheus keep: ${status} for longer than KEEP_MS: down fails the poll, unifi only loses its numbers`, async (t) => {
+  test(`prometheus keep: ${status} for longer than KEEP_MS: down fails the poll, UniFi sits out, no lines`, async (t) => {
     const { s, poll } = await setup(t);
     s.data = unifiLab();
-    await poll();
+    const before = await poll();
     s.fail = { down: status };
     s.clock += KEEP_MS;
     await assert.rejects(poll(), noDown);
     s.fail = { unifi: status };
     s.clock += KEEP_MS;
     const es = await poll();
-    for (const k of UNIFI_KINDS) assert.ok(has(es, k), k);
-    assert.equal(es.find((e) => e.label === 'gateway')?.metrics?.rx, undefined);
+    for (const k of UNIFI_KINDS) assert.ok(!has(es, k), k);
+    assert.equal(statusOf(es, 'beta'), 'down');
+    s.fail = {};
+    assert.deepEqual(await poll(), before);
+    assert.deepEqual(s.lines, []);
     for (const w of s.warnings()) assert.ok(w.endsWith('failed: rejected') && !w.includes(SERVER_TEXT), w);
   });
 }

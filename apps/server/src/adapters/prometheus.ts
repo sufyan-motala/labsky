@@ -111,8 +111,6 @@ export function createPrometheusAdapter(opts: {
         if (status === undefined && !(kept && GOOD_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
-        else if (status === undefined && name !== 'down')
-          continue; // rejected for good: the bodies stay, without numbers
         else missing.add(name);
         if (!failing.has(name))
           console.warn(`[prometheus] query ${name} failed: ${status === undefined ? 'rejected' : `HTTP ${status}`}`);
