@@ -406,6 +406,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         if (ok) plays = n;
         playsDue = now + (ok ? PLAYS_EVERY_MS : RETRY_EVERY_MS);
       }
+      added?.commit();
       // Tautulli answers with an empty list while Plex is down. As a first answer that is no baseline: the whole library
       // would look new once Plex is back. Only what was added after it is.
       if (added && !seen && !added.rows.length) emptyAt ??= now;

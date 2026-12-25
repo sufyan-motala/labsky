@@ -159,10 +159,11 @@ function setup(t: TestContext, s: Source) {
   const sizes: number[] = [];
   let refuse: (size: number) => boolean = () => false;
   let blank = () => false;
+  let failOther = false;
   let hang: (size: number) => boolean = () => false;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const u = new URL(url);
-    if (!s.history(u)) return Response.json(s.other(u));
+    if (!s.history(u)) return failOther ? new Response('no', { status: 500 }) : Response.json(s.other(u));
     const size = Number(u.searchParams.get(s.size));
     sizes.push(size);
     if (refuse(size)) return new Response('no', { status: 500 });
@@ -190,6 +191,10 @@ function setup(t: TestContext, s: Source) {
     },
     hang: (f: (size: number) => boolean) => {
       hang = f;
+    },
+    /** The other requests of the poll fail. */
+    failOther: (on: boolean) => {
+      failOther = on;
     },
     texts: () => events.map((e) => e.text),
     blank: (f: () => boolean) => {
@@ -275,6 +280,65 @@ for (const [name, s] of Object.entries(SOURCES)) {
     assert.deepEqual(await w.poll(4 * MIN), range(151, 150 + s.short));
   });
 }
+
+// Not Tautulli: there a failed sibling request is optional or comes first, so it cannot discard a page that was read.
+for (const name of ['radarr', 'sonarr', 'bazarr', 'seerr', 'sabnzbd']) {
+  const s = SOURCES[name];
+
+  for (const deleted of [false, true])
+    test(`${name}: another request failing on the last try loses nothing${deleted ? ', also when the rows are deleted' : ''}`, async (t) => {
+      const w = setup(t, s);
+      await w.poll(0);
+      w.refuse((size) => size > s.short);
+      for (let i = 1; i <= 3; i++) {
+        w.add(s.short, i * 2 * MIN, MIN);
+        w.failOther(i === 3);
+        const poll = w.poll(i * 2 * MIN);
+        if (i === 3) await assert.rejects(poll);
+        else assert.deepEqual(await poll, []);
+      }
+      w.failOther(false);
+      if (deleted) w.drop((r) => r.n <= 150);
+      assert.deepEqual(await w.poll(8 * MIN), range(151, 150 + 3 * s.short));
+      assert.deepEqual(await w.poll(10 * MIN), [], 'once');
+    });
+
+  test(`${name}: an empty first answer, then the whole history: no more than the short page`, async (t) => {
+    const w = setup(t, s);
+    w.blank(() => true);
+    await w.poll(0);
+    await w.poll(2 * MIN);
+    w.blank(() => false);
+    w.failOther(true);
+    await assert.rejects(w.poll(4 * MIN));
+    w.failOther(false);
+    assert.deepEqual(await w.poll(6 * MIN), range(151 - s.short, 150));
+    // from here on it is a history like any other
+    w.add(45, 60 * MIN, 50 * MIN);
+    assert.deepEqual(await w.poll(60 * MIN), range(151, 195));
+  });
+}
+
+test('NewestRows: what is kept while the rest of the poll fails is bounded', async () => {
+  const h = new NewestRows<number>((n) => n);
+  const { signal } = new AbortController();
+  let top = 0;
+  const read = () =>
+    h.read(
+      async () => [top, top - 1],
+      2,
+      (n) => n <= top - 2,
+      signal,
+    );
+  for (let i = 0; i < 500; i++) {
+    top += 2;
+    await read();
+  }
+  top += 2;
+  const r = await read();
+  assert.equal(r?.fresh.length, CATCH_UP_ROWS + 2);
+  assert.equal(r?.fresh[0], top);
+});
 
 test('tautulli: Plex going down later does not make the library new', async (t) => {
   const w = setup(t, SOURCES.tautulli);

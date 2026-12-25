@@ -21,6 +21,13 @@ export const CATCH_UP_ROWS = 100;
 /** Polls that may fail to get the long page before the short one has to do. */
 const CATCH_UP_TRIES = 3;
 
+/** One reading of a history. Call `commit` once the rest of the poll is in: until then the next poll offers it again. */
+export interface Reading<T> {
+  rows: T[];
+  fresh: T[];
+  commit: () => void;
+}
+
 /**
  * Reads the newest rows of one history that is listed newest first; one instance per history. Normally one short page.
  * When that page is full and even its oldest row is not `known`, more may have happened since the last poll than fits
@@ -28,7 +35,9 @@ const CATCH_UP_TRIES = 3;
  */
 export class NewestRows<T> {
   private failed = 0; // polls in a row that needed the long page and did not get it
-  private held: T[] = []; // the short pages of those polls: their rows may have moved off the page, or been deleted, since
+  // What polls have read but not printed: its rows may have moved off the page, or been deleted, since. Newest first.
+  private held: T[] = [];
+  private blank = false; // the first poll found nothing, and nothing has been listed since
   private key: (row: T) => unknown;
 
   constructor(key: (row: T) => unknown) {
@@ -47,11 +56,13 @@ export class NewestRows<T> {
     size: number,
     known: ((row: T) => boolean) | undefined,
     signal: AbortSignal,
-  ): Promise<{ rows: T[]; fresh: T[] } | undefined> {
+  ): Promise<Reading<T> | undefined> {
     const rows = await page(size);
     if (!rows) return undefined;
     // The oldest row decides, not any row: one known item can stay on top for good (Plex dates some in the future).
-    if (!known || rows.length < size || known(rows[rows.length - 1])) return this.done(rows, rows);
+    // After an empty first answer a full page is as likely an old history that was not ready yet: no reaching further back.
+    if (!known || this.blank || rows.length < size || known(rows[rows.length - 1]))
+      return this.done(rows, rows, !known);
     let long: T[] | undefined;
     try {
       long = await page(CATCH_UP_ROWS);
@@ -66,15 +77,26 @@ export class NewestRows<T> {
         long.filter((r, i) => i < size || !known(r)),
       );
     if (++this.failed >= CATCH_UP_TRIES) return this.done(rows, rows);
-    this.held = this.withHeld(rows);
+    this.hold(this.withHeld(rows));
     return undefined;
   }
 
-  private done(rows: T[], fresh: T[]): { rows: T[]; fresh: T[] } {
+  private done(rows: T[], fresh: T[], first = false): Reading<T> {
     const res = { rows: this.withHeld(rows), fresh: this.withHeld(fresh) };
-    this.failed = 0;
-    this.held = [];
-    return res;
+    if (!first) this.hold(res.fresh); // a first poll only seeds: if it fails, the next one is the first
+    return {
+      ...res,
+      commit: () => {
+        this.failed = 0;
+        this.held = [];
+        this.blank = !rows.length && (first || this.blank);
+      },
+    };
+  }
+
+  /** Bounded, as the rest of the poll can keep failing for days. */
+  private hold(rows: T[]): void {
+    this.held = rows.slice(0, CATCH_UP_ROWS);
   }
 
   private withHeld(rows: T[]): T[] {

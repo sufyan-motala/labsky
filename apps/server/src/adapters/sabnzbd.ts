@@ -144,6 +144,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
       ]);
       const queue = check(q).queue;
       if (!queue) throw new Error('sabnzbd: no queue in response');
+      h?.commit();
       const slots = h?.rows;
       const r = historyEvents(seen, h?.fresh, cfg.showNames);
       if (slots) {

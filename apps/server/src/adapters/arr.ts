@@ -94,6 +94,7 @@ export function createArrAdapter(c: Cfg): Adapter {
             cut,
           ),
         ]);
+        hist?.commit();
         const rows = hist?.rows ?? [];
         const events = historyEvents(app, from, rows, c.showTitles);
         since[app] = Math.max(from ?? 0, maxId(rows));
@@ -133,6 +134,8 @@ export function createArrAdapter(c: Cfg): Adapter {
           list('movies'),
           list('episodes'),
         ]);
+        mh?.commit();
+        eh?.commit();
         const r = bazarrEvents(bazarrSeen, [...(mh?.fresh ?? []), ...(eh?.fresh ?? [])], c.showTitles);
         bazarrSeen = r.seen;
         if (mh) bazarrRead.movies = newestTime(bazarrRead.movies, mh.rows.map(bazarrTs));
@@ -150,6 +153,7 @@ export function createArrAdapter(c: Cfg): Adapter {
             cut,
           ),
         ]);
+        reqs?.commit();
         const rows = reqs?.rows ?? [];
         const events = seerrEvents(from, rows, c.showTitles);
         since.seerr = Math.max(from ?? 0, maxId(rows));
