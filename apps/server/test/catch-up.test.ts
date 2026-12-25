@@ -6,7 +6,7 @@ import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
 import { CATCH_UP_ROWS, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
-import { tautulliAdapter } from '../src/adapters/tautulli.ts';
+import { RECENT_SEEN_MAX, recentEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
 import { config } from '../src/config.ts';
 import type { NewEvent } from '../src/store.ts';
@@ -483,4 +483,22 @@ test('NewestRows: a poll that was cut off throws instead of settling for the sho
     new NewestRows().read(page, 2, () => false, ctl.signal),
     /timed out/,
   );
+});
+
+test('NewestRows: the long page never offers less than the short one would have', async () => {
+  const page = async (n: number) => range(1, 200).slice(0, n);
+  // 1 and 2 cannot be told from old rows, but the short page would have offered them as well.
+  const r = await new NewestRows().read(page, 3, (n) => n !== 3, new AbortController().signal);
+  assert.deepEqual(r?.fresh, [1, 2, 3]);
+});
+
+test('tautulli: when the memory is full, the oldest items are forgotten first', () => {
+  const items = (from: number, to: number) =>
+    range(from, to)
+      .map((n) => ({ rating_key: `${n}` }))
+      .reverse(); // newest first
+  const { seen } = recentEvents(new Set(), items(1, RECENT_SEEN_MAX), false);
+  const next = recentEvents(seen, items(RECENT_SEEN_MAX + 1, RECENT_SEEN_MAX + 10), false).seen;
+  assert.equal(next.size, RECENT_SEEN_MAX);
+  assert.ok(!next.has('10') && next.has('11') && next.has(`${RECENT_SEEN_MAX}`));
 });
