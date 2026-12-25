@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { newestOf, toMs } from './digest.ts';
+import { NewestRows, newestOf, newestTime, notAfter, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -269,7 +269,14 @@ export interface RecentItem {
   title?: string;
   grandparent_title?: string;
   full_title?: string;
+  added_at?: string | number; // unix seconds
 }
+
+/** When an item was added. Plex can date one in the future: no usable time, or everything after it would look old. */
+const addedMs = (r: RecentItem): number | undefined => {
+  const t = toMs(Number(r.added_at), 's');
+  return t !== undefined && t <= Date.now() ? t : undefined;
+};
 
 const MEDIA_WORD: Record<string, string> = {
   movie: 'movie',
@@ -281,7 +288,7 @@ const MEDIA_WORD: Record<string, string> = {
   track: 'track',
 };
 
-/** Library keys remembered between polls (the API window is 10; the rest is margin for items that scroll back in). */
+/** Library keys remembered between polls (the API window is 10, or CATCH_UP_ROWS after a gap; the rest is margin for items that scroll back in). */
 export const RECENT_SEEN_MAX = 200;
 
 /** "new on Plex" lines for items not seen before. First call (prev undefined) is a silent baseline. Returns the new seen-set too. */
@@ -290,7 +297,13 @@ export function recentEvents(
   rows: RecentItem[],
   showTitles: boolean,
 ): { seen: Set<string>; events: NewEvent[] } {
-  const seen = new Set(rows.map((r) => String(r.rating_key ?? '')).filter(Boolean));
+  // Oldest first, as `kept` below drops from the front.
+  const seen = new Set(
+    rows
+      .map((r) => String(r.rating_key ?? ''))
+      .filter(Boolean)
+      .reverse(),
+  );
   if (!prev) return { seen, events: [] };
   const events = rows
     .filter((r) => r.rating_key !== undefined && !prev.has(String(r.rating_key)))
@@ -325,6 +338,9 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let prev: Map<string, SessionInfo> | undefined;
   let seen: Set<string> | undefined;
   let recentAt = 0;
+  let emptyAt: number | undefined; // when a first answer was empty
+  const recent = new NewestRows<RecentItem>((r) => String(r.rating_key));
+  let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
   let seeded = false;
   let seedDue = 0;
@@ -355,6 +371,8 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       const wantPlays = now >= playsDue;
       const wantRecent = now - recentAt >= RECENT_EVERY_MS;
       if (wantRecent) recentAt = now;
+      const known = seen;
+      const mark = recentRead;
       // Side by side: they share one deadline, so a hanging one must not use up the others' time.
       const [history, today, added] = await Promise.all([
         wantSeed
@@ -366,8 +384,18 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
             )
           : undefined,
         wantRecent
-          ? optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
-              api('get_recently_added', '&count=10'),
+          ? recent.read(
+              async (n) =>
+                objects(
+                  (
+                    await optional<{ response?: { data?: { recently_added?: RecentItem[] } } }>(
+                      api('get_recently_added', `&count=${n}`),
+                    )
+                  )?.response?.data?.recently_added,
+                ),
+              10,
+              known && ((r) => known.has(String(r.rating_key)) || notAfter(addedMs(r), mark)),
+              signal,
             )
           : undefined,
       ]);
@@ -378,9 +406,16 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         if (ok) plays = n;
         playsDue = now + (ok ? PLAYS_EVERY_MS : RETRY_EVERY_MS);
       }
-      const rows = objects(added?.response?.data?.recently_added);
-      if (rows) {
-        const res = recentEvents(seen, rows, cfg.showTitles);
+      added?.commit();
+      // Tautulli answers with an empty list while Plex is down. As a first answer that is no baseline: the whole library
+      // would look new once Plex is back. Only what was added after it is.
+      if (added && !seen && !added.rows.length) emptyAt ??= now;
+      else if (added) {
+        if (!seen && emptyAt !== undefined)
+          seen = new Set(added.rows.filter((r) => notAfter(addedMs(r), emptyAt)).map((r) => String(r.rating_key)));
+        const res = recentEvents(seen, added.fresh, cfg.showTitles);
+        // Empty = Plex is down again, not a library that starts from nothing.
+        if (added.rows.length) recentRead = newestTime(recentRead, added.rows.map(addedMs));
         seen = res.seen;
         for (const e of res.events) emit?.(e);
       }

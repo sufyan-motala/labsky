@@ -4,8 +4,19 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBytes, getJson } from './util.ts';
-import { HourlyGate, digestEvent, digestText, newestOf, toMs } from './digest.ts';
+import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
+import {
+  CATCH_UP_ROWS,
+  HourlyGate,
+  NewestRows,
+  digestEvent,
+  digestText,
+  newestOf,
+  newestTime,
+  notAfter,
+  oldestFirst,
+  toMs,
+} from './digest.ts';
 
 export interface SabQueue {
   status?: string; // Downloading | Idle | Paused | ...
@@ -55,6 +66,9 @@ const FINAL: Record<string, true> = { Completed: true, Failed: true };
 export const completedLastHour = (slots: SabHistorySlot[] = [], now = Date.now()): number =>
   slots.filter((s) => s.status === 'Completed' && (toMs(s.completed, 's') ?? 0) > now - 3600 * 1000).length;
 
+/** Job ids remembered between polls: well over one catch-up page, or removed jobs bring back lines already printed. */
+const SEEN_MAX = 4 * CATCH_UP_ROWS;
+
 /**
  * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: seed the
  * log with the newest few (real completion times). Items still post-processing are not "seen" until they finish.
@@ -81,10 +95,12 @@ export function historyEvents(
       ...(toMs(s.completed, 's') ? { ts: toMs(s.completed, 's') } : {}),
     });
   }
-  // keep ids that scrolled out of the last-5 window too, so they never fire twice; bounded by the window anyway
-  if (seen) for (const id of seen) if (next.size < 50) next.add(id);
+  // keep ids that are no longer listed too: when newer jobs are removed, older ones move back onto the page
+  if (seen) for (const id of seen) if (next.size < SEEN_MAX) next.add(id);
   return { events: seen ? events : newestOf(events), seen: next }; // first poll: seed with the newest few, real times
 }
+
+const PAGE = 20; // history rows per poll
 
 interface SabError {
   status?: boolean;
@@ -96,6 +112,8 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
+  let read: number | undefined; // newest completion time read so far
+  const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
   const gate = new HourlyGate();
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
@@ -107,16 +125,43 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     label: 'SABnzbd',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const soft = softSignal(signal, cfg.intervalMs);
+      const known = seen;
+      const mark = read;
       const [q, h] = await Promise.all([
         getJson<{ queue?: SabQueue } & SabError>(api('queue'), signal, 'sabnzbd'),
-        getJson<{ history?: SabHistory } & SabError>(api('history&limit=20'), signal, 'sabnzbd'),
+        history.read(
+          // Only the catch-up page may be given up on early; without the first one there is no poll.
+          async (n) =>
+            check(
+              await getJson<{ history?: SabHistory } & SabError>(
+                api(`history&limit=${n}`),
+                n === PAGE ? signal : soft,
+                'sabnzbd',
+              ),
+            ).history?.slots ?? undefined,
+          PAGE,
+          // An unfinished job says nothing about the ones listed after it.
+          known && ((s) => FINAL[s.status ?? ''] && (known.has(s.nzo_id) || notAfter(toMs(s.completed, 's'), mark))),
+          signal,
+        ),
       ]);
       const queue = check(q).queue;
       if (!queue) throw new Error('sabnzbd: no queue in response');
-      const slots = check(h).history?.slots;
-      const r = historyEvents(seen, slots, cfg.showNames);
-      for (const e of r.events) emit?.(e);
-      if (gate.due()) {
+      h?.commit();
+      const slots = h?.rows;
+      const r = historyEvents(seen, h?.fresh, cfg.showNames);
+      if (slots) {
+        // SABnzbd dates a job that is still being unpacked as "now": good enough to start from when a first page holds
+        // nothing else, but later it would hide the jobs that finished just before.
+        const finished = slots.filter((s) => FINAL[s.status ?? '']);
+        read = newestTime(
+          read,
+          (mark === undefined && !finished.length ? slots : finished).map((s) => toMs(s.completed, 's')),
+        );
+      }
+      for (const e of oldestFirst(r.events)) emit?.(e);
+      if (slots && gate.due()) {
         const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
       }

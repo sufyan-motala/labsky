@@ -2,7 +2,7 @@
 // Privacy: the wall is public, so titles and people only appear in text when `showTitles` is on.
 import type { Entity, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
-import { newestOf, toMs } from './digest.ts';
+import { CATCH_UP_ROWS, newestOf, toMs } from './digest.ts';
 
 export type ArrApp = 'radarr' | 'sonarr' | 'prowlarr' | 'bazarr' | 'seerr';
 
@@ -206,6 +206,9 @@ export function bazarrTs(r: BazarrHistoryRow): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
+/** Bazarr history keys remembered between polls: two catch-up pages, and as many again as margin. */
+const BAZARR_SEEN_MAX = 4 * CATCH_UP_ROWS;
+
 export function bazarrEvents(
   seen: Set<string> | undefined,
   rows: BazarrHistoryRow[],
@@ -227,14 +230,14 @@ export function bazarrEvents(
   for (const r of rows) {
     if (r.action !== 1 && r.action !== 3) continue;
     const k = bazarrKey(r);
-    if (next.has(k)) continue;
+    const known = next.delete(k); // re-added at the end: a row still listed must never be the one that is forgotten
     next.add(k);
-    fresh.push(line(r));
+    if (!known) fresh.push(line(r));
   }
   // first poll: seed with the newest few (real timestamps); afterwards: whatever is new
   const events = seen ? fresh : newestOf(fresh);
-  // bounded: keep only the newest keys we have seen
-  return { events, seen: new Set([...next].slice(-200)) };
+  // bounded: keep only the keys listed most recently
+  return { events, seen: new Set([...next].slice(-BAZARR_SEEN_MAX)) };
 }
 
 export function seerrEvents(since: number | undefined, rows: SeerrRequest[], showTitles: boolean): NewEvent[] {

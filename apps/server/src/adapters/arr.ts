@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, getJson, softSignal } from './util.ts';
-import { HourlyGate, digestEvent, digestText } from './digest.ts';
+import { HourlyGate, NewestRows, digestEvent, digestText, newestTime, notAfter, oldestFirst } from './digest.ts';
 import {
   type ArrApp,
   type BazarrHistoryRow,
@@ -18,6 +18,8 @@ import {
   type SeerrRequest,
   appId,
   bazarrEvents,
+  bazarrKey,
+  bazarrTs,
   historyCounts,
   historyEvents,
   mapBazarr,
@@ -51,30 +53,53 @@ export function createArrAdapter(c: Cfg): Adapter {
   // per-app "what exists" markers; undefined = first poll for that app (remember, say nothing)
   const since: Partial<Record<ArrApp, number>> = {};
   let bazarrSeen: Set<string> | undefined;
+  const bazarrRead: { movies?: number; episodes?: number } = {}; // newest history time read, per list
+  const histories = {
+    radarr: new NewestRows<HistoryRecord>((r) => r.id),
+    sonarr: new NewestRows<HistoryRecord>((r) => r.id),
+    seerr: new NewestRows<SeerrRequest>((r) => r.id),
+  };
+  const bazarrLists = { movies: new NewestRows(bazarrKey), episodes: new NewestRows(bazarrKey) };
   const last = new Map<ArrApp, Entity>();
   const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
 
-  async function pollApp(app: ArrApp, signal: AbortSignal): Promise<Polled> {
+  // `signal` is the soft one (see poll()); `cut` is the poller's own, which means the whole poll is thrown away.
+  async function pollApp(app: ArrApp, signal: AbortSignal, cut: AbortSignal): Promise<Polled> {
     const a = c[app];
     const g = <T>(path: string) => get<T>(app, a, path, signal);
     switch (app) {
       case 'radarr':
       case 'sonarr': {
         const v3 = '/api/v3';
+        const from = since[app];
+        const titles = !c.showTitles
+          ? ''
+          : app === 'radarr'
+            ? '&includeMovie=true'
+            : '&includeSeries=true&includeEpisode=true';
         const [queue, health, missing, lib, hist] = await Promise.all([
           g<Paged>(`${v3}/queue?pageSize=1`),
           g<HealthItem[]>(`${v3}/health`),
           g<Paged>(`${v3}/wanted/missing?pageSize=1`),
           g<unknown[]>(`${v3}/${app === 'radarr' ? 'movie' : 'series'}`),
-          g<Paged<HistoryRecord>>(
-            `${v3}/history?pageSize=20&sortKey=date&sortDirection=descending${c.showTitles ? (app === 'radarr' ? '&includeMovie=true' : '&includeSeries=true&includeEpisode=true') : ''}`,
+          histories[app].read(
+            async (n) =>
+              (
+                await g<Paged<HistoryRecord>>(
+                  `${v3}/history?pageSize=${n}&sortKey=date&sortDirection=descending${titles}`,
+                )
+              ).records ?? [],
+            20,
+            from === undefined ? undefined : (r) => r.id <= from,
+            cut,
           ),
         ]);
-        const rows = hist.records ?? [];
-        const events = historyEvents(app, since[app], rows, c.showTitles);
-        since[app] = Math.max(since[app] ?? 0, maxId(rows));
+        hist?.commit();
+        const rows = hist?.rows ?? [];
+        const events = historyEvents(app, from, rows, c.showTitles);
+        since[app] = Math.max(from ?? 0, maxId(rows));
         const gate = gates.get(app) ?? gates.set(app, new HourlyGate()).get(app)!;
-        if (gate.due()) {
+        if (hist && gate.due()) {
           const n = historyCounts(rows, Date.now());
           const text = digestText(app, [
             [n.imported, 'imported'],
@@ -93,23 +118,45 @@ export function createArrAdapter(c: Cfg): Adapter {
         return { entity: mapProwlarr(indexers, statuses, health), events: [] };
       }
       case 'bazarr': {
+        const list = (kind: 'movies' | 'episodes') => {
+          const seen = bazarrSeen;
+          const read = bazarrRead[kind];
+          return bazarrLists[kind].read(
+            async (n) =>
+              (await g<{ data?: BazarrHistoryRow[] }>(`/api/${kind}/history?start=0&length=${n}`)).data ?? [],
+            10,
+            seen && ((r) => seen.has(bazarrKey(r)) || notAfter(bazarrTs(r), read)),
+            cut,
+          );
+        };
         const [badges, mh, eh] = await Promise.all([
           g<{ episodes?: number; movies?: number; status?: number }>('/api/badges'),
-          g<{ data?: BazarrHistoryRow[] }>('/api/movies/history?start=0&length=10'),
-          g<{ data?: BazarrHistoryRow[] }>('/api/episodes/history?start=0&length=10'),
+          list('movies'),
+          list('episodes'),
         ]);
-        const r = bazarrEvents(bazarrSeen, [...(mh.data ?? []), ...(eh.data ?? [])], c.showTitles);
+        mh?.commit();
+        eh?.commit();
+        const r = bazarrEvents(bazarrSeen, [...(mh?.fresh ?? []), ...(eh?.fresh ?? [])], c.showTitles);
         bazarrSeen = r.seen;
-        return { entity: mapBazarr(badges), events: r.events };
+        if (mh) bazarrRead.movies = newestTime(bazarrRead.movies, mh.rows.map(bazarrTs));
+        if (eh) bazarrRead.episodes = newestTime(bazarrRead.episodes, eh.rows.map(bazarrTs));
+        return { entity: mapBazarr(badges), events: oldestFirst(r.events) };
       }
       case 'seerr': {
+        const from = since.seerr;
         const [count, reqs] = await Promise.all([
           g<SeerrCount>('/api/v1/request/count'),
-          g<{ results?: SeerrRequest[] }>('/api/v1/request?take=10&sort=added'),
+          histories.seerr.read(
+            async (n) => (await g<{ results?: SeerrRequest[] }>(`/api/v1/request?take=${n}&sort=added`)).results ?? [],
+            10,
+            from === undefined ? undefined : (r) => r.id <= from,
+            cut,
+          ),
         ]);
-        const rows = reqs.results ?? [];
-        const events = seerrEvents(since.seerr, rows, c.showTitles);
-        since.seerr = Math.max(since.seerr ?? 0, maxId(rows));
+        reqs?.commit();
+        const rows = reqs?.rows ?? [];
+        const events = seerrEvents(from, rows, c.showTitles);
+        since.seerr = Math.max(from ?? 0, maxId(rows));
         return { entity: mapSeerr(count), events };
       }
     }
@@ -122,7 +169,7 @@ export function createArrAdapter(c: Cfg): Adapter {
     async poll(signal) {
       // A hanging app must fail before the poller's cut-off, which would discard the other apps' answers too.
       const soft = softSignal(signal, c.intervalMs);
-      const results = await Promise.allSettled(apps.map((n) => pollApp(n, soft)));
+      const results = await Promise.allSettled(apps.map((n) => pollApp(n, soft, signal)));
       const entities: Entity[] = [];
       let failure: unknown;
       results.forEach((r, i) => {
