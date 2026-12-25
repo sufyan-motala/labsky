@@ -15,6 +15,47 @@ export function newestOf<T extends { ts?: number }>(items: T[], max = SEED_MAX):
     .reverse();
 }
 
+/** Rows asked for when the usual short page is not enough. Bounded: the store keeps 200 lines for all sources together. */
+export const CATCH_UP_ROWS = 100;
+
+/**
+ * The newest rows of a history that is listed newest first. Normally one short page. When that page is full and holds
+ * nothing `known`, more may have happened since the last poll than fits on it (polls slow down while nobody watches, a
+ * source can be away for hours): ask once more for a page of CATCH_UP_ROWS. If that fails, the short page has to do.
+ * `known` undefined = first poll: the caller only seeds, so the short page is enough.
+ *
+ * `rows` is the page. `fresh` is what may be new: a long page reaches back past what the first poll saw, so rows that
+ * are merely unseen are not new there, and the `known` ones (which include everything older than the last poll) go.
+ */
+export async function newestRows<T>(
+  page: (rows: number) => Promise<T[] | undefined>,
+  size: number,
+  known: ((row: T) => boolean) | undefined,
+  signal: AbortSignal,
+): Promise<{ rows: T[]; fresh: T[] } | undefined> {
+  const rows = await page(size);
+  if (!rows) return undefined;
+  if (!known || rows.length < size || rows.some(known)) return { rows, fresh: rows };
+  let long: T[] | undefined;
+  try {
+    long = await page(CATCH_UP_ROWS);
+  } catch (err) {
+    // The poll itself was cut off: its result is thrown away, so nothing may be marked as seen.
+    if (signal.aborted) throw err;
+  }
+  // A shorter answer than before is no catch-up (a server that ignores or refuses the size).
+  if (!long || long.length < rows.length) return { rows, fresh: rows };
+  return { rows: long, fresh: long.filter((r) => !known(r)) };
+}
+
+/** The newest of `times` and `mark`: how far a history has been read, in the source's own clock. */
+export const newestTime = (mark: number | undefined, times: (number | undefined)[]): number | undefined =>
+  times.reduce((m, t) => (t !== undefined && (m === undefined || t > m) ? t : m), mark);
+
+/** Lines in the order they happened: the page draws only the tail of a burst. No time = now = last. */
+export const oldestFirst = (events: NewEvent[]): NewEvent[] =>
+  events.toSorted((a, b) => (a.ts ?? Number.MAX_VALUE) - (b.ts ?? Number.MAX_VALUE));
+
 /** ISO string / unix seconds -> ms epoch; undefined when it is not a usable time. */
 export function toMs(v: string | number | null | undefined, unit: 's' | 'ms' = 'ms'): number | undefined {
   if (v === null || v === undefined || v === '') return undefined;

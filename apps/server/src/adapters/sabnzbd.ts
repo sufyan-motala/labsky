@@ -4,8 +4,8 @@ import type { Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
-import { baseUrl, fmtBytes, getJson } from './util.ts';
-import { HourlyGate, digestEvent, digestText, newestOf, toMs } from './digest.ts';
+import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
+import { HourlyGate, digestEvent, digestText, newestOf, newestRows, newestTime, oldestFirst, toMs } from './digest.ts';
 
 export interface SabQueue {
   status?: string; // Downloading | Idle | Paused | ...
@@ -86,6 +86,8 @@ export function historyEvents(
   return { events: seen ? events : newestOf(events), seen: next }; // first poll: seed with the newest few, real times
 }
 
+const PAGE = 20; // history rows per poll
+
 interface SabError {
   status?: boolean;
   error?: string;
@@ -96,6 +98,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     `${baseUrl(cfg.url)}/api?mode=${mode}&output=json&apikey=${encodeURIComponent(cfg.apiKey)}`;
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
+  let read: number | undefined; // newest completion time read so far
   const gate = new HourlyGate();
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
@@ -107,15 +110,35 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     label: 'SABnzbd',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
+      const soft = softSignal(signal, cfg.intervalMs);
+      const known = seen;
+      const mark = read;
       const [q, h] = await Promise.all([
         getJson<{ queue?: SabQueue } & SabError>(api('queue'), signal, 'sabnzbd'),
-        getJson<{ history?: SabHistory } & SabError>(api('history&limit=20'), signal, 'sabnzbd'),
+        newestRows(
+          // Only the catch-up page may be given up on early; without the first one there is no poll.
+          async (n) =>
+            check(
+              await getJson<{ history?: SabHistory } & SabError>(
+                api(`history&limit=${n}`),
+                n === PAGE ? signal : soft,
+                'sabnzbd',
+              ),
+            ).history?.slots ?? undefined,
+          PAGE,
+          known && ((s) => known.has(s.nzo_id) || (mark !== undefined && (toMs(s.completed, 's') ?? mark) < mark)),
+          signal,
+        ),
       ]);
       const queue = check(q).queue;
       if (!queue) throw new Error('sabnzbd: no queue in response');
-      const slots = check(h).history?.slots;
-      const r = historyEvents(seen, slots, cfg.showNames);
-      for (const e of r.events) emit?.(e);
+      const slots = h?.rows;
+      const r = historyEvents(seen, h?.fresh, cfg.showNames);
+      read = newestTime(
+        read,
+        (slots ?? []).map((s) => toMs(s.completed, 's')),
+      );
+      for (const e of oldestFirst(r.events)) emit?.(e);
       if (gate.due()) {
         const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
