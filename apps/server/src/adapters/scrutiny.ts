@@ -48,12 +48,28 @@ function failure(flags: number | undefined): string | undefined {
 
 export const diskId = (wwn: string) => `scrutiny:disk/${wwn.toLowerCase()}`;
 
+/**
+ * The drives in an answer. Since 0.4 Scrutiny always sends a `summary` object (`{}` without drives) whose entries all
+ * carry a `device.wwn` string (maybe ''). An answer with none of that is not Scrutiny's summary, and must not read as
+ * "no drives, all fine"; a single bad entry costs only itself, so it cannot hide another drive failing.
+ */
+function summaryEntries(answer: ScrutinySummary | null) {
+  if (answer?.success === false) throw new Error('scrutiny: API returned success=false');
+  const summary = answer?.data?.summary;
+  if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
+    throw new Error('scrutiny: unexpected response shape');
+  }
+  const all = Object.values(summary);
+  const entries = all.filter((e) => typeof e?.device?.wwn === 'string');
+  if (all.length && !entries.length) throw new Error('scrutiny: unexpected response shape');
+  return entries;
+}
+
 /** `defaultHost` (SCRUTINY_HOST) places drives whose collector sent no host id; empty = they float free. */
 export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Entity[] {
-  if (summary.success === false) throw new Error('scrutiny: API returned success=false');
   const out: Entity[] = [];
-  for (const { device: d, smart } of Object.values(summary.data?.summary ?? {})) {
-    if (!d?.wwn || d.archived) continue;
+  for (const { device: d, smart } of summaryEntries(summary)) {
+    if (!d.wwn || d.archived) continue;
     const host = d.host_id || defaultHost;
     const metrics: Record<string, number> = {};
     if (typeof smart?.temp === 'number' && smart.temp > 0) metrics.temp = smart.temp;
