@@ -78,7 +78,7 @@ type Entry = ReturnType<typeof summaryEntries>[number];
  * drives given the same id or key would become one body, hiding a failing drive behind a healthy one.
  * `aka` holds the names that stay with a drive when its id changes because another one with its WWN came or went.
  */
-function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[]; aka: string[] }[] {
+function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[]; aka: string[]; serial: string }[] {
   const at = (e: Entry) => Date.parse(e.smart?.collector_date ?? '') || 0;
   // Of two readings equally old, a failure is the one to show.
   const newer = (a: Entry, b: Entry) =>
@@ -102,7 +102,7 @@ function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[];
     const ownSerial = serial && (rivals.length === 1 || (wwn && rivals.filter((o) => o.wwn).length === 1));
     const id = ownWwn ? wwn : uuid || [wwn, serial].filter(Boolean).join('/');
     const keys = [ownWwn && wwn, ownSerial && serial].filter(Boolean).map((k) => `disk:${k}`); // Unraid: serials only
-    return id ? [{ entry, id, keys, aka: [uuid, same].filter(Boolean) }] : [];
+    return id ? [{ entry, id, keys, aka: [uuid, same].filter(Boolean), serial }] : [];
   });
 }
 
@@ -111,9 +111,9 @@ export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Enti
   return mapDrives(summary, defaultHost).map((d) => d.disk);
 }
 
-function mapDrives(summary: ScrutinySummary, defaultHost: string): { disk: Entity; aka: string[] }[] {
-  const out: { disk: Entity; aka: string[] }[] = [];
-  for (const { entry, id, keys, aka } of identify(summaryEntries(summary))) {
+function mapDrives(summary: ScrutinySummary, defaultHost: string): { disk: Entity; aka: string[]; serial: string }[] {
+  const out: { disk: Entity; aka: string[]; serial: string }[] = [];
+  for (const { entry, id, keys, aka, serial } of identify(summaryEntries(summary))) {
     const { device: d, smart } = entry;
     const host = d.host_id || defaultHost;
     const metrics: Record<string, number> = {};
@@ -135,7 +135,7 @@ function mapDrives(summary: ScrutinySummary, defaultHost: string): { disk: Entit
       detail: [d.model_name, d.capacity && fmtBytes(d.capacity, 1000), kind, why].filter(Boolean).join(' · '),
     };
     if (host) e.parent = `key:${hostKey(host)}`;
-    out.push({ disk: e, aka });
+    out.push({ disk: e, aka, serial });
   }
   return out.sort((a, b) => a.disk.id.localeCompare(b.disk.id));
 }
@@ -160,7 +160,7 @@ export function diskEvents(prev: Map<string, Status> | undefined, disks: Entity[
 export function scrutinyAdapter(cfg: Config['scrutiny']): Adapter {
   const url = `${baseUrl(cfg.url)}/api/summary`;
   let emit: ((e: NewEvent) => void) | null = null;
-  let prev: Map<string, Status> | undefined; // by id and by every `aka`
+  let prev: Map<string, { status: Status; serial: string }> | undefined; // by id and by every `aka`
   return {
     id: 'scrutiny',
     label: 'Scrutiny',
@@ -170,13 +170,20 @@ export function scrutinyAdapter(cfg: Config['scrutiny']): Adapter {
       const entities = drives.map((d) => d.disk);
       if (prev) {
         const was = new Map<string, Status>(); // the last statuses, by the ids of this poll
-        for (const { disk, aka } of drives) {
-          const status = [...aka, disk.id].map((k) => prev!.get(k)).find((s) => s !== undefined);
-          if (status) was.set(disk.id, status);
+        for (const { disk, aka, serial } of drives) {
+          // An id can pass to another drive (same WWN): a status read under another serial is not this drive's.
+          const last = [...aka, disk.id]
+            .map((k) => prev!.get(k))
+            .find((p) => p && (!p.serial || !serial || p.serial === serial));
+          if (last) was.set(disk.id, last.status);
         }
         for (const e of diskEvents(was, entities)) emit?.(e);
       }
-      prev = new Map(drives.flatMap(({ disk, aka }) => [disk.id, ...aka].map((k) => [k, disk.status] as const)));
+      prev = new Map(
+        drives.flatMap(({ disk, aka, serial }) =>
+          [disk.id, ...aka].map((k) => [k, { status: disk.status, serial }] as const),
+        ),
+      );
       return { entities };
     },
     start(e) {
