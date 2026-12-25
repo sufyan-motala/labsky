@@ -26,8 +26,14 @@ const CATCH_UP_TRIES = 3;
  * When that page is full and even its oldest row is not `known`, more may have happened since the last poll than fits
  * on it (polls slow down while nobody watches, a source can be away for hours): ask for CATCH_UP_ROWS as well.
  */
-export class NewestRows {
+export class NewestRows<T> {
   private failed = 0; // polls in a row that needed the long page and did not get it
+  private held: T[] = []; // the short pages of those polls: their rows may have moved off the page, or been deleted, since
+  private key: (row: T) => unknown;
+
+  constructor(key: (row: T) => unknown) {
+    this.key = key;
+  }
 
   /**
    * `known` undefined = first poll: the caller only seeds, so the short page is enough. `rows` is the page. `fresh` is
@@ -36,7 +42,7 @@ export class NewestRows {
    *
    * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
    */
-  async read<T>(
+  async read(
     page: (rows: number) => Promise<T[] | undefined>,
     size: number,
     known: ((row: T) => boolean) | undefined,
@@ -45,10 +51,7 @@ export class NewestRows {
     const rows = await page(size);
     if (!rows) return undefined;
     // The oldest row decides, not any row: one known item can stay on top for good (Plex dates some in the future).
-    if (!known || rows.length < size || known(rows[rows.length - 1])) {
-      this.failed = 0;
-      return { rows, fresh: rows };
-    }
+    if (!known || rows.length < size || known(rows[rows.length - 1])) return this.done(rows, rows);
     let long: T[] | undefined;
     try {
       long = await page(CATCH_UP_ROWS);
@@ -57,13 +60,27 @@ export class NewestRows {
       if (signal.aborted) throw err;
     }
     // Shorter than the short page = not a usable answer either.
-    if (!long || long.length < rows.length) {
-      if (++this.failed < CATCH_UP_TRIES) return undefined;
-      this.failed = 0;
-      return { rows, fresh: rows };
-    }
+    if (long && long.length >= rows.length)
+      return this.done(
+        long,
+        long.filter((r, i) => i < size || !known(r)),
+      );
+    if (++this.failed >= CATCH_UP_TRIES) return this.done(rows, rows);
+    this.held = this.withHeld(rows);
+    return undefined;
+  }
+
+  private done(rows: T[], fresh: T[]): { rows: T[]; fresh: T[] } {
+    const res = { rows: this.withHeld(rows), fresh: this.withHeld(fresh) };
     this.failed = 0;
-    return { rows: long, fresh: long.filter((r, i) => i < size || !known(r)) };
+    this.held = [];
+    return res;
+  }
+
+  private withHeld(rows: T[]): T[] {
+    if (!this.held.length) return rows;
+    const keys = new Set(rows.map(this.key));
+    return [...rows, ...this.held.filter((r) => !keys.has(this.key(r)))];
   }
 }
 

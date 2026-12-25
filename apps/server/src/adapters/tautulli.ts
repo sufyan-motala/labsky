@@ -339,7 +339,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let seen: Set<string> | undefined;
   let recentAt = 0;
   let emptyAt: number | undefined; // when a first answer was empty
-  const recent = new NewestRows();
+  const recent = new NewestRows<RecentItem>((r) => String(r.rating_key));
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
   let seeded = false;
@@ -413,7 +413,8 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         if (!seen && emptyAt !== undefined)
           seen = new Set(added.rows.filter((r) => notAfter(addedMs(r), emptyAt)).map((r) => String(r.rating_key)));
         const res = recentEvents(seen, added.fresh, cfg.showTitles);
-        recentRead = newestTime(recentRead, added.rows.map(addedMs));
+        // Empty = Plex is down again, not a library that starts from nothing.
+        if (added.rows.length) recentRead = newestTime(recentRead, added.rows.map(addedMs));
         seen = res.seen;
         for (const e of res.events) emit?.(e);
       }

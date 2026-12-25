@@ -252,6 +252,42 @@ for (const [name, s] of Object.entries(SOURCES)) {
   });
 }
 
+for (const [name, s] of Object.entries(SOURCES)) {
+  test(`${name}: while the long page keeps failing, no short page goes unprinted`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.refuse((size) => size > s.short);
+    const got: number[] = [];
+    for (let i = 1; i <= 6; i++) {
+      w.add(s.short, i * 2 * MIN, MIN);
+      got.push(...(await w.poll(i * 2 * MIN)));
+    }
+    assert.deepEqual(got, range(151, 150 + 6 * s.short));
+  });
+
+  test(`${name}: rows deleted while the long page fails still print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.add(s.short, 2 * MIN, MIN);
+    w.refuse((size) => size > s.short);
+    assert.deepEqual(await w.poll(2 * MIN), []);
+    w.drop((r) => r.n <= 150);
+    assert.deepEqual(await w.poll(4 * MIN), range(151, 150 + s.short));
+  });
+}
+
+test('tautulli: Plex going down later does not make the library new', async (t) => {
+  const w = setup(t, SOURCES.tautulli);
+  w.add(10, 24 * 60 * MIN, MIN); // the whole first page is dated in the future: no usable date
+  await w.poll(0);
+  w.blank(() => true);
+  await w.poll(2 * MIN);
+  w.blank(() => false);
+  w.drop((r) => r.n <= 150);
+  await w.poll(4 * MIN);
+  assert.ok(w.texts().length <= 10, 'no more than the short page');
+});
+
 for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
   // These know rows by key only, so older rows moving up into the page are the risk.
   test(`${name}: when every remembered row is deleted, the long page is not asked for`, async (t) => {
@@ -480,7 +516,7 @@ test('NewestRows: a poll that was cut off throws instead of settling for the sho
     throw new Error('timed out');
   };
   await assert.rejects(
-    new NewestRows().read(page, 2, () => false, ctl.signal),
+    new NewestRows<number>((n) => n).read(page, 2, () => false, ctl.signal),
     /timed out/,
   );
 });
@@ -488,7 +524,7 @@ test('NewestRows: a poll that was cut off throws instead of settling for the sho
 test('NewestRows: the long page never offers less than the short one would have', async () => {
   const page = async (n: number) => range(1, 200).slice(0, n);
   // 1 and 2 cannot be told from old rows, but the short page would have offered them as well.
-  const r = await new NewestRows().read(page, 3, (n) => n !== 3, new AbortController().signal);
+  const r = await new NewestRows<number>((n) => n).read(page, 3, (n) => n !== 3, new AbortController().signal);
   assert.deepEqual(r?.fresh, [1, 2, 3]);
 });
 

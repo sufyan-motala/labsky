@@ -54,8 +54,12 @@ export function createArrAdapter(c: Cfg): Adapter {
   const since: Partial<Record<ArrApp, number>> = {};
   let bazarrSeen: Set<string> | undefined;
   const bazarrRead: { movies?: number; episodes?: number } = {}; // newest history time read, per list
-  const histories = { radarr: new NewestRows(), sonarr: new NewestRows(), seerr: new NewestRows() };
-  const bazarrLists = { movies: new NewestRows(), episodes: new NewestRows() };
+  const histories = {
+    radarr: new NewestRows<HistoryRecord>((r) => r.id),
+    sonarr: new NewestRows<HistoryRecord>((r) => r.id),
+    seerr: new NewestRows<SeerrRequest>((r) => r.id),
+  };
+  const bazarrLists = { movies: new NewestRows(bazarrKey), episodes: new NewestRows(bazarrKey) };
   const last = new Map<ArrApp, Entity>();
   const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
 

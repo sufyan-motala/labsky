@@ -109,7 +109,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
   let read: number | undefined; // newest completion time read so far
-  const history = new NewestRows();
+  const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
   const gate = new HourlyGate();
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
