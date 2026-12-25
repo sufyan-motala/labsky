@@ -187,12 +187,12 @@ test('scrutiny: drives that share ids in part all stay visible', () => {
   );
   assert.deepEqual(
     shown(
-      { scrutiny_uuid: 'u1', wwn: '0xaa', serial_number: 'S1', device_status: 1 },
-      { scrutiny_uuid: 'u2', wwn: '0xaa', serial_number: 'S1' },
+      { scrutiny_uuid: 'u1', wwn: '0xaa', serial_number: 'S1' },
+      { scrutiny_uuid: 'u2', wwn: '0xaa', serial_number: 'S1', device_status: 1 },
       { scrutiny_uuid: 'u3', wwn: '0xaa', serial_number: 'S2' },
     ),
     [
-      ['scrutiny:disk/u2', 'ok', ['disk:s1']],
+      ['scrutiny:disk/u2', 'crit', ['disk:s1']],
       ['scrutiny:disk/u3', 'ok', ['disk:s2']],
     ],
     'one listed twice next to another with its WWN',
@@ -211,4 +211,13 @@ test('scrutiny: readings of a deleted drive (all-zero uuid) are not a drive, and
   const odd = { wwn: '', serial_number: 7, scrutiny_uuid: 9 } as unknown as ScrutinyDevice;
   const deleted = { scrutiny_uuid: '00000000-0000-0000-0000-000000000000' };
   assert.deepEqual(mapScrutiny(answer(deleted, odd), ''), []);
+});
+
+test('scrutiny: placeholder ids and equal reading times do not hide a failing drive', () => {
+  const ids = { wwn: '0x01', serial_number: '0000' };
+  const statuses = (...devices: Partial<ScrutinyDevice>[]) =>
+    mapScrutiny(answer(...devices.map((d, i) => ({ ...ids, scrutiny_uuid: `u${i}`, ...d }))), '').map((e) => e.status);
+  assert.deepEqual(statuses({ capacity: 1e12, device_status: 1 }, { capacity: 2e12 }), ['crit', 'ok']);
+  assert.deepEqual(statuses({ device_status: 1 }, {}), ['crit']);
+  assert.deepEqual(statuses({}, { device_status: 1 }), ['crit']);
 });

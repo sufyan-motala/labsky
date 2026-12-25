@@ -79,16 +79,19 @@ type Entry = ReturnType<typeof summaryEntries>[number];
  */
 function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[] }[] {
   const at = (e: Entry) => Date.parse(e.smart?.collector_date ?? '') || 0;
+  // Of two readings equally old, a failure is the one to show.
+  const newer = (a: Entry, b: Entry) =>
+    at(a) === at(b) ? failure(a.device.device_status) !== undefined : at(a) > at(b);
   const drives = new Map<string, { entry: Entry; wwn: string; serial: string; uuid: string }>();
   for (const [i, entry] of entries.entries()) {
     const d = entry.device;
     if (d.archived) continue;
     const drive = { entry, wwn: lower(d.wwn), serial: lower(d.serial_number), uuid: lower(d.scrutiny_uuid) };
     if (drive.uuid === NO_UUID) drive.uuid = '';
-    // The same WWN and serial twice is one drive (its uuid also changes with the model name): the newest reading wins.
-    const same = drive.wwn && drive.serial ? `${drive.wwn} ${drive.serial}` : `#${i}`;
+    // The same WWN, serial and size twice is one drive (its uuid also changes with the model name): the newest wins.
+    const same = drive.wwn && drive.serial ? `${drive.wwn} ${drive.serial} ${d.capacity}` : `#${i}`;
     const twin = drives.get(same);
-    if (!twin || at(twin.entry) <= at(entry)) drives.set(same, drive);
+    if (!twin || newer(entry, twin.entry)) drives.set(same, drive);
   }
   const all = [...drives.values()];
   return all.flatMap(({ entry, wwn, serial, uuid }) => {
