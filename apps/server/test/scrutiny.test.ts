@@ -173,3 +173,42 @@ test('scrutiny: one drive listed twice shows its newest reading; an archived twi
     ],
   );
 });
+
+test('scrutiny: drives that share ids in part all stay visible', () => {
+  const shown = (...devices: Partial<ScrutinyDevice>[]) =>
+    mapScrutiny(answer(...devices), '').map((e) => [e.id, e.status, e.keys]);
+  assert.deepEqual(
+    shown({ wwn: '0xaa', serial_number: 'S1' }, { wwn: '0xaa', device_status: 1 }),
+    [
+      ['scrutiny:disk/0xaa', 'crit', []],
+      ['scrutiny:disk/0xaa/s1', 'ok', ['disk:s1']],
+    ],
+    'no uuid, one without a serial',
+  );
+  assert.deepEqual(
+    shown(
+      { scrutiny_uuid: 'u1', wwn: '0xaa', serial_number: 'S1', device_status: 1 },
+      { scrutiny_uuid: 'u2', wwn: '0xaa', serial_number: 'S1' },
+      { scrutiny_uuid: 'u3', wwn: '0xaa', serial_number: 'S2' },
+    ),
+    [
+      ['scrutiny:disk/u2', 'ok', ['disk:s1']],
+      ['scrutiny:disk/u3', 'ok', ['disk:s2']],
+    ],
+    'one listed twice next to another with its WWN',
+  );
+  assert.deepEqual(
+    shown({ scrutiny_uuid: 'u1', wwn: '0xaa', serial_number: 'S1' }, { scrutiny_uuid: 'u2', serial_number: 'S1' }),
+    [
+      ['scrutiny:disk/0xaa', 'ok', ['disk:0xaa', 'disk:s1']],
+      ['scrutiny:disk/u2', 'ok', []],
+    ],
+    'a listing without a WWN does not take the serial from the one with',
+  );
+});
+
+test('scrutiny: readings of a deleted drive (all-zero uuid) are not a drive, and odd types do not throw', () => {
+  const odd = { wwn: '', serial_number: 7, scrutiny_uuid: 9 } as unknown as ScrutinyDevice;
+  const deleted = { scrutiny_uuid: '00000000-0000-0000-0000-000000000000' };
+  assert.deepEqual(mapScrutiny(answer(deleted, odd), ''), []);
+});
