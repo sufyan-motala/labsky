@@ -202,3 +202,38 @@ test('scrutiny spec: of two drives sharing a WWN, one starting to fail prints on
     answer({ wwn: '0xaa', serial_number: 'S1', device_status }, { wwn: '0xaa', serial_number: 'S2' });
   assert.deepEqual(await polls(t, [pair(0), pair(1), pair(1)]), [[], ['crit'], []]);
 });
+
+test('scrutiny spec: a drive that starts or stops failing is announced when a drive sharing its WWN comes or goes', async (t) => {
+  const drive = (serial_number: string, device_status = 0, more = {}): Listing => ({
+    wwn: '0xaa',
+    serial_number,
+    scrutiny_uuid: `uuid-${serial_number}`,
+    device_status,
+    ...more,
+  });
+  const noUuid = { scrutiny_uuid: undefined };
+  const cases: [string, Listing[], Listing[], string[]][] = [
+    ['appears', [drive('S1')], [drive('S1', 1), drive('S2')], ['crit']],
+    ['vanishes', [drive('S1'), drive('S2')], [drive('S1', 1)], ['crit']],
+    ['is archived', [drive('S1'), drive('S2')], [drive('S1', 1), drive('S2', 0, { archived: true })], ['crit']],
+    ['appears, recovering', [drive('S1', 1)], [drive('S1'), drive('S2')], ['info']],
+    ['appears, renamed', [drive('S1')], [drive('S1', 1, { scrutiny_uuid: 'other' }), drive('S2')], ['crit']],
+    ['vanishes, no uuids', [drive('S1', 0, noUuid), drive('S2', 0, noUuid)], [drive('S1', 1, noUuid)], ['crit']],
+    ['vanishes, no serial', [drive('', 0), drive('S2')], [drive('', 1)], ['crit']],
+    ['appears, still failing', [drive('S1', 1)], [drive('S1', 1), drive('S2')], []],
+    ['was failing and vanishes', [drive('S1'), drive('S2', 1)], [drive('S1')], []],
+    ['appears already failing', [drive('S1')], [drive('S1'), drive('S2', 1)], []],
+  ];
+  for (const [name, before, after, expected] of cases) {
+    const events = await polls(t, [answer(...before), answer(...after), answer(...after)]);
+    assert.deepEqual(events, [[], expected, []], name);
+  }
+});
+
+test('scrutiny spec: the same ids on two hosts are two drives, so the newer one does not hide a failure', () => {
+  const ids = { wwn: '0x01', serial_number: '0000', capacity: 1e12 };
+  const old: Listing = { ...ids, scrutiny_uuid: 'u1', host_id: 'a', device_status: 1, date: OLD };
+  const fresh: Listing = { ...ids, scrutiny_uuid: 'u2', host_id: 'b' };
+  assert.deepEqual(statuses(shown(map(old, fresh))), ['crit', 'ok']);
+  assert.deepEqual(statuses(shown(map(fresh, old))), ['crit', 'ok']);
+});

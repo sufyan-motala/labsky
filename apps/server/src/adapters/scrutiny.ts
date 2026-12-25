@@ -76,39 +76,44 @@ type Entry = ReturnType<typeof summaryEntries>[number];
 /**
  * The drives to show, each with its id and stitching keys. Neither WWNs nor serials (USB docks) are unique, and two
  * drives given the same id or key would become one body, hiding a failing drive behind a healthy one.
+ * `aka` holds the names that stay with a drive when its id changes because another one with its WWN came or went.
  */
-function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[] }[] {
+function identify(entries: Entry[]): { entry: Entry; id: string; keys: string[]; aka: string[] }[] {
   const at = (e: Entry) => Date.parse(e.smart?.collector_date ?? '') || 0;
   // Of two readings equally old, a failure is the one to show.
   const newer = (a: Entry, b: Entry) =>
     at(a) === at(b) ? failure(a.device.device_status) !== undefined : at(a) > at(b);
-  const drives = new Map<string, { entry: Entry; wwn: string; serial: string; uuid: string }>();
+  const drives = new Map<string, { entry: Entry; wwn: string; serial: string; uuid: string; same: string }>();
   for (const [i, entry] of entries.entries()) {
     const d = entry.device;
     if (d.archived) continue;
-    const drive = { entry, wwn: lower(d.wwn), serial: lower(d.serial_number), uuid: lower(d.scrutiny_uuid) };
-    if (drive.uuid === NO_UUID) drive.uuid = '';
-    // The same WWN, serial and size twice is one drive (its uuid also changes with the model name): the newest wins.
-    const same = drive.wwn && drive.serial ? `${drive.wwn} ${drive.serial} ${d.capacity}` : `#${i}`;
-    const twin = drives.get(same);
-    if (!twin || newer(entry, twin.entry)) drives.set(same, drive);
+    const [wwn, serial, uuid] = [lower(d.wwn), lower(d.serial_number), lower(d.scrutiny_uuid)];
+    // The same WWN, serial, size and host twice is one drive (its uuid also changes with the model name): the newest wins.
+    const same = wwn && serial ? `${wwn} ${serial} ${d.capacity} ${lower(d.host_id)}` : '';
+    const twin = drives.get(same || `#${i}`);
+    if (twin && !newer(entry, twin.entry)) continue;
+    drives.set(same || `#${i}`, { entry, wwn, serial, uuid: uuid === NO_UUID ? '' : uuid, same });
   }
   const all = [...drives.values()];
-  return all.flatMap(({ entry, wwn, serial, uuid }) => {
+  return all.flatMap(({ entry, wwn, serial, uuid, same }) => {
     const ownWwn = wwn && all.filter((o) => o.wwn === wwn).length === 1;
     // Another listing without a WWN may be this drive seen through a USB adapter, so it doesn't take the serial away.
     const rivals = all.filter((o) => o.serial === serial);
     const ownSerial = serial && (rivals.length === 1 || (wwn && rivals.filter((o) => o.wwn).length === 1));
     const id = ownWwn ? wwn : uuid || [wwn, serial].filter(Boolean).join('/');
     const keys = [ownWwn && wwn, ownSerial && serial].filter(Boolean).map((k) => `disk:${k}`); // Unraid: serials only
-    return id ? [{ entry, id, keys }] : [];
+    return id ? [{ entry, id, keys, aka: [uuid, same].filter(Boolean) }] : [];
   });
 }
 
 /** `defaultHost` (SCRUTINY_HOST) places drives whose collector sent no host id; empty = they float free. */
 export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Entity[] {
-  const out: Entity[] = [];
-  for (const { entry, id, keys } of identify(summaryEntries(summary))) {
+  return mapDrives(summary, defaultHost).map((d) => d.disk);
+}
+
+function mapDrives(summary: ScrutinySummary, defaultHost: string): { disk: Entity; aka: string[] }[] {
+  const out: { disk: Entity; aka: string[] }[] = [];
+  for (const { entry, id, keys, aka } of identify(summaryEntries(summary))) {
     const { device: d, smart } = entry;
     const host = d.host_id || defaultHost;
     const metrics: Record<string, number> = {};
@@ -130,9 +135,9 @@ export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Enti
       detail: [d.model_name, d.capacity && fmtBytes(d.capacity, 1000), kind, why].filter(Boolean).join(' · '),
     };
     if (host) e.parent = `key:${hostKey(host)}`;
-    out.push(e);
+    out.push({ disk: e, aka });
   }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return out.sort((a, b) => a.disk.id.localeCompare(b.disk.id));
 }
 
 /** Lines for drives that started or stopped failing since the last poll. `prev` undefined = first poll. */
@@ -155,15 +160,23 @@ export function diskEvents(prev: Map<string, Status> | undefined, disks: Entity[
 export function scrutinyAdapter(cfg: Config['scrutiny']): Adapter {
   const url = `${baseUrl(cfg.url)}/api/summary`;
   let emit: ((e: NewEvent) => void) | null = null;
-  let prev: Map<string, Status> | undefined;
+  let prev: Map<string, Status> | undefined; // by id and by every `aka`
   return {
     id: 'scrutiny',
     label: 'Scrutiny',
     intervalMs: cfg.intervalMs,
     async poll(signal) {
-      const entities = mapScrutiny(await getJson<ScrutinySummary>(url, signal, 'scrutiny'), cfg.host);
-      for (const e of diskEvents(prev, entities)) emit?.(e);
-      prev = new Map(entities.map((e) => [e.id, e.status]));
+      const drives = mapDrives(await getJson<ScrutinySummary>(url, signal, 'scrutiny'), cfg.host);
+      const entities = drives.map((d) => d.disk);
+      if (prev) {
+        const was = new Map<string, Status>(); // the last statuses, by the ids of this poll
+        for (const { disk, aka } of drives) {
+          const status = [...aka, disk.id].map((k) => prev!.get(k)).find((s) => s !== undefined);
+          if (status) was.set(disk.id, status);
+        }
+        for (const e of diskEvents(was, entities)) emit?.(e);
+      }
+      prev = new Map(drives.flatMap(({ disk, aka }) => [disk.id, ...aka].map((k) => [k, disk.status] as const)));
       return { entities };
     },
     start(e) {
