@@ -7,11 +7,13 @@ import { hostKey } from './keys.ts';
 import { baseUrl, fmtBytes, getJson } from './util.ts';
 
 export interface ScrutinyDevice {
-  wwn: string;
+  scrutiny_uuid?: string; // since 0.9: made from model + serial + WWN, the only thing Scrutiny keeps unique
+  wwn: string; // '' for many NVMe, SCSI and virtual drives; a few models share one
   serial_number?: string;
   device_name?: string;
   model_name?: string;
-  label?: string; // set by the user in the Scrutiny UI
+  label?: string;
+  friendly_name?: string; // since 0.10: set by the user in the Scrutiny UI
   host_id?: string; // the collector's --host-id, often empty
   capacity?: number;
   rotational_speed?: number;
@@ -46,7 +48,7 @@ function failure(flags: number | undefined): string | undefined {
   return undefined;
 }
 
-export const diskId = (wwn: string) => `scrutiny:disk/${wwn.toLowerCase()}`;
+export const diskId = (key: string) => `scrutiny:disk/${key.toLowerCase()}`;
 
 /**
  * The drives in an answer. Since 0.4 Scrutiny always sends a `summary` object (`{}` without drives) whose entries all
@@ -65,11 +67,40 @@ function summaryEntries(answer: ScrutinySummary | null) {
   return entries;
 }
 
+/**
+ * Which WWNs and serials name exactly one drive. One shared by two drives would give both the same body, hiding a
+ * failing drive behind a healthy one. The same WWN and serial twice is one drive that Scrutiny lists twice (its uuid
+ * also changes with the model name), so that does not count as shared.
+ */
+function uniqueIds(devices: ScrutinyDevice[]) {
+  const unique = (of: (d: ScrutinyDevice) => string, other: (d: ScrutinyDevice) => string) => {
+    const seen = new Map<string, Set<string>>();
+    for (const d of devices) {
+      const id = of(d);
+      if (id) seen.set(id, (seen.get(id) ?? new Set()).add(other(d) || d.scrutiny_uuid || ''));
+    }
+    return (d: ScrutinyDevice) => (seen.get(of(d))?.size === 1 ? of(d) : undefined);
+  };
+  const wwn = (d: ScrutinyDevice) => d.wwn.toLowerCase();
+  const serial = (d: ScrutinyDevice) => d.serial_number?.toLowerCase() ?? '';
+  return { wwn: unique(wwn, serial), serial: unique(serial, wwn) };
+}
+
 /** `defaultHost` (SCRUTINY_HOST) places drives whose collector sent no host id; empty = they float free. */
 export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Entity[] {
-  const out: Entity[] = [];
-  for (const { device: d, smart } of summaryEntries(summary)) {
-    if (!d.wwn || d.archived) continue;
+  const out = new Map<string, Entity>();
+  // Oldest reading first, so the newest wins when Scrutiny lists one drive twice.
+  const entries = summaryEntries(summary)
+    .filter((e) => !e.device.archived)
+    .sort(
+      (a, b) => (Date.parse(a.smart?.collector_date ?? '') || 0) - (Date.parse(b.smart?.collector_date ?? '') || 0),
+    );
+  const unique = uniqueIds(entries.map((e) => e.device));
+  for (const { device: d, smart } of entries) {
+    const wwn = unique.wwn(d);
+    const serial = unique.serial(d);
+    const id = wwn ?? (d.scrutiny_uuid || serial);
+    if (!id) continue;
     const host = d.host_id || defaultHost;
     const metrics: Record<string, number> = {};
     if (typeof smart?.temp === 'number' && smart.temp > 0) metrics.temp = smart.temp;
@@ -78,21 +109,21 @@ export function mapScrutiny(summary: ScrutinySummary, defaultHost: string): Enti
     const kind = d.device_protocol === 'NVMe' ? 'NVMe' : d.rotational_speed ? `${d.rotational_speed} rpm` : 'SSD';
     const why = failure(d.device_status);
     const e: Entity = {
-      id: diskId(d.wwn),
+      id: diskId(id),
       kind: 'disk',
-      label: d.label || d.device_name || d.model_name || d.wwn,
+      label: d.friendly_name || d.label || d.device_name || d.model_name || id,
       // never collected yet: we cannot call it healthy
       status: smart?.collector_date ? scrutinyStatus(d.device_status) : why ? 'crit' : 'unknown',
       source: 'scrutiny',
-      keys: [`disk:${d.wwn.toLowerCase()}`, ...(d.serial_number ? [`disk:${d.serial_number.toLowerCase()}`] : [])], // Unraid exposes serials, not WWNs
+      keys: [wwn, serial].filter(Boolean).map((k) => `disk:${k}`), // Unraid exposes serials, not WWNs
       category: 'storage',
       metrics,
       detail: [d.model_name, d.capacity && fmtBytes(d.capacity, 1000), kind, why].filter(Boolean).join(' · '),
     };
     if (host) e.parent = `key:${hostKey(host)}`;
-    out.push(e);
+    out.set(e.id, e);
   }
-  return out.sort((a, b) => a.id.localeCompare(b.id));
+  return [...out.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 /** Lines for drives that started or stopped failing since the last poll. `prev` undefined = first poll. */

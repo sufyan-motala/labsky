@@ -2,7 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Entity } from '@labsky/model';
-import { type ScrutinySummary, diskEvents, mapScrutiny, scrutinyStatus } from '../src/adapters/scrutiny.ts';
+import {
+  type ScrutinyDevice,
+  type ScrutinySummary,
+  diskEvents,
+  mapScrutiny,
+  scrutinyStatus,
+} from '../src/adapters/scrutiny.ts';
 
 const summary = JSON.parse(
   readFileSync(new URL('./fixtures/scrutiny/summary.json', import.meta.url), 'utf8'),
@@ -72,5 +78,98 @@ test('scrutiny: events only when a disk starts or stops failing', () => {
   assert.deepEqual(
     diskEvents(healed, fixed).map((e) => e.text),
     ['disk parity passes again'],
+  );
+});
+
+/** An answer keyed by uuid, as Scrutiny sends it since 0.9. */
+const answer = (...devices: Partial<ScrutinyDevice>[]): ScrutinySummary => ({
+  success: true,
+  data: {
+    summary: Object.fromEntries(
+      devices.map((d, i) => [
+        d.scrutiny_uuid ?? `key-${i}`,
+        { device: { wwn: '', device_status: 0, ...d }, smart: { collector_date: '2026-12-12T05:00:03Z' } },
+      ]),
+    ),
+  },
+});
+
+test('scrutiny: a drive without a WWN is shown under its uuid, or else its serial', () => {
+  const ents = mapScrutiny(
+    answer(
+      { scrutiny_uuid: 'UUID-1', serial_number: 'S1', device_name: 'nvme0', device_status: 1 },
+      { scrutiny_uuid: 'uuid-2', model_name: 'QEMU HARDDISK' },
+      { serial_number: 'S3' },
+      { device_name: 'nothing to tell it by' },
+    ),
+    '',
+  );
+  assert.deepEqual(
+    ents.map((e) => [e.id, e.label, e.status, e.keys]),
+    [
+      ['scrutiny:disk/s3', 's3', 'ok', ['disk:s3']],
+      ['scrutiny:disk/uuid-1', 'nvme0', 'crit', ['disk:s1']],
+      ['scrutiny:disk/uuid-2', 'QEMU HARDDISK', 'ok', []],
+    ],
+  );
+});
+
+test('scrutiny: drives sharing a WWN stay apart, so a failing one is not hidden', () => {
+  const ents = mapScrutiny(
+    answer(
+      { scrutiny_uuid: 'u1', wwn: '0xAB', serial_number: 'S1', device_status: 1 },
+      { scrutiny_uuid: 'u2', wwn: '0xab', serial_number: 'S2' },
+      { scrutiny_uuid: 'u3', wwn: '0xcd', serial_number: 'S3' },
+    ),
+    '',
+  );
+  assert.deepEqual(
+    ents.map((e) => [e.id, e.status, e.keys]),
+    [
+      ['scrutiny:disk/0xcd', 'ok', ['disk:0xcd', 'disk:s3']],
+      ['scrutiny:disk/u1', 'crit', ['disk:s1']],
+      ['scrutiny:disk/u2', 'ok', ['disk:s2']],
+    ],
+  );
+});
+
+test('scrutiny: a serial shared by two drives (USB docks) does not merge them', () => {
+  const ents = mapScrutiny(
+    answer(
+      { scrutiny_uuid: 'u1', wwn: '0x01', serial_number: 'DOCK' },
+      { scrutiny_uuid: 'u2', wwn: '0x02', serial_number: 'DOCK' },
+      { scrutiny_uuid: 'u3', serial_number: 'DOCK' },
+    ),
+    '',
+  );
+  assert.deepEqual(
+    ents.map((e) => [e.id, e.keys]),
+    [
+      ['scrutiny:disk/0x01', ['disk:0x01']],
+      ['scrutiny:disk/0x02', ['disk:0x02']],
+      ['scrutiny:disk/u3', []],
+    ],
+  );
+});
+
+test('scrutiny: the friendly name set in Scrutiny wins', () => {
+  const [disk] = mapScrutiny(answer({ wwn: '0x01', device_name: 'sda', label: 'old', friendly_name: 'Backup' }), '');
+  assert.equal(disk!.label, 'Backup');
+});
+
+test('scrutiny: one drive listed twice shows its newest reading; an archived twin does not count', () => {
+  const twice = answer(
+    { scrutiny_uuid: 'u1', wwn: '0x01', serial_number: 'S1', model_name: 'New name' },
+    { scrutiny_uuid: 'u2', wwn: '0x01', serial_number: 'S1', model_name: 'Old name', device_status: 1 },
+    { scrutiny_uuid: 'u3', wwn: '0x02', serial_number: 'S2' },
+    { scrutiny_uuid: 'u4', wwn: '0x02', serial_number: 'S3', archived: true },
+  );
+  twice.data!.summary!.u2!.smart!.collector_date = '2026-01-01T00:00:00Z';
+  assert.deepEqual(
+    mapScrutiny(twice, '').map((e) => [e.id, e.label, e.status]),
+    [
+      ['scrutiny:disk/0x01', 'New name', 'ok'],
+      ['scrutiny:disk/0x02', '0x02', 'ok'],
+    ],
   );
 });
