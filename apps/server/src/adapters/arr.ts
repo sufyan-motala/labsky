@@ -5,7 +5,7 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, getJson, softSignal } from './util.ts';
-import { HourlyGate, NewestRows, digestEvent, digestText, newestTime, oldestFirst } from './digest.ts';
+import { HourlyGate, NewestRows, digestEvent, digestText, newestTime, notAfter, oldestFirst } from './digest.ts';
 import {
   type ArrApp,
   type BazarrHistoryRow,
@@ -120,7 +120,7 @@ export function createArrAdapter(c: Cfg): Adapter {
             async (n) =>
               (await g<{ data?: BazarrHistoryRow[] }>(`/api/${kind}/history?start=0&length=${n}`)).data ?? [],
             10,
-            seen && ((r) => seen.has(bazarrKey(r)) || (read !== undefined && (bazarrTs(r) ?? read) < read)),
+            seen && ((r) => seen.has(bazarrKey(r)) || notAfter(bazarrTs(r), read)),
             cut,
           );
         };
@@ -131,8 +131,8 @@ export function createArrAdapter(c: Cfg): Adapter {
         ]);
         const r = bazarrEvents(bazarrSeen, [...(mh?.fresh ?? []), ...(eh?.fresh ?? [])], c.showTitles);
         bazarrSeen = r.seen;
-        bazarrRead.movies = newestTime(bazarrRead.movies, (mh?.rows ?? []).map(bazarrTs));
-        bazarrRead.episodes = newestTime(bazarrRead.episodes, (eh?.rows ?? []).map(bazarrTs));
+        if (mh) bazarrRead.movies = newestTime(bazarrRead.movies, mh.rows.map(bazarrTs));
+        if (eh) bazarrRead.episodes = newestTime(bazarrRead.episodes, eh.rows.map(bazarrTs));
         return { entity: mapBazarr(badges), events: oldestFirst(r.events) };
       }
       case 'seerr': {

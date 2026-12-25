@@ -5,7 +5,17 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
-import { HourlyGate, NewestRows, digestEvent, digestText, newestOf, newestTime, oldestFirst, toMs } from './digest.ts';
+import {
+  HourlyGate,
+  NewestRows,
+  digestEvent,
+  digestText,
+  newestOf,
+  newestTime,
+  notAfter,
+  oldestFirst,
+  toMs,
+} from './digest.ts';
 
 export interface SabQueue {
   status?: string; // Downloading | Idle | Paused | ...
@@ -127,7 +137,8 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
               ),
             ).history?.slots ?? undefined,
           PAGE,
-          known && ((s) => known.has(s.nzo_id) || (mark !== undefined && (toMs(s.completed, 's') ?? mark) < mark)),
+          // An unfinished job says nothing about the ones listed after it.
+          known && ((s) => FINAL[s.status ?? ''] && (known.has(s.nzo_id) || notAfter(toMs(s.completed, 's'), mark))),
           signal,
         ),
       ]);
@@ -135,19 +146,21 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
       if (!queue) throw new Error('sabnzbd: no queue in response');
       const slots = h?.rows;
       const r = historyEvents(seen, h?.fresh, cfg.showNames);
-      // Finished jobs only: SABnzbd dates one that is still being unpacked as "now".
-      const finished = (slots ?? []).filter((s) => FINAL[s.status ?? '']);
-      read = newestTime(
-        read,
-        finished.map((s) => toMs(s.completed, 's')),
-      );
+      if (slots) {
+        // SABnzbd dates a job that is still being unpacked as "now": good enough to start from when a first page holds
+        // nothing else, but later it would hide the jobs that finished just before.
+        const finished = slots.filter((s) => FINAL[s.status ?? '']);
+        read = newestTime(
+          read,
+          (mark === undefined && !finished.length ? slots : finished).map((s) => toMs(s.completed, 's')),
+        );
+      }
       for (const e of oldestFirst(r.events)) emit?.(e);
       if (slots && gate.due()) {
         const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
       }
-      // A first page full of unfinished jobs shows no finished one to start from: still the first poll next time.
-      if (seen || finished.length || (slots ?? []).length < PAGE) seen = r.seen;
+      seen = r.seen;
       return { entities: [mapSab(queue)] };
     },
     start(e) {

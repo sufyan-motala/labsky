@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { NewestRows, newestOf, newestTime, toMs } from './digest.ts';
+import { NewestRows, newestOf, newestTime, notAfter, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -338,6 +338,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let prev: Map<string, SessionInfo> | undefined;
   let seen: Set<string> | undefined;
   let recentAt = 0;
+  let emptyAt: number | undefined; // when a first answer was empty
   const recent = new NewestRows();
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
@@ -393,7 +394,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
                   )?.response?.data?.recently_added,
                 ),
               10,
-              known && ((r) => known.has(String(r.rating_key)) || (mark !== undefined && (addedMs(r) ?? mark) < mark)),
+              known && ((r) => known.has(String(r.rating_key)) || notAfter(addedMs(r), mark)),
               signal,
             )
           : undefined,
@@ -406,8 +407,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
         playsDue = now + (ok ? PLAYS_EVERY_MS : RETRY_EVERY_MS);
       }
       // Tautulli answers with an empty list while Plex is down. As a first answer that is no baseline: the whole library
-      // would look new once Plex is back.
-      if (added && (seen || added.rows.length)) {
+      // would look new once Plex is back. Only what was added after it is.
+      if (added && !seen && !added.rows.length) emptyAt ??= now;
+      else if (added) {
+        if (!seen && emptyAt !== undefined)
+          seen = new Set(added.rows.filter((r) => notAfter(addedMs(r), emptyAt)).map((r) => String(r.rating_key)));
         const res = recentEvents(seen, added.fresh, cfg.showTitles);
         recentRead = newestTime(recentRead, added.rows.map(addedMs));
         seen = res.seen;

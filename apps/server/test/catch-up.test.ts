@@ -109,7 +109,7 @@ const SOURCES: Record<string, Source> = {
     short: 10,
   },
   sabnzbd: {
-    make: () => sabnzbdAdapter({ ...app, showNames: true, intervalMs: 10_000 }),
+    make: () => sabnzbdAdapter({ ...app, showNames: true, intervalMs: 1 }),
     size: 'limit',
     history: (u) => u.searchParams.get('mode') === 'history',
     body: (rows) => ({
@@ -159,12 +159,15 @@ function setup(t: TestContext, s: Source) {
   const sizes: number[] = [];
   let refuse: (size: number) => boolean = () => false;
   let blank = () => false;
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
+  let hang: (size: number) => boolean = () => false;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const u = new URL(url);
     if (!s.history(u)) return Response.json(s.other(u));
     const size = Number(u.searchParams.get(s.size));
     sizes.push(size);
     if (refuse(size)) return new Response('no', { status: 500 });
+    if (hang(size))
+      return new Promise<Response>((_, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
     if (blank()) return Response.json(s.body([]));
     return Response.json(s.body(rows.toSorted((a, b) => b.t - a.t).slice(0, size)));
   });
@@ -185,6 +188,10 @@ function setup(t: TestContext, s: Source) {
     refuse: (f: (size: number) => boolean) => {
       refuse = f;
     },
+    hang: (f: (size: number) => boolean) => {
+      hang = f;
+    },
+    texts: () => events.map((e) => e.text),
     blank: (f: () => boolean) => {
       blank = f;
     },
@@ -288,6 +295,122 @@ test('tautulli: an empty first answer (Plex still starting) is no baseline: the 
   assert.deepEqual(await w.poll(4 * MIN), [151]);
 });
 
+test('tautulli: what is added to an empty library prints, also as its first items', async (t) => {
+  const w = setup(t, SOURCES.tautulli);
+  w.drop(() => false);
+  assert.deepEqual(await w.poll(0), []);
+  w.add(3, 2 * MIN, MIN);
+  assert.deepEqual(await w.poll(2 * MIN), [151, 152, 153]);
+});
+
+for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
+  test(`${name}: rows without a usable date: never more than the short page, and old ones stay old`, async (t) => {
+    const s = SOURCES[name];
+    const undated = (rows: Row[]) =>
+      JSON.parse(
+        JSON.stringify(s.body(rows)).replace(/"(parsed_timestamp|completed|added_at)":("[^"]*"|\d+)/g, '"$1":""'),
+      );
+    const w = setup(t, { ...s, body: undated });
+    await w.poll(0);
+    w.add(s.short + 2, 60 * MIN);
+    // no date, no order to print in
+    assert.deepEqual((await w.poll(60 * MIN)).sort(), range(153, 152 + s.short));
+    assert.deepEqual(await w.poll(62 * MIN), []);
+    assert.deepEqual(w.sizes, [s.short]);
+  });
+
+  test(`${name}: old rows dated in the same second as the last one read are not new`, async (t) => {
+    const s = SOURCES[name];
+    const w = setup(t, s);
+    w.drop(() => false);
+    w.add(60, 0, 0); // a bulk import
+    await w.poll(0);
+    w.add(30, 60 * MIN);
+    assert.deepEqual(await w.poll(60 * MIN), range(211, 240));
+  });
+}
+
+test('bazarr: two lists at their own pace, with rows that print nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: T0 });
+  const row = (id: string, action: number, ms: number) => ({
+    action,
+    title: id,
+    subs_id: id,
+    parsed_timestamp: bazarrTime(ms),
+  });
+  const data: Record<string, object[]> = {
+    movies: range(1, 60).map((n) => row(`oldm${n}`, 1, T0 - n * MIN)),
+    // twelve deletions in one second on top
+    episodes: [
+      ...range(1, 12).map((n) => row(`del${n}`, 0, T0)),
+      ...range(1, 60).map((n) => row(`olde${n}`, 1, T0 - n * MIN)),
+    ],
+  };
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const u = new URL(url);
+    const kind = /^\/api\/(movies|episodes)\/history$/.exec(u.pathname)?.[1];
+    if (!kind) return Response.json({});
+    const n = Number(u.searchParams.get('length'));
+    asked.push(`${kind} ${n}`);
+    return Response.json({ data: data[kind].slice(0, n) });
+  });
+  const a = arr('bazarr');
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  const poll = async (offset: number) => {
+    t.mock.timers.setTime(T0 + offset);
+    lines.length = 0;
+    asked.length = 0;
+    await a.poll(new AbortController().signal);
+    return lines.map((l) => l.replace('subtitle downloaded: ', ''));
+  };
+  await poll(0);
+  assert.deepEqual(await poll(MIN), []);
+  assert.deepEqual(asked.sort(), ['episodes 10', 'movies 10'], 'nothing new, nothing more asked for');
+  // The episode list moves on first; the movies that follow are older than its newest row.
+  data.episodes.unshift(row('late', 1, T0 + 50 * MIN));
+  assert.deepEqual(await poll(50 * MIN), ['late']);
+  data.movies.unshift(...range(1, 30).map((n) => row(`newm${n}`, n % 2, T0 + 40 * MIN - n * MIN)));
+  assert.deepEqual(
+    await poll(60 * MIN),
+    range(1, 30)
+      .filter((n) => n % 2)
+      .map((n) => `newm${n}`)
+      .reverse(),
+  );
+  assert.deepEqual(asked.sort(), ['episodes 10', 'movies 10', 'movies 100']);
+});
+
+for (const [name, digest] of [
+  ['sabnzbd', 'sabnzbd: 45 downloaded in the last hour'],
+  ['radarr', 'radarr: 45 grabbed in the last hour'],
+]) {
+  test(`${name}: the hourly digest waits for a poll that could read the history`, async (t) => {
+    const s = SOURCES[name];
+    const w = setup(t, s);
+    await w.poll(0);
+    w.add(45, 61 * MIN, 50 * MIN);
+    w.refuse((size) => size > s.short);
+    await w.poll(61 * MIN);
+    assert.deepEqual(w.texts(), []);
+    w.refuse(() => false);
+    await w.poll(62 * MIN);
+    assert.ok(w.texts().includes(digest));
+  });
+}
+
+test('sabnzbd: a long page that hangs does not take the poll with it', async (t) => {
+  const s = SOURCES.sabnzbd;
+  const w = setup(t, s);
+  await w.poll(0);
+  w.add(45, 60 * MIN);
+  w.hang((size) => size > s.short);
+  assert.deepEqual(await w.poll(60 * MIN), [], 'resolves on its own; the outer signal never fires');
+  w.hang(() => false);
+  assert.deepEqual(await w.poll(62 * MIN), range(151, 195));
+});
+
 test('sabnzbd: jobs still being unpacked neither hide finished ones nor make old ones new', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: T0 });
   const slot = (id: string, status: string, ms: number) => ({
@@ -318,9 +441,18 @@ test('sabnzbd: jobs still being unpacked neither hide finished ones nor make old
     return lines.map((l) => l.replace('download finished: ', ''));
   };
   assert.deepEqual(await poll(0), []);
-  assert.deepEqual(await poll(MIN), [], 'no finished job seen yet: the 60 old ones are not new');
-  slots = () => old;
-  assert.deepEqual(await poll(2 * MIN), ['old3', 'old2', 'old1'], 'the usual seed');
+  assert.deepEqual(await poll(MIN), [], 'the 60 old ones behind them are not new');
+  slots = () => [
+    ...range(1, 25)
+      .map((n) => slot(`busy${n}`, 'Completed', T0 + MIN + n * 1000))
+      .reverse(),
+    ...old,
+  ];
+  assert.deepEqual(
+    await poll(2 * MIN),
+    range(1, 25).map((n) => `busy${n}`),
+    'all of them once finished, more than a short page',
+  );
   const done = range(1, 45).map((n) => slot(`new${n}`, 'Completed', T0 + 20 * MIN - n * 1000));
   slots = () => [...busy(), ...done, ...old];
   refuse = true;

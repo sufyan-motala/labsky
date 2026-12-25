@@ -31,8 +31,8 @@ export class NewestRows {
 
   /**
    * `known` undefined = first poll: the caller only seeds, so the short page is enough. `rows` is the page. `fresh` is
-   * what may be new: a long page reaches back past what the first poll saw, so a row that is merely unseen is not new
-   * there, and `known` must also hold for everything older than the last read.
+   * what may be new: a long page reaches back past what the first poll saw, so beyond the short page's length a row
+   * that is merely unseen is not new, and `known` must hold unless it is certain to be (see notAfter).
    *
    * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
    */
@@ -63,13 +63,20 @@ export class NewestRows {
       return { rows, fresh: rows };
     }
     this.failed = 0;
-    return { rows: long, fresh: long.filter((r) => !known(r)) };
+    return { rows: long, fresh: long.filter((r, i) => i < size || !known(r)) };
   }
 }
 
-/** The newest of `times` and `mark`: how far a history has been read, in the source's own clock. */
+/**
+ * How far a history has been read, in the source's own clock: the newest of `mark` and the `times` on the page just
+ * read. An empty page means everything that follows is new (0); undefined = no usable time yet.
+ */
 export const newestTime = (mark: number | undefined, times: (number | undefined)[]): number | undefined =>
-  times.reduce((m, t) => (t !== undefined && (m === undefined || t > m) ? t : m), mark);
+  times.length ? times.reduce((m, t) => (t !== undefined && (m === undefined || t > m) ? t : m), mark) : (mark ?? 0);
+
+/** Whether a row dated `t` may have been there at the last read. Without a date on either side: yes, it may. */
+export const notAfter = (t: number | undefined, mark: number | undefined): boolean =>
+  t === undefined || mark === undefined || t <= mark;
 
 /** Lines in the order they happened: the page draws only the tail of a burst. No time = now = last. */
 export const oldestFirst = (events: NewEvent[]): NewEvent[] =>
