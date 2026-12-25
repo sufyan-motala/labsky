@@ -6,6 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
 import {
+  CATCH_UP_ROWS,
   HourlyGate,
   NewestRows,
   digestEvent,
@@ -65,6 +66,9 @@ const FINAL: Record<string, true> = { Completed: true, Failed: true };
 export const completedLastHour = (slots: SabHistorySlot[] = [], now = Date.now()): number =>
   slots.filter((s) => s.status === 'Completed' && (toMs(s.completed, 's') ?? 0) > now - 3600 * 1000).length;
 
+/** Job ids remembered between polls: well over one catch-up page, or removed jobs bring back lines already printed. */
+const SEEN_MAX = 4 * CATCH_UP_ROWS;
+
 /**
  * Lines for history items that reached Completed/Failed since the last poll. `seen` undefined = first poll: seed the
  * log with the newest few (real completion times). Items still post-processing are not "seen" until they finish.
@@ -91,8 +95,8 @@ export function historyEvents(
       ...(toMs(s.completed, 's') ? { ts: toMs(s.completed, 's') } : {}),
     });
   }
-  // keep ids that scrolled out of the last-5 window too, so they never fire twice; bounded by the window anyway
-  if (seen) for (const id of seen) if (next.size < 50) next.add(id);
+  // keep ids that are no longer listed too: when newer jobs are removed, older ones move back onto the page
+  if (seen) for (const id of seen) if (next.size < SEEN_MAX) next.add(id);
   return { events: seen ? events : newestOf(events), seen: next }; // first poll: seed with the newest few, real times
 }
 

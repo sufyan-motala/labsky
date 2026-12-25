@@ -375,6 +375,21 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
   });
 }
 
+for (const name of ['bazarr', 'sabnzbd', 'tautulli'])
+  for (const [burst, removed] of [
+    [99, 45],
+    [45, 45],
+  ])
+    test(`${name}: ${removed} rows of a burst of ${burst} removed again: nothing prints twice`, async (t) => {
+      const w = setup(t, SOURCES[name]);
+      await w.poll(0);
+      w.add(burst, 60 * MIN);
+      assert.deepEqual(await w.poll(60 * MIN), range(151, 150 + burst));
+      assert.deepEqual(await w.poll(62 * MIN), []); // a short page again: what it does not list must stay known
+      w.drop((r) => r.n <= 150 + burst - removed); // Sonarr and Radarr clear what they imported
+      assert.deepEqual(await w.poll(64 * MIN), []);
+    });
+
 test('tautulli: an item dated in the future does not hide what is added after it', async (t) => {
   const w = setup(t, SOURCES.tautulli);
   w.add(1, 24 * 60 * MIN, MIN); // #151, dated tomorrow: stays on top of the list
