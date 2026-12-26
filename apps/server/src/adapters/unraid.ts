@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter, PollResult } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, fmtBytes, getJson, objects, softSignal } from './util.ts';
-import { newestOf, toMs } from './digest.ts';
+import { ROW_WAIT_MS, newestOf, toMs } from './digest.ts';
 
 export interface UnraidDisk {
   name?: string;
@@ -286,13 +286,15 @@ const gql = <T>(
   });
 
 export interface UnraidParityRun {
-  date?: string; // when the check started
-  duration?: number; // seconds
+  date?: string; // when the check ended
+  duration?: number; // seconds, without pauses
   status?: string; // COMPLETED | CANCELLED | FAILED | ...
   errors?: number | null;
 }
 
 const PARITY_HISTORY_QUERY = '{ parityHistory { date duration speed status errors } }';
+/** The latest check. Unlike in the history, `date` is its start and `duration` runs to its end, pauses included. */
+const PARITY_SPAN_QUERY = '{ array { parityCheckStatus { date duration } } }';
 
 const hm = (sec: number) =>
   sec >= 3600
@@ -318,17 +320,21 @@ function parityText(
 /** First-poll seed: the newest few parity runs, stamped when they ended. */
 export function parityHistoryEvents(rows: UnraidParityRun[] = [], hostId: string): NewEvent[] {
   const lines = rows.map((r): NewEvent => {
-    const start = toMs(r.date);
+    const ts = toMs(r.date);
     const p = parityText(r.status, r.errors, r.duration);
     return {
       source: 'unraid',
       level: p.level,
       text: p.text,
       target: hostId,
-      ...(start ? { ts: start + (r.duration ?? 0) * 1000 } : {}),
+      ...(ts ? { ts } : {}),
     };
   });
   return newestOf(lines);
+}
+
+interface UnraidArraySpan {
+  array?: { parityCheckStatus?: { date?: string; duration?: number } | null } | null;
 }
 
 /** What the last poll saw, to spot changes. Held inside the adapter. */
@@ -368,7 +374,7 @@ export function unraidEvents(
   data: UnraidArrayData,
   extras?: UnraidExtras,
   now = Date.now(),
-): { events: NewEvent[]; state: UnraidState } {
+): { events: NewEvent[]; state: UnraidState; parityEnd?: NewEvent } {
   const arr = data.array;
   const hostId = `unraid:host/${(data.server?.name || data.info?.os?.hostname || '').toLowerCase()}`;
   const pc = arr?.parityCheckStatus;
@@ -383,6 +389,7 @@ export function unraidEvents(
     fullPools: new Map(prev?.fullPools ?? []),
   };
   const out: NewEvent[] = [];
+  let parityEnd: NewEvent | undefined; // the one of `events` that says a check ended
   const ev = (level: 'info' | 'warn' | 'crit', text: string, target = hostId) =>
     out.push({ source: 'unraid', level, text, target });
   for (const d of [...(arr?.parities ?? []), ...(arr?.disks ?? []), ...(arr?.caches ?? [])]) {
@@ -414,7 +421,8 @@ export function unraidEvents(
     if (state.parityRunning && !prev.parityRunning) ev('info', 'parity check started');
     else if (!state.parityRunning && prev.parityRunning) {
       const p = parityText(pc?.status, pc?.errors);
-      ev(p.level, p.text);
+      parityEnd = { source: 'unraid', level: p.level, text: p.text, target: hostId };
+      out.push(parityEnd);
     }
   }
 
@@ -467,7 +475,16 @@ export function unraidEvents(
   const keep = new Set(
     [...out].sort((a, b) => rank[b.level ?? 'info'] - rank[a.level ?? 'info']).slice(0, MAX_EVENTS_PER_POLL),
   );
-  return { events: out.filter((e) => keep.has(e)), state };
+  return { events: out.filter((e) => keep.has(e)), state, parityEnd };
+}
+
+/** A parity check that ended, until its line is printed. */
+interface ParityEnd {
+  line: NewEvent; // what there is to say without the history
+  at: number; // when a poll noticed
+  status?: string;
+  errors?: number | null;
+  endedAt?: number; // when it really ended, once known
 }
 
 /** How long a failing optional request keeps its last answer; after that it may be long out of date. */
@@ -477,11 +494,32 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
   const url = `${baseUrl(cfg.url)}/graphql`;
   let emit: ((e: NewEvent) => void) | null = null;
   let prev: UnraidState | undefined;
+  let ending: ParityEnd | undefined;
   let lastVms: { value: UnraidVm[]; at: number } | undefined;
   let lastNotes: { value: UnraidExtras['notifications']; at: number } | undefined;
   /** A query the poll can do without: undefined when the request failed. */
   const optional = <T>(query: string, signal: AbortSignal) =>
     gql<T>(url, cfg.apiKey, query, signal).catch(() => undefined);
+  /** The line for `end`: the one its history row gives, or undefined while that may still turn up. */
+  async function parityLine(end: ParityEnd, running: boolean, signal: AbortSignal): Promise<NewEvent | undefined> {
+    const [span, history] = await Promise.all([
+      end.endedAt || running // running = the next check already: these are not its times
+        ? undefined
+        : optional<UnraidArraySpan>(PARITY_SPAN_QUERY, signal),
+      optional<{ parityHistory?: UnraidParityRun[] | null }>(PARITY_HISTORY_QUERY, signal),
+    ]);
+    const s = span?.data?.array?.parityCheckStatus;
+    const start = toMs(s?.date);
+    if (start && s?.duration) {
+      end.endedAt = start + s.duration * 1000;
+      end.line = { ...end.line, ...parityText(end.status, end.errors, s.duration), ts: end.endedAt };
+    }
+    const ts = end.endedAt;
+    const row = ts && objects(history?.data?.parityHistory)?.find((r) => Math.abs((toMs(r.date) ?? 0) - ts) < 2000);
+    if (row) return parityHistoryEvents([row], end.line.target ?? '')[0];
+    // Unraid may write the row much later (its web page does it): then say what it will most likely say.
+    return Date.now() - end.at < ROW_WAIT_MS ? undefined : end.line;
+  }
   return {
     id: 'unraid',
     label: 'Unraid',
@@ -511,13 +549,22 @@ export function unraidAdapter(cfg: Config['unraid']): Adapter {
         last && now - last.at < OPTIONAL_KEEP_MS ? last.value : undefined;
       const mapped = mapUnraid(main.data, recent(lastVms), { ...extras, notifications: recent(lastNotes) });
       const r = unraidEvents(prev, main.data, extras);
+      const pc = main.data.array.parityCheckStatus;
+      const ended: ParityEnd | undefined = r.parityEnd
+        ? { line: { ...r.parityEnd, ts: now }, at: now, status: pc?.status, errors: pc?.errors }
+        : ending;
+      const endLine = ended && (await parityLine(ended, r.state.parityRunning, soft));
+      if (signal.aborted) throw new Error('unraid: timed out');
       if (!prev) {
         // Seed the log from the parity-check history once. Optional: older API versions lack it.
         const h = await optional<{ parityHistory?: UnraidParityRun[] | null }>(PARITY_HISTORY_QUERY, soft);
         if (signal.aborted) throw new Error('unraid: timed out');
         for (const e of parityHistoryEvents(objects(h?.data?.parityHistory), mapped.entities[0].id)) emit?.(e);
       }
-      for (const e of r.events) emit?.(e);
+      if (ending && ended !== ending) emit?.(ending.line); // two ends in a row: the first has waited long enough
+      if (endLine) emit?.(endLine);
+      ending = endLine ? undefined : ended;
+      for (const e of r.events) if (e !== r.parityEnd) emit?.(e);
       prev = r.state;
       return mapped;
     },

@@ -158,7 +158,7 @@ export function dockerAdapter(cfg: Config['docker']): Adapter {
           } catch {
             // history is a nicety: live events still follow
           }
-          for (const e of seedFromEventLines(dump, hostName)) emit(e);
+          for (const e of seedFromEventLines(dump, hostName, lifecycle)) emit(e);
         }
         let buf = '';
         await dockerRaw(target, `/events?filters=${encodeURIComponent(EVENT_FILTERS)}`, ctl.signal, (chunk) => {

@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { NewestRows, newestOf, newestTime, notAfter, toMs } from './digest.ts';
+import { NewestRows, ROW_WAIT_MS, newestOf, newestTime, notAfter, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -38,27 +38,78 @@ interface Envelope {
 }
 
 export interface TautulliHistoryRow {
+  row_id?: number;
   stopped?: number; // unix seconds
   full_title?: string;
   friendly_name?: string;
 }
 
+/** The line for a finished stream. Viewer and title only with showTitles. */
+const endedLine = (
+  title: string | undefined,
+  user: string | undefined,
+  showTitles: boolean,
+  ts?: number,
+): NewEvent => ({
+  source: 'tautulli',
+  level: 'info',
+  text: showTitles && title ? `stream ended: ${title}${user ? ` (${user})` : ''}` : 'stream ended',
+  target: PLEX_ID,
+  ...(ts ? { ts } : {}),
+});
+
 /** First-poll seed from get_history: the newest few finished streams, with their real stop times. Viewer names only with showTitles. */
 export function historySeed(rows: TautulliHistoryRow[] = [], showTitles: boolean): NewEvent[] {
-  const lines = rows.map((r): NewEvent & { ts?: number } => {
-    const ts = toMs(r.stopped, 's');
-    return {
-      source: 'tautulli',
-      level: 'info',
-      text:
-        showTitles && r.full_title
-          ? `stream ended: ${r.full_title}${r.friendly_name ? ` (${r.friendly_name})` : ''}`
-          : 'stream ended',
-      target: PLEX_ID,
-      ...(ts ? { ts } : {}),
-    };
-  });
-  return newestOf(lines);
+  return newestOf(rows.map((r) => endedLine(r.full_title, r.friendly_name, showTitles, toMs(r.stopped, 's'))));
+}
+
+/** A stream that ended, until its line is printed. */
+interface Ended {
+  title: string;
+  user: string;
+  seenAt: number; // the last poll that saw it
+  at: number; // the poll that did not
+}
+
+/** Plex can list a stream for a moment after Tautulli logged its end. */
+const LINGER_MS = 30_000;
+const rowKey = (r: TautulliHistoryRow) => `${r.row_id}@${r.stopped}`;
+
+/**
+ * Lines for streams that ended, worded and timed by their history rows (newest first). One without a row is `waiting`
+ * for ROW_WAIT_MS; then it was too short for Tautulli to log, and the line has the time a poll noticed. `taken` = keys
+ * of rows used before: somebody can play the same title twice. `seeded` = keys of rows the first poll printed: a stream
+ * that only has one of those was already over when the first poll still saw it, so there is nothing left to say.
+ */
+export function endedEvents(
+  ended: Ended[],
+  rows: TautulliHistoryRow[],
+  taken: string[],
+  seeded: string[],
+  showTitles: boolean,
+  now: number,
+): { events: NewEvent[]; waiting: Ended[]; taken: string[] } {
+  const events: NewEvent[] = [];
+  const waiting: Ended[] = [];
+  const used = [...taken];
+  for (const e of ended) {
+    const own = rows.filter((r) => {
+      const ts = toMs(r.stopped, 's') ?? 0;
+      return (
+        (r.full_title ?? '') === e.title &&
+        (r.friendly_name ?? '') === e.user &&
+        ts >= e.seenAt - LINGER_MS &&
+        ts <= e.at + LINGER_MS
+      );
+    });
+    const row = own.find((r) => !used.includes(rowKey(r)) && !seeded.includes(rowKey(r)));
+    if (row) {
+      used.push(rowKey(row));
+      events.push(endedLine(row.full_title, row.friendly_name, showTitles, toMs(row.stopped, 's')));
+    } else if (now - e.at < ROW_WAIT_MS) waiting.push(e);
+    else if (!own.some((r) => seeded.includes(rowKey(r)))) events.push(endedLine(e.title, e.user, showTitles, e.at));
+  }
+  return { events, waiting, taken: used.slice(-ENDED_ROWS) };
 }
 
 export const PLEX_ID = 'tautulli:plex';
@@ -213,9 +264,9 @@ export function mapTautulli(
 
 /**
  * Lines for what changed between two polls. `prev` undefined = first poll (no lines).
- * Starts and ends as before; new: pause/resume/buffering, a direct stream turning into a transcode, and the moment a
- * transcode moves onto the GPU (beamed from Plex to the host when `host` is known). A remote viewer's start line is
- * beamed from the gateway, so you see them arrive through the internet.
+ * Starts, pause/resume/buffering, a direct stream turning into a transcode, and the moment a transcode moves onto the
+ * GPU (beamed from Plex to the host when `host` is known). A remote viewer's start line is beamed from the gateway, so
+ * you see them arrive through the internet. Ends are for endedEvents().
  */
 export function sessionEvents(
   prev: Map<string, SessionInfo> | undefined,
@@ -255,10 +306,6 @@ export function sessionEvents(
       out.push(line(`stream switched to transcode (${s.how})${who(s)}`, { level: 'warn' }));
     if (!was.hw && s.hw && host)
       out.push(line('hardware transcode on the GPU', { actor: PLEX_ID, target: `key:${hostKey(host)}` }));
-  }
-  for (const [k, s] of prev) {
-    if (next.has(k)) continue;
-    out.push(line(showTitles && s.title ? `stream ended: ${s.title}${s.user ? ` (${s.user})` : ''}` : 'stream ended'));
   }
   return out;
 }
@@ -327,6 +374,7 @@ export function recentEvents(
 
 const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
 const PLAYS_EVERY_MS = 300_000;
+const ENDED_ROWS = 25; // history rows to look for ended streams in
 const RETRY_EVERY_MS = 60_000; // after a failed history request
 const localDay = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -344,7 +392,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let playsDue = 0;
   let seeded = false;
   let seedDue = 0;
-  let baselineAt: number | undefined; // when `prev` was first set: from then on, ends are for sessionEvents() to print
+  let baselineAt: number | undefined; // when `prev` was first set: from then on, ends are for endedEvents() to print
+  let prevAt = 0; // when `prev` was read
+  let ending: Ended[] = [];
+  let taken: string[] = [];
+  let seededRows: string[] = [];
   let plays: number | undefined;
   return {
     id: 'tautulli',
@@ -371,10 +423,13 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       const wantPlays = now >= playsDue;
       const wantRecent = now - recentAt >= RECENT_EVERY_MS;
       if (wantRecent) recentAt = now;
+      const current = mapTautulli(r.data).sessions;
+      const gone = [...(prev ?? [])].filter(([k]) => !current.has(k));
+      const ended = [...ending, ...gone.map(([, s]) => ({ title: s.title, user: s.user, seenAt: prevAt, at: now }))];
       const known = seen;
       const mark = recentRead;
       // Side by side: they share one deadline, so a hanging one must not use up the others' time.
-      const [history, today, added] = await Promise.all([
+      const [history, today, added, logged] = await Promise.all([
         wantSeed
           ? optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(api('get_history', '&length=5'))
           : undefined,
@@ -396,6 +451,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
               10,
               known && ((r) => known.has(String(r.rating_key)) || notAfter(addedMs(r), mark)),
               signal,
+            )
+          : undefined,
+        ended.length
+          ? optional<{ response?: { data?: { data?: TautulliHistoryRow[] } } }>(
+              api('get_history', `&length=${ENDED_ROWS}&order_column=stopped&order_dir=desc&include_activity=0`),
             )
           : undefined,
       ]);
@@ -427,12 +487,19 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       });
       if (finished) {
         seeded = true;
-        // On a late answer, skip streams that ended after the baseline: sessionEvents() prints those.
+        // On a late answer, skip streams that ended after the baseline: endedEvents() prints those.
         const old = finished.filter((h) => baselineAt === undefined || (toMs(h.stopped, 's') ?? 0) <= baselineAt);
+        seededRows = old.map(rowKey);
         for (const e of historySeed(old, cfg.showTitles)) emit?.(e);
       } else if (wantSeed) seedDue = now + RETRY_EVERY_MS;
       for (const e of sessionEvents(prev, sessions, cfg.showTitles, cfg.host)) emit?.(e);
+      const rows = objects(logged?.response?.data?.data) ?? [];
+      const ends = endedEvents(ended, rows, taken, seededRows, cfg.showTitles, now);
+      for (const e of ends.events) emit?.(e);
+      ending = ends.waiting;
+      taken = ends.taken;
       prev = sessions;
+      prevAt = now;
       baselineAt ??= now;
       return { entities: [entity, ...streams], edges };
     },

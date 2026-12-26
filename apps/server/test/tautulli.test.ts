@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  type SessionInfo,
   type TautulliActivity,
+  endedEvents,
   mapTautulli,
   recentEvents,
   sessionEvents,
@@ -51,6 +53,17 @@ test('tautulli: non-finite bandwidth never reaches metrics or edges', () => {
   for (const e of edges) assert.ok(Number.isFinite(e.rate ?? 0));
 });
 
+/** The lines for `sessions` ending without a history row. */
+const gone = (sessions: Map<string, SessionInfo>, showTitles: boolean) =>
+  endedEvents(
+    [...sessions.values()].map((s) => ({ title: s.title, user: s.user, seenAt: 0, at: 0 })),
+    [],
+    [],
+    [],
+    showTitles,
+    1e6,
+  ).events.map((e) => e.text);
+
 test('tautulli: start/stop events carry no user or title by default', () => {
   const { sessions } = mapTautulli(busy);
   assert.deepEqual(sessionEvents(undefined, sessions, false), [], 'first poll is the baseline');
@@ -64,11 +77,7 @@ test('tautulli: start/stop events carry no user or title by default', () => {
     assert.equal(e.level, 'info');
     assert.doesNotMatch(e.text, /alice|bob|bunny|pilot|example show|living room/i);
   }
-  const stopped = sessionEvents(sessions, new Map(), false);
-  assert.deepEqual(
-    stopped.map((e) => e.text),
-    ['stream ended', 'stream ended'],
-  );
+  assert.deepEqual(gone(sessions, false), ['stream ended', 'stream ended']);
   assert.deepEqual(sessionEvents(sessions, sessions, false), [], 'no change, no line');
 });
 
@@ -79,10 +88,10 @@ test('tautulli: TAUTULLI_SHOW_TITLES adds the title and the viewer', () => {
     'stream started: Big Buck Bunny (direct play, 1080p) · Alice',
     'stream started: Example Show - Pilot (transcode, 4k → 720p) · Bob',
   ]);
-  assert.deepEqual(
-    sessionEvents(sessions, new Map(), true).map((e) => e.text),
-    ['stream ended: Big Buck Bunny (Alice)', 'stream ended: Example Show - Pilot (Bob)'],
-  );
+  assert.deepEqual(gone(sessions, true), [
+    'stream ended: Big Buck Bunny (Alice)',
+    'stream ended: Example Show - Pilot (Bob)',
+  ]);
 });
 
 test('tautulli: music has no resolution', () => {
