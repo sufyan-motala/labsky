@@ -117,6 +117,12 @@ export const newestTime = (mark: number | undefined, times: (number | undefined)
 export const notAfter = (t: number | undefined, mark: number | undefined): boolean =>
   t === undefined || mark === undefined || t <= mark;
 
+/**
+ * How long the line for something that just ended waits for its row in the source's history. A restarted server prints
+ * that row, and pages only recognise the line as one they have if its time and text are the same.
+ */
+export const ROW_WAIT_MS = 30_000;
+
 /** Lines in the order they happened: the page draws only the tail of a burst. No time = now = last. */
 export const oldestFirst = (events: NewEvent[]): NewEvent[] =>
   events.toSorted((a, b) => (a.ts ?? Number.MAX_VALUE) - (b.ts ?? Number.MAX_VALUE));

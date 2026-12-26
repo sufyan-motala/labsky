@@ -245,10 +245,11 @@ test('tautulli retry: a late seed skips streams that already had a live line', a
   await s.pollAt(0);
   s.data.sessions = [];
   await s.pollAt(30 * SEC);
+  await s.pollAt(60 * SEC);
   assert.deepEqual(s.lines(), [ended('Title Live')], 'the live line');
   s.mode.seed = 'ok';
   s.data.history = [row('Title Live', T0 + 20 * SEC), row('Title Old', T0 - 10 * MIN)];
-  await s.pollAt(65 * SEC);
+  await s.pollAt(125 * SEC);
   assert.deepEqual(s.lines(), [ended('Title Live'), ended('Title Old')]);
   assert.equal(s.events[1].ts, T0 - 10 * MIN);
 });

@@ -267,22 +267,29 @@ export function mapDocker(
   return out;
 }
 
-/** A Docker event -> a terminal line, or null for noise (normal stop signals, health "starting"). */
-/** First-start seed: the newest few notable events from a finished (since..until) /events dump, with their real times. */
-export function seedFromEventLines(text: string, host: string, max = 3): NewEvent[] {
+/**
+ * First-start seed: the newest few notable events from a finished (since..until) /events dump, with their real times.
+ * They go through `tracker`, so they read as they did live; pass the live stream's own and it carries on from there.
+ */
+export function seedFromEventLines(text: string, host: string, tracker = new LifecycleTracker()): NewEvent[] {
   const evs: NewEvent[] = [];
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
-      const e = dockerEventToLab(JSON.parse(line) as DockerEvent, host);
+      const e = tracker.event(JSON.parse(line) as DockerEvent, host);
       if (e) evs.push(e);
     } catch {
       // skip a malformed line
     }
   }
-  return newestOf(evs, max);
+  return newestOf(evs);
 }
 
+/** When a Docker event happened (ms). */
+const eventMs = (ev: DockerEvent): number | undefined =>
+  ev.timeNano ? Math.round(ev.timeNano / 1e6) : ev.time ? ev.time * 1000 : undefined;
+
+/** A Docker event -> a terminal line, or null for noise (normal stop signals, health "starting"). */
 export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null {
   if (ev.Type === 'image') {
     // A pulled image is a deploy in progress. It has no container to point at, so the comet lands on the host.
@@ -309,7 +316,7 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
   if (!name) return null;
   const who = a[SERVICE] ?? name;
   const action = ev.Action ?? '';
-  const ts = ev.timeNano ? Math.round(ev.timeNano / 1e6) : ev.time ? ev.time * 1000 : undefined;
+  const ts = eventMs(ev);
   const mk = (text: string, level: Level): NewEvent => ({
     source: 'docker',
     level,
@@ -340,7 +347,7 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
 /**
  * What the event stream alone cannot say: a container that was created and then started was recreated (a deploy), and
  * one that keeps dying is in a restart loop. Both need a little memory, so they live here and wrap the stateless
- * `dockerEventToLab`. Live events only: replayed history never goes through this.
+ * `dockerEventToLab`. Goes by when things happened, so that replayed history reads the same as it did live.
  */
 export class LifecycleTracker {
   private created = new Map<string, number>(); // container name -> when it was created
@@ -351,7 +358,7 @@ export class LifecycleTracker {
   static readonly LOOP_WINDOW_MS = 10 * 60_000;
   static readonly LOOP_COUNT = 3;
 
-  event(ev: DockerEvent, host: string, now = Date.now()): NewEvent | null {
+  event(ev: DockerEvent, host: string, now = eventMs(ev) ?? Date.now()): NewEvent | null {
     const name = ev.Actor?.Attributes?.name;
     if (ev.Type === 'container' && name) {
       if (ev.Action === 'create') {

@@ -245,11 +245,11 @@ test('unraid: parity history seeds the newest runs stamped when they ended', () 
     ev.map((e) => e.text),
     [
       'parity check finished (100m, 2 errors)'.replace('100m', '2m'),
-      'parity check cancelled',
       'parity check finished (7h 47m, 0 errors)',
+      'parity check cancelled',
     ],
   );
-  assert.equal(ev[1].ts, Date.parse('2026-12-13T09:00:00.000Z') + 384000);
+  assert.equal(ev[2].ts, Date.parse('2026-12-13T09:00:00.000Z'), 'the date in the history is when it ended');
 });
 
 // ---- prometheus signals ------------------------------------------------------------------------------------------------
