@@ -52,7 +52,7 @@ test('startReplay drives the store from history, loops, and falls back when unav
     site: 'lab',
     entities: [{ id: 'a', kind: 'service', label: 'a', status: 'ok', source: 't', metrics: { cpu: 0.1 } }],
     edges: [],
-    events: [],
+    events: [{ id: 1, ts: 500, source: 't', level: 'info', text: 'base' }],
     sources: [],
   };
   const data = {
@@ -60,13 +60,22 @@ test('startReplay drives the store from history, loops, and falls back when unav
     to: 11_000,
     base,
     frames: [
-      { rev: 1, t: 3000, patch: [{ id: 'a', metrics: { cpu: 0.5 } }] },
+      {
+        rev: 1,
+        t: 3000,
+        patch: [{ id: 'a', metrics: { cpu: 0.5 } }],
+        events: [{ id: 2, ts: 2500, source: 't', level: 'info', text: 'replayed' }],
+      },
       { rev: 2, t: 8000, patch: [{ id: 'a', metrics: { cpu: 0.9 } }] },
     ],
   };
   const fetchFn = (async () => ({ ok: true, json: async () => data })) as unknown as typeof fetch;
   let clock = 0;
   const store = new Store();
+  let shown: string[] = [];
+  store.on((c) => shown.push(...c.events.map((e) => e.text)));
+  // The page shows the live snapshot first; the replay covers the same events.
+  store.applySnapshot({ ...base, boot: 'live', rev: 40, events: [{ ...base.events[0], id: 90 }] });
   const chips: string[] = [];
   (globalThis as unknown as { window: object }).window = {};
   const realSet = globalThis.setInterval;
@@ -76,20 +85,26 @@ test('startReplay drives the store from history, loops, and falls back when unav
     await startReplay(
       store,
       { windowMs: 1, speed: 1000, step: 0, loop: true },
-      { chip: (t) => chips.push(t), fallback: () => assert.fail() },
+      { chip: (t) => chips.push(t), clear: () => void (shown = []), fallback: () => assert.fail() },
       fetchFn,
       () => clock,
     );
     assert.equal(store.entities.get('a')!.metrics!.cpu, 0.1, 'starts at the base state');
+    assert.deepEqual(shown, ['base'], 'only the activity of the replayed time');
     clock = 4; // 4 s of replay
     tick();
     assert.equal(store.entities.get('a')!.metrics!.cpu, 0.5);
+    assert.deepEqual(shown, ['base', 'replayed']);
     clock = 9;
     tick();
     assert.equal(store.entities.get('a')!.metrics!.cpu, 0.9);
     clock = 11; // 11 s of replay > 10 s span: wrapped, 1 s into loop 2
     tick();
     assert.equal(store.entities.get('a')!.metrics!.cpu, 0.1, 'looped back to the base');
+    assert.deepEqual(shown, ['base'], 'the next loop starts with an empty log again');
+    clock = 14;
+    tick();
+    assert.deepEqual(shown, ['base', 'replayed'], 'and shows the same activity again');
     assert.equal(
       (globalThis as unknown as { window: { __labskyReplay: { loops: number } } }).window.__labskyReplay.loops,
       1,
@@ -103,7 +118,7 @@ test('startReplay drives the store from history, loops, and falls back when unav
   await startReplay(
     new Store(),
     { windowMs: 1, speed: 1, step: 0, loop: true },
-    { chip() {}, fallback: () => (fell = true) },
+    { chip() {}, clear: () => assert.fail(), fallback: () => (fell = true) },
     bad,
   );
   assert.equal(fell, true);

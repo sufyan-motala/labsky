@@ -14,6 +14,11 @@ export interface Change {
 export type Listener = (c: Change) => void;
 
 const RECENT = 30;
+/** Events remembered to recognise them after a server restart: well over what every source together seeds. */
+const KNOWN = 500;
+
+/** An event's identity across server restarts, which renumber the ids. */
+const eventKey = (e: LabEvent): string => `${e.ts}\n${e.source}\n${e.text}`;
 
 /** The entity after applying a server patch (a new object: renderers may compare by identity). */
 export function applyPatch(prev: Entity, p: EntityPatch): Entity {
@@ -45,6 +50,10 @@ export class Store {
   /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
   recent: LabEvent[] = [];
   private lastEventId = -1;
+  /** Keys of the newest events received, oldest first (max KNOWN). */
+  private known: string[] = [];
+  /** The `known` keys of the servers before this one: a restarted server reports its sources' recent history again. */
+  private printed = new Set<string>();
   private boot: string | undefined;
   private listeners: Listener[] = [];
   private broken = new Set<Listener>();
@@ -72,25 +81,43 @@ export class Store {
   private freshEvents(evs: LabEvent[] | undefined): LabEvent[] {
     if (!evs?.length) return [];
     const out: LabEvent[] = [];
+    let last = this.lastEventId;
     for (const e of evs) {
-      if (e.id > this.lastEventId) out.push(e);
+      if (e.id <= this.lastEventId) continue;
+      last = Math.max(last, e.id);
+      const key = eventKey(e);
+      this.known.push(key); // also when it is dropped below: the next server will report it again
+      if (this.printed.has(key)) continue;
+      out.push(e);
     }
+    this.lastEventId = last;
+    if (this.known.length > KNOWN) this.known.splice(0, this.known.length - KNOWN);
     if (out.length) {
-      this.lastEventId = Math.max(this.lastEventId, ...out.map((e) => e.id));
       this.recent.push(...out.slice(-RECENT));
       if (this.recent.length > RECENT) this.recent.splice(0, this.recent.length - RECENT);
     }
     return out;
   }
 
+  /** Forget every event received, so that the same ones count as new again (each replay loop starts over). */
+  forgetEvents(): void {
+    this.lastEventId = -1;
+    this.known = [];
+    this.printed.clear();
+    this.recent = [];
+  }
+
   applySnapshot(s: Snapshot): void {
     const prevKeys = this.topoKey();
-    // A restarted server starts its rev and event ids from 0 again: only then forget which events were printed.
+    // A restarted server starts its rev and event ids from 0 again: only then go by what the events say, not by id.
     // The boot id says so even when the new server's rev has already passed the old one (client offline for longer
     // than the old server's uptime); `rev` going backwards covers a server without it. The newest ids cannot tell:
     // the snapshot carries only the 60 newest events *by time*, and seeded history gets new ids with old timestamps,
     // so the highest ids may be missing from a plain reconnect's snapshot.
-    if (s.boot !== this.boot || s.rev < this.rev) this.lastEventId = -1;
+    if (s.boot !== this.boot || s.rev < this.rev) {
+      this.lastEventId = -1;
+      this.printed = new Set(this.known);
+    }
     this.boot = s.boot;
     this.rev = s.rev;
     this.site = s.site;

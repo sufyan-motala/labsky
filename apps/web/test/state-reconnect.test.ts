@@ -189,3 +189,49 @@ test("A3: a restart whose rev already passed the old one still prints the new se
     [1, 2],
   );
 });
+
+test('a restarted server that reports its history again prints only what is new', () => {
+  const st = new Store();
+  const seen: string[] = [];
+  st.on((c) => seen.push(...c.events.map((e) => e.text)));
+  const old = [ev(41, 100), ev(42, 200), ev(43, 300)];
+  st.applySnapshot(snap({ boot: 'a', rev: 50, events: old }));
+  assert.deepEqual(seen.splice(0), ['e41', 'e42', 'e43']);
+  for (const boot of ['b', 'c']) {
+    // New ids, same time and text: some in the first snapshot, the rest once their source has been polled.
+    st.applySnapshot(snap({ boot, rev: 1, events: [{ ...old[0], id: 1 }] }));
+    st.applyDelta({
+      rev: 2,
+      events: [
+        { ...old[1], id: 2 },
+        { ...old[2], id: 3 },
+        { ...ev(4, 400), text: `new in ${boot}` },
+      ],
+    });
+    assert.deepEqual(seen.splice(0), [`new in ${boot}`]);
+  }
+  assert.equal(st.recent.length, 5);
+});
+
+test('lines reported again by every restart stay known, however many others were printed in between', () => {
+  const st = new Store();
+  const seen: string[] = [];
+  st.on((c) => seen.push(...c.events.map((e) => e.text)));
+  st.applySnapshot(snap({ boot: '0', events: [ev(1, 100)] }));
+  for (let boot = 1; boot <= 5; boot++) {
+    const others = Array.from({ length: 200 }, (_, i) => ev(i + 2, boot * 1000 + i));
+    st.applySnapshot(snap({ boot: String(boot), events: [ev(1, 100)] }));
+    st.applyDelta({ rev: 2, events: others });
+  }
+  assert.equal(seen.filter((t) => t === 'e1').length, 1);
+  assert.equal(seen.length, 1 + 5 * 200);
+});
+
+test('one server may print the same line twice in the same millisecond', () => {
+  const st = new Store();
+  const seen: LabEvent[] = [];
+  st.on((c) => seen.push(...c.events));
+  st.applySnapshot(snap({ boot: 'a', events: [ev(1, 100)] }));
+  st.applyDelta({ rev: 2, events: [{ ...ev(2, 100), text: 'e1' }] });
+  assert.equal(seen.length, 2);
+});
