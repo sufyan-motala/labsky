@@ -449,6 +449,29 @@ for (const status of [400, 422]) {
     assert.deepEqual(s.lines, ['client-3 joined the network']);
   });
 
+  test(`prometheus keep: ${status} on unifiClients right after UniFi's first answer was withheld: no lines`, async (t) => {
+    const { s, poll } = await setup(t);
+    s.fail = { unifi: 503 };
+    await poll();
+    s.fail = { unifiClients: status };
+    assert.ok(has(await poll(), 'client'), 'the list from the first poll is still good');
+    s.fail = {};
+    await poll();
+    assert.deepEqual(s.lines, []);
+  });
+
+  test(`prometheus keep: ${status} on unifiClients for longer than KEEP_MS: UniFi sits out, no lines`, async (t) => {
+    const { s, poll } = await setup(t);
+    const before = await poll();
+    s.fail = { unifiClients: status };
+    s.clock += KEEP_MS;
+    const es = await poll();
+    for (const k of UNIFI_KINDS) assert.ok(!has(es, k), k);
+    s.fail = {};
+    assert.deepEqual(await poll(), before);
+    assert.deepEqual(s.lines, []);
+  });
+
   test(`prometheus keep: ${status} for longer than KEEP_MS: down fails the poll, UniFi sits out, no lines`, async (t) => {
     const { s, poll } = await setup(t);
     s.data = unifiLab();
