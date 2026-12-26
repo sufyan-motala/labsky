@@ -21,10 +21,10 @@ those exporters every 5 seconds or faster. At 15 seconds or slower the `[15s]` r
 traffic, Technitium queries) are mostly or always missing; in between they can come and go. If Prometheus rejects one
 query (for example an old server missing a function), only that preset sits the poll out; the queries for down targets,
 UniFi device state and UniFi clients, once answered, are treated as unanswered instead, so that nothing reads as
-recovered and no client as gone. If
-Prometheus fails to answer one (overloaded, query timeout), that preset keeps its last answer for up to 5 minutes and
-then sits out (the UniFi ones together). If Prometheus cannot be reached, answers none of them, or cannot say which
-targets are down, the poll fails and the last good picture stays on screen.
+recovered and no client as gone (if the clients query stays rejected for over 5 minutes, only the clients and their
+counts go; the gateway and devices stay). If Prometheus fails to answer one (overloaded, query timeout), that preset
+keeps its last answer for up to 5 minutes and then sits out (the UniFi ones together). If Prometheus cannot be reached,
+answers none of them, or cannot say which targets are down, the poll fails and the last good picture stays on screen.
 
 ## Host names
 

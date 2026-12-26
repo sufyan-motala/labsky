@@ -460,16 +460,26 @@ for (const status of [400, 422]) {
     assert.deepEqual(s.lines, []);
   });
 
-  test(`prometheus keep: ${status} on unifiClients for longer than KEEP_MS: UniFi sits out, no lines`, async (t) => {
+  test(`prometheus keep: ${status} on unifiClients for longer than KEEP_MS: only the clients go, an outage still prints`, async (t) => {
     const { s, poll } = await setup(t);
+    const wan = (up: string) => (s.data.unifi![0] = ser({ name: 'gateway', lsky_m: 'wanUp' }, up));
+    s.data = unifiLab();
+    wan('1');
     const before = await poll();
     s.fail = { unifiClients: status };
     s.clock += KEEP_MS;
     const es = await poll();
-    for (const k of UNIFI_KINDS) assert.ok(!has(es, k), k);
+    assert.ok(has(es, 'core') && has(es, 'device') && !has(es, 'client'));
+    for (const e of es) assert.equal(e.metrics?.clients, undefined, `${e.label}: unknown, not 0`);
+    assert.deepEqual(s.lines, []);
+    wan('0');
+    assert.equal(statusOf(await poll(), 'gateway'), 'warn');
+    wan('1');
+    assert.equal(statusOf(await poll(), 'gateway'), 'ok');
+    assert.deepEqual(s.lines.splice(0), ['gateway: internet down', 'gateway: internet back']);
     s.fail = {};
     assert.deepEqual(await poll(), before);
-    assert.deepEqual(s.lines, []);
+    assert.deepEqual(s.lines, [], 'nobody left or joined');
   });
 
   test(`prometheus keep: ${status} for longer than KEEP_MS: down fails the poll, UniFi sits out, no lines`, async (t) => {

@@ -550,7 +550,7 @@ export function mapPrometheus(
       put('rx', siteMetric('snmpWanRx') ?? devMetric('wanRx', m.name) ?? siteMetric('siteRx'));
       put('tx', siteMetric('snmpWanTx') ?? devMetric('wanTx', m.name) ?? siteMetric('siteTx'));
       put('latency', devMetric('latency', m.name) ?? siteMetric('siteLatency'), (n) => Math.round(n * 10000) / 10000);
-      metrics.clients = clients.size;
+      if (data.unifiClients) metrics.clients = clients.size; // no answer is not "0 clients"
       if (!offline && devMetric('wanUp', m.name) === 0) status = 'warn'; // the box is up, the internet is not
     } else {
       id = `prom:dev:${mac}`;
@@ -561,7 +561,7 @@ export function mapPrometheus(
         put('rx', devMetric('rx', m.name));
         put('tx', devMetric('tx', m.name));
       }
-      metrics.clients = clientCount.get(m.name) ?? 0;
+      if (data.unifiClients) metrics.clients = clientCount.get(m.name) ?? 0;
     }
     devIdByName.set(m.name, id);
     entities.push({

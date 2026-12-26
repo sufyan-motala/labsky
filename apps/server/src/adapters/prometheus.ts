@@ -94,7 +94,7 @@ export function createPrometheusAdapter(opts: {
     const data: PromData = {};
     const at = now();
     let failed = 0;
-    const missing = new Set<QueryName>(); // the server failed to answer, and nothing recent enough is kept
+    const missing = new Set<QueryName>(); // no answer and nothing recent enough kept, where that must not read as empty
     for (let i = 0; i < settled.length; i++) {
       const name = queries[i][0];
       const r = settled[i];
@@ -111,7 +111,9 @@ export function createPrometheusAdapter(opts: {
         if (status === undefined && !(kept && FALSE_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
-        else missing.add(name);
+        // A rejection can last for good. The gateway can do without its clients (it then reports no count), so they alone
+        // sit out: taking it along would hide an internet outage.
+        else if (status !== undefined || name !== 'unifiClients') missing.add(name);
         if (!failing.has(name))
           console.warn(`[prometheus] query ${name} failed: ${status === undefined ? 'rejected' : `HTTP ${status}`}`);
         failing.add(name);
@@ -120,7 +122,7 @@ export function createPrometheusAdapter(opts: {
     if (failed === queries.length) throw new Error('prometheus: every query failed');
     // No `down` answer reads as "every host is up": rather keep the last good picture, dimmed, than turn a dead host green.
     if (missing.has('down')) throw new Error('prometheus: no answer on which targets are down');
-    // The gateway's body is built from all three; with one missing it would report "internet back" or "0 clients".
+    // The gateway's body is built from all three; with one missing it could report "internet back".
     if (UNIFI.some((q) => missing.has(q))) for (const q of UNIFI) delete data[q];
     const { entities, edges, clientIds } = mapPrometheus(data, {
       hostLabel: opts.hostLabel,
