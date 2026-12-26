@@ -1,12 +1,22 @@
 // Body positions: each body orbits its parent in the (ax, bx) plane; parents are always placed before children.
 import { stepMoon } from './pulses.ts';
 import { thinkFloor } from './agent-state.ts';
-import type { UniverseState } from './types.ts';
+import type { Body, UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
 
 /** Next orbit angle for a free-running body: busier bodies orbit up to 1.55x faster (0.75 idle .. 1.55 flat out). */
 export function orbitStep(theta: number, omega: number, busy: number, mdt: number): number {
   return theta + mdt * omega * (0.75 + busy * 0.8);
+}
+
+/** Positions at the current angles without moving anything, for what is measured before the first frame. */
+export function settle(bodies: Body[]): void {
+  for (const b of bodies) {
+    if (b.parent < 0) continue;
+    const c = Math.cos(b.theta) * b.r;
+    const s = Math.sin(b.theta) * b.r;
+    b.pos.copy(bodies[b.parent].pos).addScaledVector(b.ax, c).addScaledVector(b.bx, s).addScaledVector(b.nx, b.lift);
+  }
 }
 
 /** Positions, parents first (bodies were appended in dependency order), plus the per-body flash/nova/deploy decay. */

@@ -1,6 +1,7 @@
 // Network links: which pairs are linked, the packet pool per link, and the static line attributes.
 import { BufferAttribute, Color, DynamicDrawUsage, LineSegments } from 'three';
 import type { Body, UniverseState } from './types.ts';
+import { settle } from './orbits.ts';
 import { LINK_C, TETHER_C } from '../palette.ts';
 import { clamp, rng } from '../util.ts';
 import { edgeMaterial } from '../materials.ts';
@@ -16,13 +17,7 @@ export function buildEdges(uni: UniverseState): void {
   const s = uni.store;
   uni.edges = [];
   // Initial positions (parents first), so link lengths are known before the first frame.
-  for (const b of uni.bodies) {
-    if (b.parent < 0) continue;
-    const pp = uni.bodies[b.parent].pos;
-    const c = Math.cos(b.theta) * b.r;
-    const sn = Math.sin(b.theta) * b.r;
-    b.pos.copy(pp).addScaledVector(b.ax, c).addScaledVector(b.bx, sn).addScaledVector(b.nx, b.lift);
-  }
+  settle(uni.bodies);
   // One link per pair: reported edges first, then the implicit core -> host / device uplinks they don't cover.
   const seen = new Set<string>();
   const add = (a: number | undefined, b: number | undefined, rate: number, color: Color) => {
