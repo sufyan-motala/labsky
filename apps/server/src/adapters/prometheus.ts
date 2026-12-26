@@ -26,8 +26,8 @@ export class QueryError extends Error {
 /** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
 export const KEEP_MS = 5 * 60_000;
 const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
-/** Without these, other presets' bodies stay but read as healthy: hosts as up, the internet as working. */
-const GOOD_NEWS: QueryName[] = ['down', 'unifi'];
+/** Without these, other presets' bodies stay but report news: hosts as up, the internet as back, every client as gone. */
+const FALSE_NEWS: QueryName[] = ['down', 'unifi', 'unifiClients'];
 
 /** URL userinfo is percent-encoded; a stray `%` that is not an escape is taken literally rather than thrown. */
 function decode(s: string): string {
@@ -86,7 +86,7 @@ export function createPrometheusAdapter(opts: {
   const now = opts.now ?? Date.now;
   const last = new Map<QueryName, { series: PromSeries[]; at: number }>();
   const failing = new Set<QueryName>(); // already logged: one line per stretch of server-side failures
-  let clientsLate = false; // UniFi was withheld from the first poll, so there is no client baseline yet
+  let clientsLate = false; // the first poll had no client list, so there is no baseline to judge joins by yet
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
@@ -94,7 +94,7 @@ export function createPrometheusAdapter(opts: {
     const data: PromData = {};
     const at = now();
     let failed = 0;
-    const missing = new Set<QueryName>(); // the server failed to answer, and nothing recent enough is kept
+    const missing = new Set<QueryName>(); // no answer and nothing recent enough kept, where that must not read as empty
     for (let i = 0; i < settled.length; i++) {
       const name = queries[i][0];
       const r = settled[i];
@@ -106,12 +106,14 @@ export function createPrometheusAdapter(opts: {
         failed++;
         const status = r.reason.serverStatus;
         const kept = last.get(name);
-        // Rejected: that preset sits this poll out. Not one whose absence reads as good news, if it was answered before
-        // (a 422 can be a one-off, such as series that briefly overlap): that would print "is back up".
-        if (status === undefined && !(kept && GOOD_NEWS.includes(name))) continue;
+        // Rejected: that preset sits this poll out. Not one whose absence reads as news, if it was answered before (a 422
+        // can be a one-off, such as series that briefly overlap): that would print "is back up" or "2 clients left".
+        if (status === undefined && !(kept && FALSE_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
-        else missing.add(name);
+        // A rejection can last for good. The gateway can do without its clients (it then reports no count), so they alone
+        // sit out: taking it along would hide an internet outage.
+        else if (status !== undefined || name !== 'unifiClients') missing.add(name);
         if (!failing.has(name))
           console.warn(`[prometheus] query ${name} failed: ${status === undefined ? 'rejected' : `HTTP ${status}`}`);
         failing.add(name);
@@ -120,17 +122,16 @@ export function createPrometheusAdapter(opts: {
     if (failed === queries.length) throw new Error('prometheus: every query failed');
     // No `down` answer reads as "every host is up": rather keep the last good picture, dimmed, than turn a dead host green.
     if (missing.has('down')) throw new Error('prometheus: no answer on which targets are down');
-    // The gateway's body is built from all three; with one missing it would report "internet back" or "0 clients".
-    const withheld = UNIFI.some((q) => missing.has(q));
-    if (withheld) for (const q of UNIFI) delete data[q];
+    // The gateway's body is built from all three; with one missing it could report "internet back".
+    if (UNIFI.some((q) => missing.has(q))) for (const q of UNIFI) delete data[q];
     const { entities, edges, clientIds } = mapPrometheus(data, {
       hostLabel: opts.hostLabel,
       clientNames: opts.clientNames,
       maxClients: opts.maxClients,
     });
-    if (withheld && !state.primed) clientsLate = true;
-    else if (clientsLate && !withheld) {
-      // UniFi's first answer came after the first poll: these clients are the baseline, they did not just join.
+    if (!data.unifiClients) clientsLate ||= !state.primed;
+    else if (clientsLate) {
+      // The first client list came after the first poll: these clients are the baseline, they did not just join.
       for (const id of clientIds.slice(0, MAX_CLIENT_MEMORY)) state.clients.add(id);
       clientsLate = false;
     }
