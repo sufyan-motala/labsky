@@ -1,5 +1,5 @@
 // Placement: turns one entity into a Body with its orbit (parent, radius, speed, tilt). Layout is deterministic:
-// everything random is seeded from the entity id, so a rebuild puts every body back where it was.
+// everything random is seeded from the entity id, so a reload puts every body back where it was (a rebuild keeps the orbits: carry.ts).
 import { Euler, Quaternion, Vector3 } from 'three';
 import { Color } from 'three';
 import type { Entity } from '@labsky/model';

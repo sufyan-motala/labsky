@@ -12,6 +12,7 @@ import type { Labels } from './labels.ts';
 import { U } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
+import { carryOrbits } from './universe/carry.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
 const REBUILD_GAP_MS = 1500; // topology changes rebuild the universe at most this often
@@ -61,11 +62,12 @@ export class FrameLoop {
     });
   }
 
-  /** A new universe for the current tier; the gateway and the spotlight subject carry over. */
+  /** A new universe for the current tier; the gateway, the orbits and the spotlight subject carry over. */
   rebuild(): void {
     const { ctx, scene, store, rig, dir } = this.p;
     const old = ctx.uni;
     ctx.uni = new Universe(store, qualityOf(rig.tier));
+    carryOrbits(ctx.uni, old);
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
     ctx.uni.wpp = old.wpp;
