@@ -4,6 +4,7 @@
   --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",Menlo,Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
   --pad:clamp(12px,1.6vw,28px);--tvk:1;--fs:calc(clamp(12.5px,.45vw + .55vh + 2px,17px) * var(--tvk));
   --label:#b0bdd0;--agent:#b9a6ff;--pill:#a9bad2;
+  --term-w:clamp(min(25em,60vw),34vw,42em); /* landscape terminal; #flat starts after it */
 }
 /* Wall mode (?tv=1, wide screens, scaled-down iframes): bigger type, brighter secondary text. */
 .tv{--fg:#dfe8f6;--dim:#97a6be;--label:#c6d2e3;--pill:#bccadd;--line:rgba(140,185,240,.22)}
@@ -82,7 +83,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #card.crit{border-color:rgba(255,77,94,.7);box-shadow:0 0 30px rgba(255,40,60,.25)}#card.crit .k{color:var(--crit)}#card.crit::before,#card.crit::after{border-color:var(--crit)}
 #card.crit .m s u{background:var(--crit)}
 /* terminal */
-#term{position:absolute;z-index:3;left:var(--pad);bottom:var(--pad);width:clamp(min(25em,60vw),34vw,42em);height:min(40vh,27em);display:flex;flex-direction:column;justify-content:flex-end;
+#term{position:absolute;z-index:3;left:var(--pad);bottom:var(--pad);width:var(--term-w);height:min(40vh,27em);display:flex;flex-direction:column;justify-content:flex-end;
   background:linear-gradient(rgba(4,8,16,.35),rgba(4,8,16,.78));border:1px solid var(--line);padding:.6em .9em .7em}
 #term h2{margin:0 0 .35em;font:inherit;font-size:.74em;letter-spacing:.24em;color:var(--label);text-transform:uppercase;display:flex;gap:.8em;align-items:center;flex:none}
 #term h2::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -160,10 +161,11 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 @keyframes bin-x{from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0)}}
 @keyframes bin-y{from{opacity:0;clip-path:inset(100% 0 0 0)}to{opacity:1;clip-path:inset(0)}}
 @keyframes bin{from{opacity:0;transform:translateY(-.4em)}}
-/* flat fallback (no WebGL) */
-#flat{position:absolute;inset:6em var(--pad) var(--pad);display:none;flex-wrap:wrap;align-content:center;justify-content:center;gap:1em}
+/* flat fallback (no WebGL, ?scene=0): host tiles in the area the terminal leaves free, so they never cover the vitals.
+   Landscape: right of the terminal; portrait (below): above it. Many hosts scroll inside that area. */
+#flat{position:absolute;top:6em;right:var(--pad);bottom:var(--pad);left:calc(var(--pad) + var(--term-w) + 1em);display:none;flex-wrap:wrap;align-content:safe center;justify-content:center;gap:1em;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #flat.on{display:flex}
-#flat div{border:1px solid var(--line);background:var(--panel);padding:.8em 1em;min-width:14em}
+#flat div{border:1px solid var(--line);background:var(--panel);padding:.8em 1em;min-width:min(14em,100%)}
 #flat b{display:block;font-weight:400;color:#eef5ff;letter-spacing:.08em}
 #flat span{color:var(--dim);font-size:.85em}
 #flat .warn b{color:var(--warn)}#flat .crit b{color:var(--crit)}#flat .down{opacity:.5}
@@ -182,6 +184,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   #sources{font-size:.9em;letter-spacing:.06em;gap:.25em 1.1em;margin-top:.1em;color:#cdd9ea}
   /* Bottom block: vitals strip, then the activity log; its top edge is a soft fade into the sky. */
   #term{left:0;right:0;bottom:0;top:65%;width:auto;height:auto;border:0;background:linear-gradient(rgba(2,4,10,0),rgba(2,4,10,.84) 2.2em,var(--bg));padding:1.6em var(--pad) calc(var(--pad) * 1.4)}
+  #flat{top:7.6em;bottom:35%;left:var(--pad)}
   #term h2{font-size:.7em;margin-bottom:.45em}
   #vitals{--g:1.6em;font-size:.9em;row-gap:.32em;margin-bottom:1.2em}
   #log{font-size:.94em;line-height:1.42}
