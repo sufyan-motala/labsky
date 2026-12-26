@@ -3,8 +3,9 @@ import { stepMoon } from './pulses.ts';
 import { thinkFloor } from './agent-state.ts';
 import type { Body, UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
+import { isMoon } from '../math.ts';
 
-/** Next orbit angle for a free-running body: busier bodies orbit up to 1.55x faster (0.75 idle .. 1.55 flat out). */
+/** Next orbit angle for a free-running body: busier bodies (moons excepted) orbit up to 1.55x faster (0.75 idle .. 1.55 flat out). */
 export function orbitStep(theta: number, omega: number, busy: number, mdt: number): number {
   return theta + mdt * omega * (0.75 + busy * 0.8);
 }
@@ -28,7 +29,9 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
     if (b.kind === 'agent') b.think = Math.max(b.think, thinkFloor(b.e.metrics?.state, t));
     if (b.parent < 0) continue; // core and hosts are fixed
     const p = B[b.parent];
-    const ang = b.fixed ? b.theta + t * b.omega : (b.theta = orbitStep(b.theta, b.omega, b.busy, mdt));
+    // Moons share their shell's circle, so their own load must not change their speed (they would run into each other).
+    const busy = isMoon(b.kind, p.kind) ? 0 : b.busy;
+    const ang = b.fixed ? b.theta + t * b.omega : (b.theta = orbitStep(b.theta, b.omega, busy, mdt));
     b.ang = ang;
     const r = b.r;
     const c = Math.cos(ang) * r;

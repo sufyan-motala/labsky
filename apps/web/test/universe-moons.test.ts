@@ -42,3 +42,29 @@ for (const [name, parent] of [
       const mixed = closest([parent], [...kinds('service'), ...kinds('probe')]);
       assert.ok(mixed > alone * 0.6, `closest pair ${mixed.toFixed(3)}, ${alone.toFixed(3)} when all are services`);
     });
+
+// Moons of one shell share a plane and are spaced only by their angle: any difference in speed closes the gap.
+for (const [name, metrics] of [
+  ['idle', () => ({})],
+  ['unevenly busy', (i: number) => ({ cpu: (i % 5) / 4 })],
+] as const)
+  test(`${name} moons keep their spacing on each shell for an hour`, () => {
+    const moons = Array.from({ length: 13 }, (_, i) => ({ ...E(`m${i}`, 'service', 'p'), metrics: metrics(i) }));
+    const store = new Store();
+    store.applyDelta({ rev: 1, upsert: [E('core', 'core'), E('host', 'host'), E('p', 'stack', 'host'), ...moons] });
+    const uni = new Universe(store, QUALITY);
+    const bodies = moons.map((m) => uni.bodies[uni.byId.get(m.id)!]);
+    // The first shell holds five moons, the second eight.
+    const shells = [bodies.slice(0, 0), bodies.slice(0, 0)];
+    const inner = Math.min(...bodies.map((b) => b.r));
+    for (const b of bodies) shells[b.r - inner < 0.25 ? 0 : 1].push(b);
+    assert.deepEqual(
+      shells.map((s) => s.length),
+      [5, 8],
+    );
+    const spacing = () => shells.flatMap((s) => s.map((b) => b.theta - s[0].theta));
+    const before = spacing();
+    for (let t = 1; t <= 3600; t++) uni.update(t, 1, 1);
+    for (const [i, gap] of spacing().entries())
+      assert.ok(Math.abs(gap - before[i]) < 1e-6, `moon ${i} drifted ${(gap - before[i]).toFixed(3)} rad`);
+  });
