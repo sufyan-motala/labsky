@@ -233,6 +233,24 @@ test('tautulli: two streams of one title by one viewer take a history row each',
   );
 });
 
+test('tautulli: an end printed before the history first answers is not printed again with it', async (t) => {
+  const { plex, server } = tautulli(t);
+  const s = server();
+  plex.sessions = [session('1', 'Film')]; // over already, but Plex still lists it
+  plex.history = undefined;
+  await s.pollAt(0);
+  plex.sessions = [];
+  plex.history = [row(2, 'Film', T0 - 10 * SEC), row(1, 'Other', T0 - 60 * MIN)];
+  for (const at of [15, 30, 45, 60, 75]) await s.pollAt(at * SEC); // the first poll's request is retried after a minute
+  assert.deepEqual(
+    s.events.map(line).sort((a, b) => Number(a[1]) - Number(b[1])),
+    [
+      ['stream ended: Other (Viewer)', T0 - 60 * MIN],
+      ['stream ended: Film (Viewer)', T0 - 10 * SEC],
+    ],
+  );
+});
+
 // ---- unraid ----------------------------------------------------------------------------------------------------------
 
 function unraid(t: TestContext) {

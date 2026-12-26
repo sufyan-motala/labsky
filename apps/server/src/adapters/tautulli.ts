@@ -487,8 +487,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       });
       if (finished) {
         seeded = true;
-        // On a late answer, skip streams that ended after the baseline: endedEvents() prints those.
-        const old = finished.filter((h) => baselineAt === undefined || (toMs(h.stopped, 's') ?? 0) <= baselineAt);
+        // On a late answer, skip streams that ended after the baseline: endedEvents() prints those. It may have printed
+        // an earlier one too, that Plex still listed at the baseline.
+        const old = finished.filter(
+          (h) => (baselineAt === undefined || (toMs(h.stopped, 's') ?? 0) <= baselineAt) && !taken.includes(rowKey(h)),
+        );
         seededRows = old.map(rowKey);
         for (const e of historySeed(old, cfg.showTitles)) emit?.(e);
       } else if (wantSeed) seedDue = now + RETRY_EVERY_MS;
