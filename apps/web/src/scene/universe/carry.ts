@@ -1,5 +1,6 @@
 // A rebuild lays the universe out from scratch, with every body back at its starting angle. Bodies that were already
 // there keep the angle they had, so the sky does not jump whenever a client or a container comes or goes.
+import { isMoon } from '../math.ts';
 import { TAU } from '../palette.ts';
 import { settle } from './orbits.ts';
 import type { Body } from './types.ts';
@@ -32,7 +33,7 @@ export function widestGap(angles: number[]): number {
 /** Whether siblings of this body share its circle, evenly spaced by the layout (place.ts). */
 function sharesCircle(b: Body, parent: Body): boolean {
   if (parent.kind === 'core') return b.kind === 'probe';
-  return parent.kind !== 'host' && parent.kind !== 'device' && b.kind !== 'agent' && b.kind !== 'client';
+  return isMoon(b.kind, parent.kind);
 }
 
 /** Continue the orbits of `old` in the freshly built `uni`. */
