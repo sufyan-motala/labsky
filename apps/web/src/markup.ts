@@ -36,7 +36,7 @@ export function vitalsMarkup(hosts: Entity[]): { html: string; gpu: boolean; tem
   if (any)
     for (const h of hosts) {
       const m = h.metrics || {};
-      out += html`<b class="${h.status}">${h.label}</b>`.s;
+      out += html`<b class="${h.status}"><bdi>${h.label}</bdi></b>`.s;
       out += vbar('cpu', m.cpu, false).s;
       out += vbar('mem', m.mem, true).s;
       if (gpu) out += (m.gpu == null ? raw('<span class="na">–</span>') : vbar('gpu', m.gpu, false)).s;

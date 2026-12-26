@@ -82,7 +82,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #card.crit{border-color:rgba(255,77,94,.7);box-shadow:0 0 30px rgba(255,40,60,.25)}#card.crit .k{color:var(--crit)}#card.crit::before,#card.crit::after{border-color:var(--crit)}
 #card.crit .m s u{background:var(--crit)}
 /* terminal */
-#term{position:absolute;z-index:3;left:var(--pad);bottom:var(--pad);width:min(42em,34vw);height:min(40vh,27em);display:flex;flex-direction:column;justify-content:flex-end;
+#term{position:absolute;z-index:3;left:var(--pad);bottom:var(--pad);width:clamp(min(25em,60vw),34vw,42em);height:min(40vh,27em);display:flex;flex-direction:column;justify-content:flex-end;
   background:linear-gradient(rgba(4,8,16,.35),rgba(4,8,16,.78));border:1px solid var(--line);padding:.6em .9em .7em}
 #term h2{margin:0 0 .35em;font:inherit;font-size:.74em;letter-spacing:.24em;color:var(--label);text-transform:uppercase;display:flex;gap:.8em;align-items:center;flex:none}
 #term h2::after{content:"";flex:1;height:1px;background:var(--line)}
@@ -111,26 +111,28 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #crew .wait i,#crew .wait b{color:var(--warn)}
 #crew .idle{opacity:.55}
 #crew .more{grid-column:1/-1;color:var(--faint)}#crew .more::before{display:none}
-#vitals{display:grid;grid-template-columns:max-content repeat(var(--vc,3),minmax(0,1fr));gap:.3em 1.4em;align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
+#vitals{--g:1.4em;display:grid;gap:.3em clamp(.4em,5% - .75em,var(--g));align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
 #vitals:empty{display:none}
 #vitals b{font-weight:500;color:#eef4ff;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:.55em;font-size:.94em}
+#vitals bdi{overflow:hidden;text-overflow:ellipsis}
 #vitals b::before{content:"";width:.5em;height:.5em;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok);flex:none}
 #vitals b.warn::before{background:var(--warn);box-shadow:0 0 6px var(--warn)}#vitals b.crit::before{background:var(--crit);box-shadow:0 0 6px var(--crit)}
 #vitals b.down::before{background:#56607a;box-shadow:none}
 #vitals span{display:flex;align-items:center;gap:.5em;white-space:nowrap;min-width:0;color:#e6edf8}
 #vitals i{font-style:normal;color:#aab8cd;font-size:.9em;letter-spacing:.08em}
-#vitals s{flex:1;min-width:1.5em;height:4px;border-radius:2px;background:rgba(150,200,255,.17);position:relative;text-decoration:none;overflow:hidden}
+#vitals s{flex:1;min-width:1.2em;height:4px;border-radius:2px;background:rgba(150,200,255,.17);position:relative;text-decoration:none;overflow:hidden}
 #vitals u{position:absolute;left:0;top:0;bottom:0;background:var(--accent);text-decoration:none;box-shadow:0 0 6px rgba(127,216,255,.5)}
 #vitals .na{color:var(--faint)}
 #vitals u.gpu{background:#78ffc0}#vitals .warn u,#vitals u.warn{background:var(--warn)}#vitals u.crit{background:var(--crit)}
 #vitals em{font-style:normal;min-width:3.2em;text-align:right}#vitals em.warn{color:var(--warn)}#vitals em.crit{color:var(--crit)}
-/* too narrow for "label bar value" per column (phones, short landscape): no bars, the label sits above the value.
-   Always stacked, not wrapped on demand: the strip's height must not change with the numbers (the log is sized under it) */
+/* too narrow for "label bar value" per column (phones, short landscape): no bars and tighter gaps
+   (the column gap shrinks by itself, a container cannot query its own size). Still one line per
+   host: the strip must not grow, the terminal box is short on these screens. */
 #vitals{container-type:inline-size}
 @container (max-width:33em){
   #vitals s{display:none}
-  #vitals span{flex-direction:column;align-items:flex-start;gap:0}
-  #vitals em{min-width:0}
+  #vitals span{gap:.3em}
+  #vitals em{min-width:4ch}
 }
 /* internet gateway label (positioned by the scene) */
 .tag{position:absolute;left:0;top:0;z-index:2;font-size:.9em;letter-spacing:.24em;text-transform:uppercase;color:#dff4ff;opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap;padding:.16em .6em .16em .84em;border-radius:1em;background:rgba(2,4,10,.72);border:1px solid rgba(140,200,255,.2);text-shadow:0 0 3px #02040a}
@@ -179,7 +181,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
   /* Bottom block: vitals strip, then the activity log; its top edge is a soft fade into the sky. */
   #term{left:0;right:0;bottom:0;top:65%;width:auto;height:auto;border:0;background:linear-gradient(rgba(2,4,10,0),rgba(2,4,10,.84) 2.2em,var(--bg));padding:1.6em var(--pad) calc(var(--pad) * 1.4)}
   #term h2{font-size:.7em;margin-bottom:.45em}
-  #vitals{font-size:.9em;gap:.32em 1.6em;margin-bottom:1.2em}
+  #vitals{--g:1.6em;font-size:.9em;row-gap:.32em;margin-bottom:1.2em}
   #log{font-size:.94em;line-height:1.42}
   #log em{width:7.6em}
   #log time{color:#a2b0c6}

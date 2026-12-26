@@ -368,7 +368,8 @@ export class Hud {
     if (v.html === this.vitalsHtml) return;
     this.vitalsHtml = v.html;
     const el = $('vitals');
-    el.style.gridTemplateColumns = `max-content repeat(${v.gpu ? 3 : 2},minmax(0,1fr))${v.temp ? ' max-content' : ''}`;
+    // Values keep their width; a long hostname is what gives way (ellipsis).
+    el.style.gridTemplateColumns = `minmax(0,max-content) repeat(${v.gpu ? 3 : 2},minmax(max-content,1fr))${v.temp ? ' max-content' : ''}`;
     el.innerHTML = v.html;
     if (v.rows !== this.vitalsRows) {
       this.vitalsRows = v.rows;
