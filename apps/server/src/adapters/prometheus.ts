@@ -26,6 +26,8 @@ export class QueryError extends Error {
 /** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
 export const KEEP_MS = 5 * 60_000;
 const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
+/** Without these, other presets' bodies stay but read as healthy: hosts as up, the internet as working. */
+const GOOD_NEWS: QueryName[] = ['down', 'unifi'];
 
 /** URL userinfo is percent-encoded; a stray `%` that is not an escape is taken literally rather than thrown. */
 function decode(s: string): string {
@@ -103,12 +105,15 @@ export function createPrometheusAdapter(opts: {
       } else if (r.reason instanceof QueryError) {
         failed++;
         const status = r.reason.serverStatus;
-        if (status === undefined) continue; // rejected: that preset sits this poll out
-        // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         const kept = last.get(name);
+        // Rejected: that preset sits this poll out. Not one whose absence reads as good news, if it was answered before
+        // (a 422 can be a one-off, such as series that briefly overlap): that would print "is back up".
+        if (status === undefined && !(kept && GOOD_NEWS.includes(name))) continue;
+        // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
         if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
         else missing.add(name);
-        if (!failing.has(name)) console.warn(`[prometheus] query ${name} failed: HTTP ${status}`);
+        if (!failing.has(name))
+          console.warn(`[prometheus] query ${name} failed: ${status === undefined ? 'rejected' : `HTTP ${status}`}`);
         failing.add(name);
       } else throw r.reason; // unreachable / timed out: let the poller keep the last good picture
     }
