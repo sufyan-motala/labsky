@@ -170,11 +170,14 @@ const CW = 72;
 const CH = 20;
 // The chip goes in the header's second row (beside the sources line), not in #stats: that row has the free room, and
 // a chip in #stats pushes the lowest-priority stats (GPU power, downloads) out of the header on a portrait pane.
+// The empty full-width ::after starts that row: without it both move up beside the stats and take their room. The
+// negative margins take back the extra row gap it adds.
 const CSS = `
-#top.has-fps #sources{flex:1 1 0;min-width:0}
+#top.has-fps::after{content:"";order:8;flex:0 0 100%}
+#top.has-fps #sources{flex:1 1 0;min-width:0;margin-top:-.6em}
 #st-fps{--tone:var(--ok)}
 #st-fps[data-tone=warn]{--tone:var(--warn)}#st-fps[data-tone=crit]{--tone:var(--crit)}
-#top #st-fps{order:10;margin-left:auto;align-self:center;flex-direction:row;align-items:center;gap:.7em}
+#top #st-fps{order:10;margin:-.5em 0 0 auto;align-self:center;flex-direction:row;align-items:center;gap:.7em}
 #st-fps canvas{width:3.6em;height:1.15em;display:block;opacity:.9}
 #st-fps .v{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
 #st-fps b::before{content:"";display:inline-block;width:.42em;height:.42em;border-radius:50%;margin-right:.45em;vertical-align:.08em;background:var(--tone);box-shadow:0 0 8px var(--tone)}

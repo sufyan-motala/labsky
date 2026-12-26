@@ -77,3 +77,15 @@ test('the right-aligned row overflows on the side scrollWidth counts', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /^#stats\{[^}]*justify-content:safe flex-end[;}]/m);
 });
+
+// #stats and, beside the chip, #sources have flex base 0, so both fit the first line: the sources and the chip moved up
+// next to the stats, which lost their room (at 1920 px five were hidden). Only a full-width item between them breaks it.
+test('the frame-rate chip and the sources line start a second header row', () => {
+  const css = readFileSync(new URL('../src/overlay.ts', import.meta.url), 'utf8');
+  const style = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const brk = /^#top\.has-fps::after\{content:"";order:(\d+);flex:0 0 100%\}/m.exec(css);
+  assert.ok(brk, 'a full-width break is needed');
+  const sources = Number(/^#sources\{order:(\d+)/m.exec(style)?.[1]);
+  const chip = Number(/^#top #st-fps\{order:(\d+)/m.exec(css)?.[1]);
+  assert.ok(Number(brk[1]) < sources && sources < chip, 'break, then sources, then chip');
+});
