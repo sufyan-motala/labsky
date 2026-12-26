@@ -124,6 +124,14 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #vitals .na{color:var(--faint)}
 #vitals u.gpu{background:#78ffc0}#vitals .warn u,#vitals u.warn{background:var(--warn)}#vitals u.crit{background:var(--crit)}
 #vitals em{font-style:normal;min-width:3.2em;text-align:right}#vitals em.warn{color:var(--warn)}#vitals em.crit{color:var(--crit)}
+/* too narrow for "label bar value" per column (phones, short landscape): no bars, the label sits above the value.
+   Always stacked, not wrapped on demand: the strip's height must not change with the numbers (the log is sized under it) */
+#vitals{container-type:inline-size}
+@container (max-width:33em){
+  #vitals s{display:none}
+  #vitals span{flex-direction:column;align-items:flex-start;gap:0}
+  #vitals em{min-width:0}
+}
 /* internet gateway label (positioned by the scene) */
 .tag{position:absolute;left:0;top:0;z-index:2;font-size:.9em;letter-spacing:.24em;text-transform:uppercase;color:#dff4ff;opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap;padding:.16em .6em .16em .84em;border-radius:1em;background:rgba(2,4,10,.72);border:1px solid rgba(140,200,255,.2);text-shadow:0 0 3px #02040a}
 .tag.on{opacity:1;transition:opacity 1s}
