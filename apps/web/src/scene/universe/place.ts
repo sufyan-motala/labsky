@@ -205,8 +205,10 @@ function orbitElsewhere(
       per = 5 + 3 * shell;
     }
     const inShell = Math.max(1, Math.min(per, nk - first));
-    o.rad = p.size * 1.8 + 0.35 + shell * 0.5 + r() * 0.06;
-    o.omega = (0.42 / Math.sqrt(o.rad)) * (1 - shell * 0.12);
+    const shellRad = p.size * 1.8 + 0.35 + shell * 0.5;
+    o.rad = shellRad + r() * 0.06;
+    // One speed per shell, from the shell's radius rather than the moon's jittered one, or neighbours drift together.
+    o.omega = (0.42 / Math.sqrt(shellRad)) * (1 - shell * 0.12);
     o.theta = ((rk - first) / inShell) * TAU + shell * 0.9;
     tilt(o, p, r, 0.8, rng(hash(p.id) ^ ((shell + 1) * 7919)));
   }
