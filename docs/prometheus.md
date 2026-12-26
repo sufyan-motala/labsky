@@ -22,8 +22,8 @@ traffic, Technitium queries) are mostly or always missing; in between they can c
 query (for example an old server missing a function), only that preset sits the poll out; the queries for down targets
 and UniFi device state, once answered, are treated as unanswered instead, so that nothing reads as recovered. If
 Prometheus fails to answer one (overloaded, query timeout), that preset keeps its last answer for up to 5 minutes and
-then sits out (the UniFi ones together). If Prometheus cannot be reached, answers none of them, or can no longer say
-which targets are down, the poll fails and the last good picture stays on screen.
+then sits out (the UniFi ones together). If Prometheus cannot be reached, answers none of them, or cannot say which
+targets are down, the poll fails and the last good picture stays on screen.
 
 ## Host names
 
