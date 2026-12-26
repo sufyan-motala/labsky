@@ -80,7 +80,8 @@ if (params.has('replay')) {
   import('./replay.ts')
     .then((m) => {
       const o = m.parseReplay(params);
-      if (o) void m.startReplay(store, o, { chip: (t) => hud.setReplay(t), fallback: live });
+      if (o)
+        void m.startReplay(store, o, { chip: (t) => hud.setReplay(t), clear: () => hud.clearLog(), fallback: live });
       else live();
     })
     .catch(live);
@@ -91,7 +92,8 @@ else
   fetch('/api/snapshot')
     .then((r) => (r.ok ? (r.json() as Promise<Snapshot>) : null))
     .then((s) => {
-      if (s && !store.rev) store.applySnapshot(s);
+      // A replay's base has rev 0 too, but it is not to be replaced by the live picture.
+      if (s && !store.rev && !store.entities.size) store.applySnapshot(s);
     })
     .catch(() => {});
 

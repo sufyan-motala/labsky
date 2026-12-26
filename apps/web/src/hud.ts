@@ -467,6 +467,12 @@ export class Hud {
     if (this.lastEvent.size > 500) this.lastEvent.clear();
   }
 
+  clearLog(): void {
+    this.log.replaceChildren();
+    this.agentActs = [];
+    this.lastEvent.clear();
+  }
+
   /** Fill the card for an entity (or hide it). Content refreshes on deltas via refreshCard(). */
   spotlight(id: string | null): void {
     this.spotId = id;

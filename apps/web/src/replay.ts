@@ -111,6 +111,8 @@ declare global {
 
 export interface ReplayHooks {
   chip(text: string): void;
+  /** The replay (re)starts: drop the activity shown so far. Newer lines would push out the replayed ones. */
+  clear(): void;
   /** History unavailable (off, empty, network): the caller falls back to the live stream. */
   fallback(): void;
 }
@@ -149,14 +151,19 @@ export async function startReplay(
     loops: 0,
     done: false,
   });
-  store.applySnapshot(data.base);
+  const rewind = () => {
+    hooks.clear();
+    store.forgetEvents();
+    store.applySnapshot(data.base);
+  };
+  rewind();
   hooks.chip(chipText(data.from, o.speed, store.tz));
   const timer = setInterval(() => {
     const p = position(now() - t0, o.speed, span, o.loop);
     if (p.loops !== loops) {
       loops = p.loops;
       applied = 0;
-      store.applySnapshot(data.base); // new loop: back to the state at the start of the window
+      rewind(); // new loop: back to the state at the start of the window
     }
     const upto = framesUpTo(data.frames, data.from + p.offset);
     for (; applied < upto; applied++) store.applyDelta(data.frames[applied]);
