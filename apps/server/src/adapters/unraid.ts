@@ -346,8 +346,8 @@ export interface UnraidState {
   disks: Map<string, { status: string; hot: boolean }>;
   moverActive?: boolean;
   moverSince?: number;
-  notifications?: Set<string>; // unread ids already shown
-  notificationsFrom?: number; // time of the oldest one listed, when the list was full: older ones may be waiting behind it
+  notifications?: Set<string>; // ids already listed, kept until the list shows all unread ones again
+  notificationsFrom?: number; // unread ones up to this time were already waiting behind the list on the first poll
   fullPools?: Map<string, number>; // share group -> 90 or 95 once flagged (hysteresis)
 }
 
@@ -445,14 +445,18 @@ export function unraidEvents(
   // Unraid's own notifications: whatever Fix Common Problems, the array or the flash drive raise. ALERT is critical.
   const list = extras?.notifications?.list;
   if (list) {
-    const ids = new Set<string>();
+    // The count also has the ones Unraid could not read and left out of the list.
+    const unread = extras.notifications?.overview?.unread?.total ?? 0;
+    const full = list.length >= NOTIFICATION_ROWS || unread >= NOTIFICATION_ROWS;
+    // While others may be waiting behind the list, one pushed out of it can come back: remember it was shown.
+    const ids = new Set(full ? prev?.notifications : undefined);
     for (const n of list) {
       if (!n.id) continue;
       ids.add(n.id);
       if (!prev?.notifications || prev.notifications.has(n.id)) continue;
       const ts = toMs(n.timestamp);
-      // Older than all that was listed: it moved up because newer ones were read. (Or it came in a burst too big for the
-      // list, but then it is late, and the unread count has it.)
+      // From before the first poll: it moved up because newer ones were read. (One that came in a burst too big for the
+      // list is newer than that, and prints when it gets in.)
       if (ts && prev.notificationsFrom && ts <= prev.notificationsFrom) continue;
       const level = n.importance === 'ALERT' ? 'crit' : n.importance === 'WARNING' ? 'warn' : 'info';
       const text = [n.title, n.subject].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 160) || 'notification';
@@ -460,7 +464,8 @@ export function unraidEvents(
     }
     state.notifications = ids;
     const times = list.map((n) => toMs(n.timestamp)).filter((t) => t !== undefined);
-    state.notificationsFrom = list.length >= NOTIFICATION_ROWS && times.length ? Math.min(...times) : undefined;
+    if (!full) state.notificationsFrom = undefined;
+    else if (!prev?.notifications && times.length) state.notificationsFrom = Math.min(...times);
   }
 
   // Pools filling up: 90% warns, 95% is critical, and it takes two points of slack to clear (no flapping).

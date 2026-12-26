@@ -81,6 +81,41 @@ test('unraid spec: a list under 10 rows never loses a new one, whatever its time
   }
 });
 
+test('unraid spec: one that a burst kept out of the list prints when it gets in, once', () => {
+  // Twelve arrive at once, the oldest an ALERT outside the ten rows.
+  const list = (unread: number[]): UnraidExtras => ({
+    notifications: { list: window(unread).map((n) => note(n, n === 21 ? 'ALERT' : 'WARNING')) },
+  });
+  for (const before of [[], range(1, 3), range(1, 15)]) {
+    const poll = polls();
+    const label = `${before.length} unread before`;
+    assert.deepEqual(poll(list(before)), [], label);
+    assert.deepEqual(poll(undefined), [], label);
+    assert.equal(poll(list([...before, ...range(21, 32)])).length, 5, `${label}: capped per poll`);
+    // A second burst pushes shown ones out; they come back with the hidden ones and stay silent.
+    assert.equal(poll(list([...before, ...range(21, 37)])).length, 5, label);
+    assert.deepEqual(poll(undefined), [], label);
+    assert.deepEqual(poll(list([...before, ...range(21, 25)])), ['warn note 22', 'crit note 21'], label);
+    assert.deepEqual(poll(list([...before, 21])), [], label);
+  }
+});
+
+test('unraid spec: a full window with an unreadable file, so 9 rows, still hides the older ones', () => {
+  const poll = polls();
+  // Unraid counts the file it cannot parse (27 here) but leaves it out of the list.
+  const list = (unread: number[]): UnraidExtras => ({
+    notifications: {
+      overview: { unread: { total: unread.length } },
+      list: window(unread)
+        .filter((n) => n !== 27)
+        .map((n) => note(n)),
+    },
+  });
+  assert.deepEqual(poll(list(range(1, 30))), []);
+  assert.deepEqual(poll(list(range(1, 28))), [], 'two read');
+  assert.deepEqual(poll(list([...range(1, 28), 31])), ['warn note 31']);
+});
+
 test('unraid spec: random reading and arriving prints exactly the new ones', () => {
   let seed = 7;
   const rnd = (n: number) => {
