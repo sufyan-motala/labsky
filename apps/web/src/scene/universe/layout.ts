@@ -107,8 +107,8 @@ function placeRest(uni: UniverseState, plan: Plan): void {
   const childRank = new Map<string, number>();
   const childCount = new Map<string, number>();
   for (const e of rest) {
-    const p = e.parent && store.entities.has(e.parent) ? e.parent : core.id;
-    const k = p + '|' + group(e.kind);
+    const p = (e.parent && e.parent !== e.id && store.entities.get(e.parent)) || core;
+    const k = p.id + '|' + group(e.kind, p.kind);
     childRank.set(e.id, childCount.get(k) || 0);
     childCount.set(k, (childCount.get(k) || 0) + 1);
   }

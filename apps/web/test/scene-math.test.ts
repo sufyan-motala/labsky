@@ -77,9 +77,11 @@ test('logSize: absent is 0, base at unit, +step per doubling, clamped to max dou
 });
 
 test('group: own-group kinds rank among themselves, everything else shares "o"', () => {
-  for (const k of OWN_GROUP) assert.equal(group(k), k);
-  for (const k of KNOWN) if (!OWN_GROUP.has(k)) assert.equal(group(k), 'o');
-  assert.equal(group('mystery'), 'o');
+  for (const parent of ['core', 'host', 'device']) {
+    for (const k of OWN_GROUP) assert.equal(group(k, parent), k);
+    for (const k of KNOWN) if (!OWN_GROUP.has(k)) assert.equal(group(k, parent), 'o');
+    assert.equal(group('mystery', parent), 'o');
+  }
   assert.deepEqual([...OWN_GROUP].sort(), ['agent', 'client', 'device', 'disk', 'probe']);
   assert.deepEqual([...KNOWN].sort(), [
     'agent',
@@ -93,6 +95,13 @@ test('group: own-group kinds rank among themselves, everything else shares "o"',
     'stack',
   ]);
   for (const k of OWN_GROUP) assert.ok(KNOWN.has(k));
+});
+
+test('group: moons of a stack or a service rank together, its agents and clients apart', () => {
+  for (const parent of ['stack', 'service', 'mystery']) {
+    for (const k of ['service', 'probe', 'disk', 'device', 'mystery']) assert.equal(group(k, parent), 'o');
+    for (const k of ['agent', 'client']) assert.equal(group(k, parent), k);
+  }
 });
 
 const TAN = Math.tan((46 * Math.PI) / 360);

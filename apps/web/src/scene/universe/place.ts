@@ -223,7 +223,7 @@ export function placeChild(
   const p = uni.bodies[pi];
   const r = rng(hash(e.id));
   const rk = rank.get(e.id) || 0;
-  const nk = count.get(p.id + '|' + group(e.kind)) || 1;
+  const nk = count.get(p.id + '|' + group(e.kind, p.kind)) || 1;
   const o: Orbit = { rad: 0, omega: 0, theta: r() * TAU, lift: 0, orbitParent: pi, ax: p.ax, bx: p.bx };
   let mesh: number = MESH_NONE;
   let size = 0.3;

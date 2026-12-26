@@ -6,12 +6,19 @@ const UP = new Vector3(0, 1, 0);
 
 /** Kinds the layout knows how to place; anything else is treated as a planet-like body. */
 export const KNOWN = new Set(['core', 'host', 'stack', 'service', 'device', 'client', 'disk', 'agent', 'probe']);
-/** Kinds laid out by their own rule, ranked only among themselves. */
+/** Kinds laid out by their own rule, ranked only among themselves unless they are moons. */
 export const OWN_GROUP = new Set(['disk', 'client', 'device', 'probe', 'agent']);
 
-/** Sibling group for rank/count: kinds laid out by their own rule are ranked among themselves. */
-export function group(kind: string): string {
-  return OWN_GROUP.has(kind) ? kind : 'o';
+/** Whether a body is a moon on its parent's shells, which moons of every kind share (place.ts orbitElsewhere). */
+export function isMoon(kind: string, parentKind: string): boolean {
+  return (
+    parentKind !== 'core' && parentKind !== 'host' && parentKind !== 'device' && kind !== 'agent' && kind !== 'client'
+  );
+}
+
+/** Sibling group for rank/count: kinds laid out by their own rule are ranked among themselves, moons all together. */
+export function group(kind: string, parentKind: string): string {
+  return OWN_GROUP.has(kind) && !isMoon(kind, parentKind) ? kind : 'o';
 }
 
 /** Body radius from a byte count: `base` at `unit` bytes, +`step` per doubling, at most `max` doublings; 0 when absent. */
