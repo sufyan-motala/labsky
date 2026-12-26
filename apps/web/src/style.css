@@ -111,7 +111,10 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #crew .wait i,#crew .wait b{color:var(--warn)}
 #crew .idle{opacity:.55}
 #crew .more{grid-column:1/-1;color:var(--faint)}#crew .more::before{display:none}
-#vitals{--g:1.4em;display:grid;gap:.3em clamp(.4em,5% - .75em,var(--g));align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
+/* --need: width of a row with an 8-letter hostname and minimum bars, without its --n gaps. The gaps only get what is left
+   over, so they shrink before a short name is cut. Per column set (classes from hud.ts); the bar cutoffs below follow it. */
+#vitals{--g:1.4em;--n:2;--need:19.6em;display:grid;gap:.3em clamp(.4em,(100% - var(--need))/var(--n),var(--g));align-items:center;margin:0 0 .8em;font-size:.84em;flex:none;font-variant-numeric:tabular-nums}
+#vitals.temp{--n:3;--need:22em}#vitals.gpu{--n:3;--need:26em}#vitals.gpu.temp{--n:4;--need:28.4em}
 #vitals:empty{display:none}
 #vitals b{font-weight:500;color:#eef4ff;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;display:flex;align-items:center;gap:.55em;font-size:.94em}
 #vitals bdi{overflow:hidden;text-overflow:ellipsis}
@@ -124,16 +127,15 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 #vitals u{position:absolute;left:0;top:0;bottom:0;background:var(--accent);text-decoration:none;box-shadow:0 0 6px rgba(127,216,255,.5)}
 #vitals .na{color:var(--faint)}
 #vitals u.gpu{background:#78ffc0}#vitals .warn u,#vitals u.warn{background:var(--warn)}#vitals u.crit{background:var(--crit)}
-#vitals em{font-style:normal;min-width:3.2em;text-align:right}#vitals em.warn{color:var(--warn)}#vitals em.crit{color:var(--crit)}
-/* too narrow for "label bar value" per column (phones, short landscape): no bars and tighter gaps
-   (the column gap shrinks by itself, a container cannot query its own size). Still one line per
-   host: the strip must not grow, the terminal box is short on these screens. */
+#vitals em{font-style:normal;min-width:4ch;text-align:right}#vitals em.warn{color:var(--warn)}#vitals em.crit{color:var(--crit)}
+/* too narrow for "label bar value" per column (phones, short landscape): no bars. The cutoff is --need plus the minimum
+   gaps, so a strip with fewer columns keeps its bars longer. Still one line per host: the strip must not grow, the
+   terminal box is short on these screens. */
 #vitals{container-type:inline-size}
-@container (max-width:33em){
-  #vitals s{display:none}
-  #vitals span{gap:.3em}
-  #vitals em{min-width:4ch}
-}
+@container (max-width:20.4em){#vitals s{display:none}#vitals span{gap:.3em}}
+@container (max-width:23em){#vitals.temp s{display:none}#vitals.temp span{gap:.3em}}
+@container (max-width:27.2em){#vitals.gpu s{display:none}#vitals.gpu span{gap:.3em}}
+@container (max-width:30em){#vitals.gpu.temp s{display:none}#vitals.gpu.temp span{gap:.3em}}
 /* internet gateway label (positioned by the scene) */
 .tag{position:absolute;left:0;top:0;z-index:2;font-size:.9em;letter-spacing:.24em;text-transform:uppercase;color:#dff4ff;opacity:0;transition:opacity .12s;pointer-events:none;white-space:nowrap;padding:.16em .6em .16em .84em;border-radius:1em;background:rgba(2,4,10,.72);border:1px solid rgba(140,200,255,.2);text-shadow:0 0 3px #02040a}
 .tag.on{opacity:1;transition:opacity 1s}
