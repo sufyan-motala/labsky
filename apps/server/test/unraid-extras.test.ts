@@ -5,6 +5,7 @@ import {
   type UnraidArrayData,
   type UnraidExtras,
   mapUnraid,
+  parityHistoryEvents,
   shareGroups,
   unraidEvents,
 } from '../src/adapters/unraid.ts';
@@ -142,4 +143,59 @@ test('events over the per-poll cap: the least severe lines are dropped, the aler
     events.map((e) => e.level),
     ['warn', 'warn', 'warn', 'warn', 'crit'],
   );
+});
+
+test('unraid: reading a notification does not print the older one that moves up into the list', () => {
+  const d = load();
+  const note = (n: number) => ({
+    id: `n${n}`,
+    title: `note ${n}`,
+    importance: 'ALERT',
+    timestamp: new Date(Date.UTC(2026, 11, 14, 12, n)).toISOString(),
+  });
+  // Unraid lists the newest 10 unread ones, newest first.
+  const listed = (...unread: number[]) =>
+    ex({
+      notifications: {
+        list: unread
+          .toSorted((a, b) => b - a)
+          .slice(0, 10)
+          .map(note),
+      },
+    });
+  const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  let s = unraidEvents(undefined, d, listed(...upTo(25))).state;
+  const lines = (x: UnraidExtras | undefined) => {
+    const r = unraidEvents(s, d, x);
+    s = r.state;
+    return r.events.map((e) => e.text);
+  };
+  assert.deepEqual(lines(listed(...upTo(24))), [], 'the newest one read');
+  assert.deepEqual(lines(undefined), [], 'no answer in between');
+  assert.deepEqual(lines(listed(...upTo(12), 26)), ['note 26'], 'most read, one new');
+  assert.deepEqual(lines(listed(...upTo(3))), [], 'all listed ones read at once');
+  assert.deepEqual(lines(listed(...upTo(3), 27)), ['note 27'], 'a new one in a short list');
+});
+
+test('unraid: a full notification list still prints new ones, dated or not', () => {
+  const d = load();
+  const at = (id: string, minute: number) => ({
+    id,
+    title: id,
+    timestamp: new Date(Date.UTC(2026, 11, 14, 12, minute)).toISOString(),
+  });
+  const ten = Array.from({ length: 10 }, (_, i) => at(`old${i}`, 30 - i));
+  const a = unraidEvents(undefined, d, ex({ notifications: { list: ten } }));
+  const list = [{ id: 'undated', title: 'undated' }, at('new', 31), ...ten.slice(0, 8)];
+  const texts = unraidEvents(a.state, d, ex({ notifications: { list } })).events.map((e) => e.text);
+  assert.deepEqual(texts, ['undated', 'new']);
+});
+
+test('unraid: a parity duration never reads "60m"', () => {
+  const text = (duration: number) =>
+    parityHistoryEvents([{ date: '2026-12-14T12:00:00Z', duration, status: 'COMPLETED', errors: 0 }], 'x')[0].text;
+  assert.equal(text(7190), 'parity check finished (2h 0m, 0 errors)');
+  assert.equal(text(3590), 'parity check finished (1h 0m, 0 errors)');
+  assert.equal(text(5400), 'parity check finished (1h 30m, 0 errors)');
+  assert.equal(text(20), 'parity check finished (1m, 0 errors)');
 });
