@@ -1,5 +1,5 @@
 // Builds the cosmic layout from the entity graph (see the mapping table in AGENTS.md) and animates it.
-// Geometry is (re)built only when the topology changes; per frame we only write into preallocated
+// Geometry is (re)built only when the topology changes (links: when other pairs are linked); per frame we only write into preallocated
 // typed arrays (instance matrices, glow sprites, edge packets, comets), so steady state allocates nothing.
 // The work lives in scene/universe/*: this class owns the state and calls those modules in a fixed order.
 import { BufferGeometry, Group, type InstancedMesh, type Mesh, Vector3 } from 'three';
@@ -58,6 +58,8 @@ export class Universe implements UniverseState {
   emberDirty = false;
   emberIdle = 0;
   cn: UniverseState['cn'];
+  linkOf = new Map<number, EdgeRec>();
+  pktRng!: () => number;
   pkts: Pkt[] = [];
   comets: Comet[] = [];
   nextAmbient = 0;

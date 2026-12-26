@@ -8,6 +8,7 @@ import { STATUS, bodyColor, clamp } from '../util.ts';
 import { logSize } from '../math.ts';
 import { DOWN_DIM } from './tuning.ts';
 import { assignDownloads } from './downloads.ts';
+import { refreshLinks } from './links-build.ts';
 
 const downIds = new Set<string>();
 const NO_METRICS: Record<string, number> = Object.freeze({}) as Record<string, number>;
@@ -62,6 +63,7 @@ export function refreshUniverse(uni: UniverseState): void {
   (uni.planets.geometry.getAttribute('aInfo') as BufferAttribute).needsUpdate = true;
   (uni.moons.geometry.getAttribute('aInfo') as BufferAttribute).needsUpdate = true;
   assignDownloads(uni);
+  refreshLinks(uni);
   for (const g of uni.galaxies) {
     const hb = uni.bodies[g.body];
     const st = hb.e.status;

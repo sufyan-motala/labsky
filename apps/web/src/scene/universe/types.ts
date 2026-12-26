@@ -104,6 +104,13 @@ export interface EdgeRec {
   heat: number;
   /** Extra packet travel (in link lengths / packet speed) accumulated while hot, so speeding up never jumps a packet. */
   warp: number;
+  /** Dashes per second, dashes along the link, and the offset (0..1 dash) that keeps them in place when the speed changes. */
+  speed: number;
+  dashes: number;
+  dash: number;
+  /** Packets the traffic asks for; `own` holds every one this link has had (max 16), the first `packets` are drawn. */
+  packets: number;
+  own: Pkt[];
 }
 
 /** One asteroid-belt arc: the dust points [start, start+count) of a galaxy, tinted by its disk body. */
@@ -189,6 +196,9 @@ export interface UniverseState extends RipplePool, SparkPool, MeteorPool {
   emberHl: number;
   emberDirty: boolean;
   emberIdle: number;
+  /** The links by pair of bodies (links-build.ts), and the seeded source of new packets. */
+  linkOf: Map<number, EdgeRec>;
+  pktRng: () => number;
   pkts: Pkt[];
   tethers: string[];
   /** Run constellations (constellation.ts / constellation-draw.ts): tracker plus where their extra buffer slots start. */
