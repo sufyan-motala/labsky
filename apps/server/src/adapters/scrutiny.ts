@@ -171,10 +171,11 @@ export function scrutinyAdapter(cfg: Config['scrutiny']): Adapter {
       if (prev) {
         const was = new Map<string, Status>(); // the last statuses, by the ids of this poll
         for (const { disk, aka, serial } of drives) {
-          // An id can pass to another drive (same WWN): a status read under another serial is not this drive's.
+          // An id can pass to another drive (same WWN): it does not "pass again" because the one before it was failing.
+          // After a healthy one, though, a failing replacement is news.
           const last = [...aka, disk.id]
             .map((k) => prev!.get(k))
-            .find((p) => p && (!p.serial || !serial || p.serial === serial));
+            .find((p) => p && (p.status !== 'crit' || !p.serial || !serial || p.serial === serial));
           if (last) was.set(disk.id, last.status);
         }
         for (const e of diskEvents(was, entities)) emit?.(e);
