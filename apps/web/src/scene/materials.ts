@@ -396,7 +396,7 @@ export function sunMaterial(): ShaderMaterial {
 /**
  * Network links: curved paths drawn as dashes that flow from source to target (speed from the link rate),
  * so a link never reads as an orbit. Attributes: position, color (end fade baked in), aU (0..1 along the link),
- * aSpd = (dashes per second, dash count).
+ * aSpd = (dashes per second, dash count, offset in dashes).
  */
 export function edgeMaterial(): ShaderMaterial {
   return new ShaderMaterial({
@@ -405,13 +405,13 @@ export function edgeMaterial(): ShaderMaterial {
     vertexShader: /* glsl */ `
       attribute vec3 color;
       attribute float aU;
-      attribute vec2 aSpd;
+      attribute vec3 aSpd;
       varying vec3 vC;
       varying float vU;
       varying float vS;
       void main() {
         vC = color;
-        vU = aU * aSpd.y;
+        vU = aU * aSpd.y + aSpd.z;
         vS = aSpd.x;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
