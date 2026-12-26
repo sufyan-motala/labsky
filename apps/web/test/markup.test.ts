@@ -12,7 +12,7 @@ test('vitals markup is unchanged for a plain host', () => {
   const v = vitalsMarkup([ent('nas', { cpu: 0.5, mem: 0.8, temp: 80 })]);
   assert.equal(
     v.html,
-    '<b class="ok">nas</b><span><i>cpu</i><s><u class="" style="width:50%"></u></s><em class="">50%</em></span>' +
+    '<b class="ok"><bdi>nas</bdi></b><span><i>cpu</i><s><u class="" style="width:50%"></u></s><em class="">50%</em></span>' +
       '<span><i>mem</i><s><u class="warn" style="width:80%"></u></s><em class="warn">80%</em></span>' +
       '<span><em class="warn">80°C</em></span>',
   );
@@ -25,7 +25,7 @@ test('vitals: no cpu/mem anywhere -> empty strip, zero rows', () => {
 
 test('hostile host label is escaped in vitals, flat tiles and (via title) sources', () => {
   const v = vitalsMarkup([ent(EVIL, { cpu: 0.1 })]).html;
-  assert.ok(v.startsWith('<b class="ok">&lt;img src=x onerror=alert(1)&gt;</b>'));
+  assert.ok(v.startsWith('<b class="ok"><bdi>&lt;img src=x onerror=alert(1)&gt;</bdi></b>'));
   assert.ok(!v.includes('<img'));
   assert.ok(!flatMarkup([ent(EVIL)], new Map()).includes('<img'));
   const src: SourceStatus[] = [{ id: 'x', label: EVIL, ok: false, error: 'bad "quote"' } as SourceStatus];
