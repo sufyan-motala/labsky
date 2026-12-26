@@ -237,3 +237,24 @@ test('scrutiny spec: the same ids on two hosts are two drives, so the newer one 
   assert.deepEqual(statuses(shown(map(old, fresh))), ['crit', 'ok']);
   assert.deepEqual(statuses(shown(map(fresh, old))), ['crit', 'ok']);
 });
+
+test('scrutiny spec: a failing drive swapped for one with its WWN does not print that it passes again', async (t) => {
+  const drive = (serial_number: string, device_status: number): Listing => ({
+    wwn: '0xaa',
+    serial_number,
+    scrutiny_uuid: `uuid-${serial_number}`,
+    device_status,
+  });
+  assert.deepEqual(await polls(t, [answer(drive('OLD', 1)), answer(drive('NEW', 0))]), [[], []]);
+});
+
+test('scrutiny spec: a healthy drive swapped for a failing one with its WWN prints the failure', async (t) => {
+  const drive = (serial_number: string, device_status: number): Listing => ({
+    wwn: '0xaa',
+    serial_number,
+    scrutiny_uuid: `uuid-${serial_number}`,
+    device_status,
+  });
+  const [ok, crit] = [answer(drive('NEW', 0)), answer(drive('OLD', 1))];
+  assert.deepEqual(await polls(t, [ok, crit, ok, crit]), [[], ['crit'], [], ['crit']]);
+});
