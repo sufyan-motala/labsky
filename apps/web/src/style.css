@@ -28,7 +28,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:400 var
 .brand svg{width:1.6em;height:1.6em;flex:none}
 #site{font-size:1.25em;letter-spacing:.22em;text-transform:uppercase;color:#e8f1ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .brand small{color:var(--dim);letter-spacing:.18em;font-size:.72em}
-#stats{display:flex;gap:clamp(10px,1.8vw,32px);flex:1 1 0;min-width:0;align-items:baseline;flex-wrap:nowrap;justify-content:flex-end;overflow:hidden}
+#stats{display:flex;gap:clamp(10px,1.8vw,32px);flex:1 1 0;min-width:0;align-items:baseline;flex-wrap:nowrap;justify-content:safe flex-end;overflow:hidden} /* safe: overflow on the left is not in scrollWidth, so fitStats() would miss it */
 .st{display:flex;flex-direction:column;align-items:flex-end;line-height:1.15}
 .st b{font-weight:500;font-size:1.3em;color:#eaf3ff;font-variant-numeric:tabular-nums}
 .st i{font-style:normal;font-size:.88em;letter-spacing:.14em;color:var(--label);text-transform:uppercase;white-space:nowrap}

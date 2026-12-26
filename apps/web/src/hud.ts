@@ -49,7 +49,7 @@ export interface Layout {
 
 const AGENT_ACTIVE_MS = 60_000;
 /** Header stats dropped first (in this order) when the one-line stat row would overflow. */
-const STAT_DROP = ['st-power', 'st-streams', 'st-dl', 'st-wan'];
+const STAT_DROP = ['st-power', 'st-streams', 'st-dl', 'st-wan', 'st-agent'];
 /** Label priority (lower wins a collision): the gateway's sun, the agent, hosts (by size, see Labels), the internet gateway. */
 const TAG_PRI: Record<string, number> = { core: 0, ag: 0.5, gw: 3 };
 
