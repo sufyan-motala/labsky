@@ -1133,6 +1133,8 @@ class Handlers:
 
 # What can hide a separator from the shell: quoted text (an unclosed quote runs to the end), an escape, a comment.
 SHELL_HIDDEN = re.compile(r"""'[^']*'?|"(?:\\.|[^"\\])*"?|\\.|(?<![^\s;&|()])#[^\n]*""", re.S)
+# A here-document through its closing word; group 3 is the rest of the line that opened it.
+HEREDOC = re.compile(r"""(?<!<)<<(?!<)-?[ \t]*\\?(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[^\n]*)*?\n\t*\2(?![^\n])""")
 # `hermes -p <profile>` as a whole simple command, after nothing but keywords, assignments and known wrappers.
 PROFILE_CALL = re.compile(
     r"\s*(?:(?:if|then|elif|else|while|until|do|!|\{|nohup|time|nice|exec|setsid|env)\s+"
@@ -1146,8 +1148,9 @@ PROFILE_CALL = re.compile(
 def profile_called(command: str) -> Optional[str]:
     """The profile of a `hermes -p <profile>` that the shell command runs. Text that only mentions one (a quoted
     argument, a search term, a comment, a here-document) is not a call and must not reach the wall. In doubt: None."""
-    text = SHELL_HIDDEN.sub(lambda m: "" if m.group().startswith("#") else "_", command.replace("\\\n", " "))
-    text = re.sub(r"(?<!<)<<(?!<)([^\n]*)\n.*", r"\1", text, flags=re.S)  # here-document: stop at its first line
+    text = HEREDOC.sub(r"\3", command.replace("\\\n", " "))  # bodies first: their quotes are not the shell's
+    text = SHELL_HIDDEN.sub(lambda m: "" if m.group().startswith("#") else "_", text)
+    text = re.sub(r"(?<!<)<<(?!<)([^\n]*)\n.*", r"\1", text, flags=re.S)  # unfinished here-document: drop its body
     for part in re.split(r"[;&|()\n`]+", text):
         m = PROFILE_CALL.match(part)
         if m:

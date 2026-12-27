@@ -280,6 +280,9 @@ class LifecycleTests(unittest.TestCase):
             "docker logs hermes -p prod",
             "timeout 5 grep hermes -p prod notes.md",
             "command -v hermes -p prod",
+            "git commit -m \"$(cat <<'EOF'\nFit the 7\" panel\n\nhermes -p prod now shows\nEOF\n)\"",
+            "gh pr create --body \"$(cat <<EOF\nDocs say \"run this; hermes -p prod chat\" now\nEOF\n)\"",
+            "cat <<-END\n\thermes -p prod\n\tEND",
         ):
             args = {"command": command}
             self.h.on_tool_start(tool_name="terminal", args=args)
@@ -301,6 +304,7 @@ class LifecycleTests(unittest.TestCase):
             "out=$(hermes -p homelab chat -q hi)",
             "hermes \\\n  -p homelab chat",
             "hermes -p homelab chat -q \"$(cat <<EOF\nit's broken\nEOF\n)\"",
+            "cat > p.txt <<'EOF'\nit's broken\nEOF\nhermes -p homelab chat -q \"$(cat p.txt)\"",
         ):
             self.feed._queue.clear()
             self.feed._last, self.feed._tokens = None, f.RATE_BURST  # no folding or rate limit between cases
