@@ -376,3 +376,38 @@ test('mapRule: equal values at the cap do not depend on the order Prometheus ret
   const series = ['a', 'b', 'c'].map((sensor) => ser({ sensor }, '0'));
   assert.deepEqual(mapRule(r, series), mapRule(r, [...series].reverse()));
 });
+
+const LONG = 'x'.repeat(60); // ids keep 60 characters of the labels, so everything after this is cut off
+
+test('adapter: series that slug alike keep their ids and names when one starts and stops alerting', async () => {
+  const at = (b: string): [string, string][] => [
+    [`${LONG}a`, '90'],
+    [`${LONG}b`, b],
+  ];
+  const out = await pollScript({ warnBelow: 30, label: '{sensor}' }, [at('80'), at('20'), at('80')]);
+  const [a, b] = [`promq:batt/${LONG}`, `promq:batt/${LONG}-2`];
+  assert.deepEqual(out, [
+    { ids: [a, b], lines: [] },
+    { ids: [b, a], lines: [`${LONG}b: 20`] },
+    { ids: [a, b], lines: [`${LONG}b back to normal`] },
+  ]);
+});
+
+test('mapRule: a suffix never collides with a series whose own label ends in it', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
+  const es = mapRule(
+    r,
+    ['A B', 'a b', 'a-b', 'a-b-2'].map((i) => ser({ i }, '1')),
+  );
+  assert.equal(new Set(es.map((e) => e.id)).size, 4);
+});
+
+test('mapRuleSeries: thousands of series that slug alike map without stalling the server', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
+  const series = Array.from({ length: 6000 }, (_, i) => ser({ i: `${LONG}${i}` }, String(i)));
+  const t0 = performance.now();
+  const ids = new Set(mapRuleSeries(r, series, Infinity).map((m) => m.entity.id));
+  const ms = performance.now() - t0;
+  assert.equal(ids.size, 6000);
+  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`); // tens of ms; probing every suffix from 2 took many seconds
+});

@@ -157,31 +157,35 @@ export interface Mapped {
 export function mapRuleSeries(rule: QueryRule, series: PromSeries[], cap = rule.max): Mapped[] {
   const out: Mapped[] = [];
   const used = new Set<string>();
-  // Ties go by labels, so which series makes the cap never depends on the order Prometheus answered in.
-  const rows = series
-    .map((s) => ({
-      s,
-      v: Number(s.value?.[1]) * rule.scale,
-      key: JSON.stringify(Object.entries(s.metric ?? {}).sort()),
-    }))
-    .filter((r) => Number.isFinite(r.v))
-    // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
-    .sort(
-      (a, b) =>
-        SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v || a.key.localeCompare(b.key),
-    )
-    .slice(0, cap);
-  for (const { s, v } of rows) {
-    const labels = s.metric ?? {};
-    const text = fmtValue(v);
+  const nth = new Map<string, number>(); // per base id: the last suffix tried, so many alike slugs stay linear
+  const idOf = (labels: Record<string, string>) => {
     const identity = Object.keys(labels)
       .filter((k) => k !== '__name__')
       .sort()
       .map((k) => labels[k])
       .join('/');
-    let id = `promq:${rule.name}/${slug(identity)}`.replace(/\/$/, '');
-    for (let n = 2; used.has(id); n++) id = `promq:${rule.name}/${slug(identity)}-${n}`; // two series that slug alike
+    const base = `promq:${rule.name}/${slug(identity)}`;
+    let n = nth.get(base) ?? 0;
+    let id: string;
+    do id = ++n === 1 ? base.replace(/\/$/, '') : `${base}-${n}`;
+    while (used.has(id)); // two series that slug alike
+    nth.set(base, n);
     used.add(id);
+    return id;
+  };
+  // Ids are handed out in label order, before values matter: a series keeps its `-2` when it starts or stops alerting.
+  // The sort by value is stable, so ties go by labels too, never by the order Prometheus answered in.
+  const rows = series
+    .map((s) => ({ s, key: JSON.stringify(Object.entries(s.metric ?? {}).sort()) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ s }) => ({ s, v: Number(s.value?.[1]) * rule.scale, id: idOf(s.metric ?? {}) }))
+    .filter((r) => Number.isFinite(r.v))
+    // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
+    .sort((a, b) => SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v)
+    .slice(0, cap);
+  for (const { s, v, id } of rows) {
+    const labels = s.metric ?? {};
+    const text = fmtValue(v);
     const label = fill(rule.label, labels, text) ?? rule.name;
     const e: Entity = {
       id,
