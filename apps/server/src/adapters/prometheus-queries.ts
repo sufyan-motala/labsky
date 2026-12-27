@@ -3,6 +3,7 @@
 // /metrics). Each rule is one instant query; every series it returns becomes one entity.
 // Rules come from LABSKY_PROMETHEUS_QUERIES (inline JSON) or LABSKY_PROMETHEUS_QUERIES_FILE (a JSON file). See
 // docs/prometheus.md ("Custom queries"). Read-only like the rest: POST /api/v1/query only.
+import { createHash } from 'node:crypto';
 import type { Category, Entity, Kind, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { QueryError, instantQuery } from './prometheus.ts';
@@ -154,34 +155,44 @@ export interface Mapped {
   labels: Record<string, string>;
 }
 
-export function mapRuleSeries(rule: QueryRule, series: PromSeries[], cap = rule.max): Mapped[] {
+/** `ids` remembers which series (full labels) held which id last poll; pass the same map every poll. Updated in place. */
+export function mapRuleSeries(
+  rule: QueryRule,
+  series: PromSeries[],
+  cap = rule.max,
+  ids = new Map<string, string>(),
+): Mapped[] {
   const out: Mapped[] = [];
-  const used = new Set<string>();
-  const nth = new Map<string, number>(); // per base id: the last suffix tried, so many alike slugs stay linear
-  const idOf = (labels: Record<string, string>) => {
+  const byKey = new Map(series.map((s) => [JSON.stringify(Object.entries(s.metric ?? {}).sort()), s]));
+  // A series keeps its id while it exists, whoever that slugs alike comes or goes. Ids of series that just vanished stay
+  // taken for this poll, so a newcomer cannot inherit their status. Newcomers go in label order: same result every start.
+  const used = new Set(ids.values());
+  for (const key of [...byKey.keys()].filter((k) => !ids.has(k)).sort()) {
+    const labels = byKey.get(key)?.metric ?? {};
     const identity = Object.keys(labels)
       .filter((k) => k !== '__name__')
       .sort()
       .map((k) => labels[k])
       .join('/');
     const base = `promq:${rule.name}/${slug(identity)}`;
-    let n = nth.get(base) ?? 0;
-    let id: string;
-    do id = ++n === 1 ? base.replace(/\/$/, '') : `${base}-${n}`;
-    while (used.has(id)); // two series that slug alike
-    nth.set(base, n);
+    let id = base.replace(/\/$/, '');
+    for (let n = 0; used.has(id); n++) {
+      const hash = createHash('sha256').update(n ? `${key}${n}` : key); // n > 0: another series' own label spells the hash
+      id = `${base}-${hash.digest('hex').slice(0, 10)}`;
+    }
     used.add(id);
-    return id;
-  };
-  // Ids are handed out in label order, before values matter: a series keeps its `-2` when it starts or stops alerting.
-  // The sort by value is stable, so ties go by labels too, never by the order Prometheus answered in.
-  const rows = series
-    .map((s) => ({ s, key: JSON.stringify(Object.entries(s.metric ?? {}).sort()) }))
-    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
-    .map(({ s }) => ({ s, v: Number(s.value?.[1]) * rule.scale, id: idOf(s.metric ?? {}) }))
+    ids.set(key, id);
+  }
+  for (const key of ids.keys()) if (!byKey.has(key)) ids.delete(key);
+  const rows = [...byKey]
+    .map(([key, s]) => ({ key, s, v: Number(s.value?.[1]) * rule.scale, id: ids.get(key) as string }))
     .filter((r) => Number.isFinite(r.v))
     // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
-    .sort((a, b) => SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v)
+    // Ties go by labels, never by the order Prometheus answered in.
+    .sort(
+      (a, b) =>
+        SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v || (a.key < b.key ? -1 : 1),
+    )
     .slice(0, cap);
   for (const { s, v, id } of rows) {
     const labels = s.metric ?? {};
@@ -276,6 +287,7 @@ export function createQueriesAdapter(opts: {
   const now = opts.now ?? Date.now;
   const lastGood = new Map<string, Mapped[]>(); // per rule: a rejected query keeps its previous bodies
   const state = new Map<string, Map<string, SeriesState>>(); // per rule, per entity
+  const ids = new Map(opts.rules.map((r) => [r.name, new Map<string, string>()])); // per rule, per series
   let primed = false; // the first poll is a baseline: no lines
   let emit: ((e: NewEvent) => void) | null = null;
 
@@ -288,11 +300,17 @@ export function createQueriesAdapter(opts: {
       const rule = opts.rules[i];
       const r = settled[i];
       if (r.status === 'fulfilled') {
-        const all = mapRuleSeries(rule, r.value, Infinity);
+        const all = mapRuleSeries(rule, r.value, Infinity, ids.get(rule.name));
         const items = all.slice(0, rule.max);
-        lastGood.set(rule.name, items);
         const st = state.get(rule.name) ?? new Map<string, SeriesState>();
         state.set(rule.name, st);
+        // Entering the cap is a new baseline for `step`: how far the value moved while out of sight is old news.
+        const drawn = new Set(lastGood.get(rule.name)?.map((m) => m.entity.id));
+        for (const { entity: e } of items) {
+          const prev = st.get(e.id);
+          if (prev && !drawn.has(e.id)) Object.assign(prev, { emitted: e.metrics?.[rule.metric] ?? 0, at: now() });
+        }
+        lastGood.set(rule.name, items);
         // The cap limits what is drawn, not what is remembered: forgetting a series the cap swapped out would report it
         // again each time it came back. Outside the cap only a change of status is news.
         const heard = all.filter(

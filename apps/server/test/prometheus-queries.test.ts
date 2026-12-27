@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  STEP_GAP_MS,
   type SeriesState,
   createQueriesAdapter,
   fmtValue,
@@ -259,7 +260,7 @@ test('mapRule: the max cap never drops a series that breaches a threshold', () =
 });
 
 /** Poll a one-rule adapter over scripted results (one `[sensor, value]` list per poll); returns each poll's ids and lines. */
-async function pollScript(rule: object, polls: [string, string][][]) {
+async function pollScript(rule: object, polls: [string, string][][], now?: () => number) {
   let at = 0;
   const srv = http.createServer((req, res) => {
     req.resume();
@@ -276,6 +277,7 @@ async function pollScript(rule: object, polls: [string, string][][]) {
       url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
       intervalMs: 1,
       rules: parseRules(JSON.stringify([{ name: 'batt', query: 'q', ...rule }]), quiet),
+      now,
     });
     let lines: string[] = [];
     a.start?.((e) => lines.push(e.text));
@@ -385,12 +387,53 @@ test('adapter: series that slug alike keep their ids and names when one starts a
     [`${LONG}b`, b],
   ];
   const out = await pollScript({ warnBelow: 30, label: '{sensor}' }, [at('80'), at('20'), at('80')]);
-  const [a, b] = [`promq:batt/${LONG}`, `promq:batt/${LONG}-2`];
+  const [a, b] = out[0].ids;
+  assert.equal(a, `promq:batt/${LONG}`);
+  assert.match(b, new RegExp(`^promq:batt/${LONG}-[0-9a-f]{10}$`));
   assert.deepEqual(out, [
     { ids: [a, b], lines: [] },
     { ids: [b, a], lines: [`${LONG}b: 20`] },
     { ids: [a, b], lines: [`${LONG}b back to normal`] },
   ]);
+});
+
+test('adapter: a series keeps its id and stays quiet when one that slugs alike vanishes and returns', async () => {
+  const a: [string, string] = [`${LONG}a`, '10'];
+  const b: [string, string] = [`${LONG}b`, '90'];
+  const out = await pollScript({ warnAbove: 80, label: '{sensor}' }, [[a, b], [b], [a, b], [b, a]]);
+  const [idB, idA] = out[0].ids;
+  assert.notEqual(idA, idB);
+  assert.deepEqual(out, [
+    { ids: [idB, idA], lines: [] },
+    { ids: [idB], lines: [] },
+    { ids: [idB, idA], lines: [] },
+    { ids: [idB, idA], lines: [] },
+  ]);
+});
+
+test('adapter: a newcomer that slugs like a series that just vanished does not inherit its status', async () => {
+  const out = await pollScript({ warnAbove: 80, label: '{sensor}' }, [[[`${LONG}a`, '90']], [[`${LONG}b`, '10']]]);
+  assert.deepEqual(out[1].lines, []);
+  assert.notEqual(out[1].ids[0], out[0].ids[0]);
+});
+
+test('adapter: a series entering the cap starts a new step baseline', async () => {
+  let t = 0;
+  const now = () => (t += STEP_GAP_MS);
+  const at = (a: string, b: string): [string, string][] => [
+    ['a', a],
+    ['b', b],
+  ];
+  const out = await pollScript(
+    { max: 1, step: 5, label: '{sensor}' },
+    [at('50', '1'), at('50', '60'), at('50', '70')],
+    now,
+  );
+  // b's move from 1 to 60 happened behind the cap; from then on it is drawn and its moves are news.
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], ['b: 60 → 70']],
+  );
 });
 
 test('mapRule: a suffix never collides with a series whose own label ends in it', () => {

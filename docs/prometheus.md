@@ -198,13 +198,14 @@ interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
 | `bodies` | `true` | `false` = event-only: nothing is drawn, the rule only prints lines, and its beams and flares land on the `parent` body instead. Use it to make the activity log livelier without adding bodies to the sky. |
 | `step` | none | Print an info line each time the scaled value has moved this far since the last line, at most one a minute per series. Counts and rates (`step: 1`, `step: 25` for a CPU percentage) turn into a running commentary. |
 | `eventText` | `<label>: <prev><unit> → <value><unit>` | Template for step lines. `{prev}`, `{value}`, `{label}`, `{unit}` and the series labels. |
-| `max` | `25` | Series kept per rule: `crit` first, then `warn`, then the rest, highest value first within each. The cap limits what is drawn; a series already seen still reports status changes outside it. Hard cap 100. |
+| `max` | `25` | Series kept per rule: `crit` first, then `warn`, then the rest, highest value first within each. The cap limits what is drawn; a series already seen still reports status changes outside it, and its `step` lines count from the poll it enters. Hard cap 100. |
 | `warnAbove`, `critAbove`, `warnBelow`, `critBelow` | none | Thresholds on the scaled value (inclusive). `crit` beats `warn`. Otherwise the body is `ok`. |
 
 Behaviour:
 
 - **Full picture each poll.** A series that disappears from the result disappears from the sky.
 - **Series identity** is the sorted values of its labels, so a body keeps its place across polls and reloads.
+  Series whose ids would come out the same (cut at 60 characters) get a short hash of all their labels appended.
 - **A bad rule never blanks the sky.** Invalid rules are skipped at startup with a warning (at most 20 rules). If
   Prometheus rejects one expression at run time, that rule keeps its last bodies and the others carry on. If Prometheus
   is unreachable, the poll fails and the last good picture stays, like every other source.
