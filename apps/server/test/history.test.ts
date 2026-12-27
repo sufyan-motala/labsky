@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Entity, LabEvent, Snapshot } from '@labsky/model';
@@ -182,6 +182,96 @@ test('save/load survives a restart and drops nothing it should keep', (t) => {
   assert.equal(h2.byteSize, r.h.byteSize);
   assert.equal(h2.query({ from: 0 })!.frames.length, 1);
   assert.equal(new History({ hours: 2, maxBytes: 1e9 }).load(join(dir, 'nope')), 0);
+});
+
+/** A ring saved with one body and one line, reloaded by a new process after `downMs`. */
+function restarted(t: { after(fn: () => void): void }, downMs: number) {
+  const r = rig({ hours: 24, segmentMs: H });
+  r.h.noteEvents([ev(1, 'before shutdown')]);
+  r.h.record(snap([ent('old', 0.1)]));
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  r.h.save(dir);
+  r.tick(downMs);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  const run = (ms: number) => {
+    for (const end = r.at() + ms; r.at() < end; r.tick(30_000)) h.record(snap([ent('new', 0.2)]));
+  };
+  return { h, run, tick: r.tick, at: r.at };
+}
+
+test('a replay after long downtime starts at the restart, not with the state from before the shutdown', (t) => {
+  const r = restarted(t, 7 * 24 * H);
+  assert.equal(r.h.query(), null, 'nothing recorded inside the window yet');
+  const boot = r.at();
+  r.run(H / 2);
+  const q = r.h.query({ from: r.at() - 24 * H })!;
+  assert.equal(q.from, boot);
+  assert.deepEqual(
+    q.base.entities.map((e) => e.id),
+    ['new'],
+  );
+  assert.ok(!JSON.stringify(q).includes('before shutdown'));
+});
+
+test('a replay window that opens during downtime starts at the restart; a wider one still has the older state', (t) => {
+  const r = restarted(t, 10 * H);
+  const boot = r.at();
+  r.run(H / 2);
+  const short = r.h.query({ from: r.at() - 6 * H })!;
+  assert.equal(short.from, boot);
+  assert.equal(short.base.entities[0].id, 'new');
+  const wide = r.h.query({ from: r.at() - 24 * H })!;
+  assert.equal(wide.base.entities[0].id, 'old');
+  assert.equal(wide.base.events[0].text, 'before shutdown');
+});
+
+test('a replay window that opens in a short outage starts at the restart too', (t) => {
+  const r = restarted(t, 300_000);
+  const boot = r.at();
+  r.run(300_000);
+  const q = r.h.query({ from: boot - 120_000 })!;
+  assert.equal(q.from, boot);
+  assert.equal(q.base.entities[0].id, 'new');
+});
+
+for (const saved of ['current', 'without segment ends (older version)'])
+  for (const quiet of [false, true])
+    test(`restarting with fewer hours keeps the recorded window: ${saved} file, ${quiet ? 'quiet' : 'busy'} lab`, (t) => {
+      const r = rig({ hours: 24, segmentMs: H });
+      for (let i = 0; i < 350; i++) {
+        // ends 55 min into the third one-hour segment
+        r.h.record(snap([ent('a', quiet ? 0.1 : (i % 20) / 20)]));
+        r.tick(30_000);
+      }
+      const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      r.h.save(dir);
+      if (saved !== 'current') {
+        const file = join(dir, 'history.json');
+        const data = JSON.parse(readFileSync(file, 'utf8'));
+        for (const s of data.segments) delete s.end;
+        writeFileSync(file, JSON.stringify(data));
+      }
+      r.tick(10_000);
+      for (const hours of [1, 2]) {
+        const h = new History({ hours, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+        h.load(dir);
+        h.record(snap([ent('a', 0.1)]));
+        for (let from = r.at() - hours * H; from < r.at(); from += 60_000)
+          assert.equal(h.query({ from })!.from <= from, true, `${hours} h, ${(r.at() - from) / 60_000} min ago`);
+      }
+    });
+
+test('a quiet lab (no frames) keeps its whole window: only a gap in the recording moves the start', () => {
+  const r = rig({ hours: 2, segmentMs: 600_000 });
+  for (let i = 0; i < 400; i++) {
+    r.h.record(snap([ent('a', 0.1)]));
+    const from = r.at() - 599_000;
+    if (from >= r.h.oldest!) assert.ok(r.h.query({ from })!.from <= from, `sample ${i}`);
+    r.tick(30_000);
+  }
 });
 
 test('parseSpan / parseWhen', () => {
