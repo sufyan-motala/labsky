@@ -55,7 +55,7 @@ test('maps host, compose stacks and services', () => {
   assert.equal(media.parent, 'docker:box');
   assert.equal(media.category, 'media');
   assert.equal(media.status, 'crit', 'worst running member');
-  assert.deepEqual(media.metrics, { cpu: 0.12, mem: 0.06, memBytes: 1000, rx: 1010, tx: 9005 });
+  assert.deepEqual(media.metrics, { cpu: 0.12, mem: 0, memBytes: 1000, rx: 1010, tx: 9005 });
 
   const mon = by.get('docker:box/stack/monitoring')!;
   assert.equal(mon.category, 'monitor');

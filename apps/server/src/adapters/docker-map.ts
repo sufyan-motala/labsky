@@ -132,16 +132,20 @@ export function statsToMetrics(
   return { metrics, sample: { cpu, sys, rx, tx, t: now } };
 }
 
-const SUMMED = ['cpu', 'mem', 'memBytes', 'rx', 'tx'] as const;
+const SUMMED = ['cpu', 'memBytes', 'rx', 'tx'] as const;
 
-function sumMetrics(list: (Record<string, number> | undefined)[]): Record<string, number> {
+/**
+ * Totals for a stack or host. `mem` is the share of the host's memory: a container's own `mem` is a share of its own
+ * limit, and adding those up would call a small stack with tight limits full.
+ */
+function sumMetrics(list: (Record<string, number> | undefined)[], memTotal: number): Record<string, number> {
   const out: Record<string, number> = {};
   for (const m of list) {
     if (!m) continue;
     for (const k of SUMMED) if (m[k] !== undefined) out[k] = (out[k] ?? 0) + m[k];
   }
   if (out.cpu !== undefined) out.cpu = round3(Math.min(1, out.cpu));
-  if (out.mem !== undefined) out.mem = round3(Math.min(1, out.mem));
+  if (memTotal && out.memBytes !== undefined) out.mem = round3(Math.min(1, out.memBytes / memTotal));
   return out;
 }
 
@@ -215,14 +219,14 @@ export function mapDocker(
     }
   }
 
-  const total = sumMetrics(services.map((s) => s.metrics));
   const memTotal = info.MemTotal ?? 0;
+  const total = sumMetrics(
+    services.map((s) => s.metrics),
+    memTotal,
+  );
   const hostMetrics: Record<string, number> = { ...total };
   if (info.NCPU) hostMetrics.ncpu = info.NCPU;
-  if (memTotal) {
-    hostMetrics.memTotal = memTotal;
-    if (total.memBytes !== undefined) hostMetrics.mem = round3(Math.min(1, total.memBytes / memTotal));
-  }
+  if (memTotal) hostMetrics.memTotal = memTotal;
   const running = containers.filter((c) => c.State === 'running').length;
   out.push({
     id: hid,
@@ -259,7 +263,10 @@ export function mapDocker(
       parent: hid,
       keys: [`stack:${project.toLowerCase()}`],
       category: fromName !== 'infra' ? fromName : majority(s.services.map((x) => x.category ?? 'infra')),
-      metrics: sumMetrics(s.services.map((x) => x.metrics)),
+      metrics: sumMetrics(
+        s.services.map((x) => x.metrics),
+        memTotal,
+      ),
       detail: `${up}/${s.services.length} running`,
     });
   }
