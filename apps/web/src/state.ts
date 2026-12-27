@@ -47,6 +47,10 @@ export class Store {
   sources: SourceStatus[] = [];
   /** Bumped whenever the topology changes; the scene compares it to decide on a rebuild. */
   topoVersion = 0;
+  /** Set by `?replay=`: what is shown happened earlier, so nothing drawn from it may be persisted as new. */
+  replaying = false;
+  /** Afterglow of every body a replay has shown, by id, as of the scene rebuild at `at` (ms, monotonic). */
+  replayEmbers = new Map<string, { level: number; at: number }>();
   /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
   recent: LabEvent[] = [];
   private lastEventId = -1;

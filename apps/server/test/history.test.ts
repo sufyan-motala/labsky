@@ -169,6 +169,53 @@ test('query crossing a segment boundary yields the right final state', () => {
   assert.equal(fold.get('a')!.metrics!.cpu, 0.9);
 });
 
+for (const [name, lines] of [
+  ['quiet', 0],
+  ['new lines at the boundary', 2],
+] as const)
+  test(`a replay starting just after a new segment still opens with the log: ${name}`, () => {
+    const r = rig({ segmentMs: 120_000 });
+    r.h.noteEvents(Array.from({ length: 29 }, (_, i) => ev(i + 1, `old${i}`)));
+    r.h.record(snap([ent('a', 0.1)]));
+    for (let i = 0; i < 3; i++) {
+      r.tick(30_000);
+      r.h.record(snap([ent('a', 0.1)]));
+    }
+    r.tick(30_000);
+    r.h.noteEvents(Array.from({ length: lines }, (_, i) => ev(100 + i, `new${i}`)));
+    r.h.record(snap([ent('a', 0.1)]));
+    assert.equal(r.h.segmentCount, 2);
+    const q = r.h.query({ from: r.at() })!;
+    const want = [...Array.from({ length: 29 }, (_, i) => `old${i}`), ...(lines ? ['new0', 'new1'] : [])];
+    assert.deepEqual(
+      q.base.events.map((e) => e.text),
+      want.slice(-30),
+    );
+  });
+
+test('crossing a segment boundary does not repeat the lines carried into it', () => {
+  const r = rig({ segmentMs: 120_000 });
+  r.h.noteEvents([ev(1, 'first')]);
+  r.h.record(snap([ent('a', 0.1)]));
+  const start = r.at();
+  for (let i = 1; i <= 8; i++) {
+    r.tick(30_000);
+    if (i === 4) r.h.noteEvents([ev(2, 'second')]);
+    r.h.record(snap([ent('a', 0.1)]));
+  }
+  assert.equal(r.h.segmentCount, 3);
+  const q = r.h.query({ from: start })!;
+  const all = [...q.base.events, ...q.frames.flatMap((f) => f.events ?? [])];
+  assert.deepEqual(
+    all.map((e) => e.text),
+    ['first', 'second'],
+  );
+  assert.deepEqual(
+    r.h.query({ from: r.at() })!.base.events.map((e) => e.text),
+    ['first', 'second'],
+  );
+});
+
 test('save/load survives a restart and drops nothing it should keep', (t) => {
   const r = rig();
   r.h.record(snap([ent('a', 0.1)]));

@@ -197,13 +197,18 @@ export class History {
     };
     const seg = this.segments[this.segments.length - 1];
     if (!this.cur || !seg || t - seg.t0 >= this.segmentMs) {
-      this.cur = { ...next, events: events.slice(-KEY_EVENTS) };
+      // The log runs on across segments: keep the lines a replay opening here still shows. Apart from `events`,
+      // which a query crossing into this segment reports as new. None after a restart (`cur` is null).
+      const tail = [...(this.cur?.events ?? []), ...events].slice(-KEY_EVENTS);
+      const prior = tail.slice(0, Math.max(0, tail.length - events.length));
+      this.cur = { ...next, events: tail };
       const key = JSON.stringify({
         t,
         entities: [...this.cur.entities.values()],
         edges: this.cur.edges,
         sources: this.cur.sources,
-        events: this.cur.events,
+        events: events.slice(-KEY_EVENTS),
+        prior,
       });
       this.segments.push({ t0: t, end: t, key, frames: [], bytes: key.length });
       this.bytes += key.length;
@@ -264,12 +269,12 @@ export class History {
     const step = Math.max(1000, fin(q.step) ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
 
     // Walk every frame in time order; `at` = state after all frames with t <= clock.
-    const first = JSON.parse(this.segments[si].key) as Snapshot & { t: number };
+    const first = JSON.parse(this.segments[si].key) as Snapshot & { t: number; prior?: LabEvent[] };
     let state: State = {
       entities: new Map(first.entities.map((e) => [e.id, e])),
       edges: first.edges,
       sources: first.sources,
-      events: first.events,
+      events: [...(first.prior ?? []), ...first.events].slice(-KEY_EVENTS), // `prior`: absent in older saved files
     };
     const timeline: { t: number; delta: Delta | null; key?: State }[] = [];
     for (let i = si; i < this.segments.length; i++) {
