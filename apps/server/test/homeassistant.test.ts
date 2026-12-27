@@ -431,3 +431,20 @@ test('a last_triggered that is older, or was never known before the outage, is n
   texts(automation('a', 'unavailable'), 200_000);
   assert.deepEqual(texts(automation('a', 'on', RUN_1), 300_000), ['1 automation is back']);
 });
+
+test('automations returning in different polls each get their line: every return is said, none is lost to a cooldown', () => {
+  const t = new HaTracker();
+  const texts = (up: number, now: number) =>
+    t
+      .update(
+        Array.from({ length: 6 }, (_, i) => automation(`a${i}`, i < up ? 'on' : 'unavailable')),
+        quiet,
+        now,
+      )
+      .map((e) => e.text);
+  texts(6, 0);
+  texts(0, 100_000);
+  assert.deepEqual(texts(1, 110_000), ['1 automation is back']);
+  assert.deepEqual(texts(6, 120_000), ['5 automations are back']);
+  assert.deepEqual(texts(6, 130_000), []);
+});

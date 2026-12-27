@@ -369,13 +369,11 @@ export class HaTracker {
       push('digest:new', 'info', `${added} new ${added === 1 ? 'entity' : 'entities'} appeared${shown}`);
     }
     // Every automation returns at once after a restart: outside the cap above, or they would hide real activity.
+    // No cooldown: it is one line per poll already, and stragglers returning in a later poll must not be lost.
     if (autosBack.length) {
       const shown = opts.showNames && autosBack.length <= 3 ? `: ${autosBack.join(', ')}` : '';
-      push(
-        'digest:back',
-        'info',
-        `${autosBack.length} automation${autosBack.length === 1 ? ' is' : 's are'} back${shown}`,
-      );
+      const text = `${autosBack.length} automation${autosBack.length === 1 ? ' is' : 's are'} back${shown}`;
+      out.push({ source: 'homeassistant', level: 'info', text, target: SUMMARY_REF });
     }
     if (newlyGone >= 3) push('digest:gone', 'warn', `${newlyGone} entities went unavailable`);
     return out;
