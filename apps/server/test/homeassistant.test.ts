@@ -387,3 +387,64 @@ test('ha: location-ish ids hide numbers whatever the separator; classed measurem
   // showNames on: coordinates are the user's choice
   assert.ok(mapHa(s, { entities: 'sensor.*', showNames: true }).some((e) => e.metrics?.value === 37.7749));
 });
+
+const automation = (n: string, state: string, last?: string): HaState => ({
+  entity_id: `automation.${n}`,
+  state,
+  // unavailable ones (restart, reload) are listed without last_triggered; a never-run one has it as null
+  attributes: state === 'unavailable' ? { restored: true } : { last_triggered: last ?? null },
+});
+const RUN_1 = '2026-01-01T03:00:00+00:00';
+const RUN_2 = '2026-01-02T03:00:00+00:00';
+
+test('automations coming back from unavailable are one digest line, not runs, and hide nothing', () => {
+  const t = new HaTracker();
+  const at = (state: string, light: string, last?: string): HaState[] => [
+    ...Array.from({ length: 10 }, (_, i) => automation(`a${i}`, state, last)),
+    { entity_id: 'light.x', state: light },
+  ];
+  const texts = (s: HaState[], now: number) => t.update(s, quiet, now).map((e) => e.text);
+  t.update(at('on', 'off', RUN_1), quiet, 0);
+  texts(at('unavailable', 'off'), 100_000);
+  texts(at('unavailable', 'off'), 200_000);
+  assert.deepEqual(texts(at('on', 'on', RUN_1), 300_000), ['a light turned on', '10 automations are back']);
+  // a real run afterwards still shows
+  assert.deepEqual(texts(at('on', 'on', RUN_2), 400_000), Array(10).fill('an automation triggered'));
+});
+
+test('an automation that ran between the outage and the next poll is reported as triggered', () => {
+  for (const before of [RUN_1, undefined]) {
+    const t = new HaTracker();
+    const texts = (s: HaState, now: number) => t.update([s], quiet, now).map((e) => e.text);
+    texts(automation('a', 'on', before), 0);
+    texts(automation('a', 'unavailable'), 100_000);
+    texts(automation('a', 'unavailable'), 200_000);
+    assert.deepEqual(texts(automation('a', 'on', RUN_2), 300_000), ['an automation triggered']);
+  }
+});
+
+test('a last_triggered that is older, or was never known before the outage, is not a run', () => {
+  const t = new HaTracker();
+  const texts = (s: HaState, now: number) => t.update([s], quiet, now).map((e) => e.text);
+  texts(automation('a', 'unavailable'), 0);
+  assert.deepEqual(texts(automation('a', 'on', RUN_2), 100_000), ['1 automation is back']);
+  texts(automation('a', 'unavailable'), 200_000);
+  assert.deepEqual(texts(automation('a', 'on', RUN_1), 300_000), ['1 automation is back']);
+});
+
+test('automations returning in different polls each get their line: every return is said, none is lost to a cooldown', () => {
+  const t = new HaTracker();
+  const texts = (up: number, now: number) =>
+    t
+      .update(
+        Array.from({ length: 6 }, (_, i) => automation(`a${i}`, i < up ? 'on' : 'unavailable')),
+        quiet,
+        now,
+      )
+      .map((e) => e.text);
+  texts(6, 0);
+  texts(0, 100_000);
+  assert.deepEqual(texts(1, 110_000), ['1 automation is back']);
+  assert.deepEqual(texts(6, 120_000), ['5 automations are back']);
+  assert.deepEqual(texts(6, 130_000), []);
+});

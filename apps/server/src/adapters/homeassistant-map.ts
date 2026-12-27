@@ -240,7 +240,8 @@ export function mapHa(all: HaState[], opts: HaOpts): Entity[] {
 
 interface Seen {
   state: string;
-  triggered: string;
+  /** '' = has never run; undefined = not known (only ever seen unavailable) */
+  triggered: string | undefined;
 }
 
 /**
@@ -292,14 +293,19 @@ export class HaTracker {
   }
 
   update(all: HaState[], opts: HaOpts, now = Date.now()): NewEvent[] {
+    const usable = (v: string) => v !== 'unavailable' && v !== 'unknown';
+    const prev = this.prev;
     const cur = new Map<string, Seen>();
     const states = new Map<string, HaState>();
     for (const s of all) {
       if (EVENT_SKIP.has(domainOf(s.entity_id))) continue;
-      cur.set(s.entity_id, { state: s.state, triggered: String(s.attributes?.last_triggered ?? '') });
+      // An unavailable automation carries no last_triggered: keep the time from before the outage, so that the same time
+      // coming back is not a run and a newer one is.
+      const at = String(s.attributes?.last_triggered ?? '');
+      const triggered = at || usable(s.state) ? at : prev?.get(s.entity_id)?.triggered;
+      cur.set(s.entity_id, { state: s.state, triggered });
       states.set(s.entity_id, s);
     }
-    const prev = this.prev;
     this.prev = cur;
     if (!prev) return [];
 
@@ -309,11 +315,11 @@ export class HaTracker {
     };
     const name = (s: HaState, fallback: string) =>
       opts.showNames ? String(s.attributes?.friendly_name ?? s.entity_id) : fallback;
-    const usable = (v: string) => v !== 'unavailable' && v !== 'unknown';
 
     const lines: { level: 'info' | 'warn'; text: string }[] = [];
     let added = 0;
     let newlyGone = 0;
+    const autosBack: string[] = [];
     for (const [id, now_] of cur) {
       const s = states.get(id) as HaState;
       const old = prev.get(id);
@@ -330,8 +336,16 @@ export class HaTracker {
       } else if (isContact(s) && usable(old.state) && usable(now_.state) && old.state !== now_.state) {
         const what = name(s, `${cls(s).replace(/_/g, ' ')}`);
         push(id, 'info', `${what} ${now_.state === 'on' ? 'opened' : 'closed'}`);
-      } else if (d === 'automation' && now_.triggered && old.triggered !== now_.triggered) {
+      } else if (
+        d === 'automation' &&
+        now_.triggered &&
+        old.triggered !== undefined &&
+        now_.triggered > old.triggered
+      ) {
+        // (newer, not just different: after a crash HA can restore an older time than the one we saw)
         push(id, 'info', opts.showNames ? `automation ${name(s, '')} triggered` : 'an automation triggered');
+      } else if (d === 'automation' && !usable(old.state) && usable(now_.state)) {
+        autosBack.push(name(s, ''));
       } else if (old.state !== now_.state) {
         const line = this.generic(s, old.state, now_.state, name(s, `a ${d.replace(/_/g, ' ')}`), now, opts.showNames);
         if (line) lines.push(line);
@@ -353,6 +367,13 @@ export class HaTracker {
       const shown =
         opts.showNames && added <= 3 ? `: ${names.map((id) => name(states.get(id) as HaState, id)).join(', ')}` : '';
       push('digest:new', 'info', `${added} new ${added === 1 ? 'entity' : 'entities'} appeared${shown}`);
+    }
+    // Every automation returns at once after a restart: outside the cap above, or they would hide real activity.
+    // No cooldown: it is one line per poll already, and stragglers returning in a later poll must not be lost.
+    if (autosBack.length) {
+      const shown = opts.showNames && autosBack.length <= 3 ? `: ${autosBack.join(', ')}` : '';
+      const text = `${autosBack.length} automation${autosBack.length === 1 ? ' is' : 's are'} back${shown}`;
+      out.push({ source: 'homeassistant', level: 'info', text, target: SUMMARY_REF });
     }
     if (newlyGone >= 3) push('digest:gone', 'warn', `${newlyGone} entities went unavailable`);
     return out;
