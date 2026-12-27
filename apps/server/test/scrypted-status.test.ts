@@ -32,11 +32,12 @@ async function poll(status: number, body: unknown, creds: boolean) {
 test('scrypted: an HTTP error with a JSON body is not a healthy server or a good login', async () => {
   for (const creds of [true, false])
     for (const status of [401, 403, 404, 429])
-      await assert.rejects(poll(status, { message: 'nope' }, creds), new RegExp(`scrypted: HTTP ${status}`));
+      for (const body of [{ message: 'nope' }, { error: 'Not Found' }])
+        await assert.rejects(poll(status, body, creds), new RegExp(`scrypted: HTTP ${status}`));
 });
 
-test('scrypted: a 4xx carrying Scrypted`s own error field keeps its meaning', async () => {
-  await assert.rejects(poll(401, { error: 'bad password' }, true), /login failed/);
-  const r = await poll(401, { error: 'Not logged in', hasLogin: true }, false);
+test('scrypted: a login error, which Scrypted sends as HTTP 200, keeps its meaning', async () => {
+  await assert.rejects(poll(200, { error: 'bad password' }, true), /login failed/);
+  const r = await poll(200, { error: 'Not logged in', hasLogin: true }, false);
   assert.equal(r.entities[0].status, 'ok');
 });
