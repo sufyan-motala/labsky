@@ -45,6 +45,8 @@ export interface RepoData {
   repo: GhRepo;
   /** undefined: GitHub never answered (no Actions access, say), which is not the same as none */
   runs?: GhRun[];
+  /** older runs of the default branch, when `runs` may have lost its last one; they count for status, not for lines */
+  branchRuns?: GhRun[];
   openPrs?: number;
   pulls: GhPull[];
   releases: GhRelease[];
@@ -70,7 +72,7 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const DONE_BAD = new Set(['cancelled', 'skipped', 'neutral', 'stale', 'action_required']);
 
 /** The run is for a fork's PR. Its `head_branch` is the fork's own, often also called `main`. */
-function fromFork(r: GhRun, repo: GhRepo): boolean {
+export function fromFork(r: GhRun, repo: GhRepo): boolean {
   const head = r.head_repository;
   if (head === null) return true;
   // by id where both have one: after a rename, runs kept from before it still carry the old name
@@ -102,7 +104,7 @@ export interface MapOpts {
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
-  const latest = latestPerWorkflow(d.runs ?? [], d.repo);
+  const latest = latestPerWorkflow([...(d.runs ?? []), ...(d.branchRuns ?? [])], d.repo);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);

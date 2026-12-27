@@ -14,6 +14,7 @@ import {
   type GhRepo,
   type GhRun,
   type RepoData,
+  fromFork,
   mapRepo,
   newGithubEvents,
   parseRepos,
@@ -23,6 +24,8 @@ import {
 const API = 'https://api.github.com';
 /** Stop fetching when this few requests remain in the window. */
 const LOW_WATER = 5;
+/** Runs asked for per request. */
+const RUNS_PAGE = 50;
 /** How old an answer may get and still be shown: access may be gone, and "CI passing" untrue. */
 const MAX_STALE_MS = 60 * 60_000;
 
@@ -137,7 +140,7 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         return hit && Date.now() - hit.at <= MAX_STALE_MS ? (hit.body as T) : undefined;
       }
     };
-    const runsPath = `/repos/${full}/actions/runs?per_page=50`;
+    const runsPath = `/repos/${full}/actions/runs?per_page=${RUNS_PAGE}`;
     const openPath = `/repos/${full}/pulls?state=open&per_page=100`;
     const [runs, open, pulls, releases] = await Promise.all([
       soft<{ workflow_runs?: GhRun[] }>(runsPath),
@@ -145,12 +148,21 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       soft<GhPull[]>(`/repos/${full}/pulls?state=all&sort=updated&direction=desc&per_page=15`),
       soft<GhRelease[]>(`/repos/${full}/releases?per_page=5`),
     ]);
+    // Forks' PR runs can fill the whole page and push the default branch's last run off it: then ask for that branch's
+    // runs too. Only then, because it is one more request against the rate limit.
+    const page = runs?.workflow_runs ?? [];
+    const branch = repo.default_branch;
+    const crowded = branch && page.length >= RUNS_PAGE && page.some((r) => fromFork(r, repo));
+    const branchPath = crowded ? `${runsPath}&branch=${encodeURIComponent(branch)}` : undefined;
+    const onBranch = branchPath ? await soft<{ workflow_runs?: GhRun[] }>(branchPath) : undefined;
     // a cached answer makes the entity as old as that answer, so the two ages do not add up
     const used = [`/repos/${full}`, ...(runs ? [runsPath] : []), ...(open ? [openPath] : [])];
+    if (branchPath && onBranch) used.push(branchPath);
     return {
       at: Math.min(...used.map((p) => cache.get(p)?.at ?? Date.now())),
       repo,
       runs: runs && (runs.workflow_runs ?? []),
+      branchRuns: onBranch?.workflow_runs,
       openPrs: open?.length,
       pulls: pulls ?? [],
       releases: releases ?? [],
