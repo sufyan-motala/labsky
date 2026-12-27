@@ -52,7 +52,7 @@ apps/web/src/
 scripts/                      size.ts (bundle budget), smoke.ts (boots the server on built dist; asserts assets/SSE)
 ```
 
-Quality gate (CI runs the same): `npm run lint && npm run typecheck && npm test && npm run build && npm run size && npm run smoke`.
+Quality gate (CI runs the same): `npm run lint && npx biome format . && npm run typecheck && npm test && npm run build && npm run size && npm run smoke`.
 `lint` is Biome (correctness rules; formatting is `npm run format`). `test/universe-golden.test.ts` hashes every output
 buffer of a seeded synthetic lab: a refactor must keep it green unmodified; re-record digests only for an intended visual
 change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: no closures, spread, map/filter, `new`.

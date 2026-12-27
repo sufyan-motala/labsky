@@ -360,10 +360,13 @@ npm run dev -w @labsky/web     # in a second terminal: Vite dev server with hot 
 Checks (the same ones CI runs):
 
 ```sh
+npm run lint        # Biome
+npx biome format .  # formatting check (`npm run format` to fix)
 npm run typecheck   # tsc, type-check only
 npm test            # node:test
 npm run build       # web bundle -> apps/web/dist
 npm run size        # gzip budget: entry chunk < 30 KB, all JS+CSS < 250 KB
+npm run smoke       # boots the built server and checks assets and the event stream
 ```
 
 `AGENTS.md` has the conventions and the server/web contract.
