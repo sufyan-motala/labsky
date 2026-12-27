@@ -35,6 +35,7 @@ apps/server/src/
   adapters/types.ts           Adapter interface
   adapters/*.ts               one file per source (demo, docker, ...); adapters/index.ts builds the enabled list
   http.ts                     Hono app (API, SSE, static)
+  hosts.ts                    optional Host header allowlist
   streams.ts                  who holds the limited SSE slots
   main.ts                     wires it together
 apps/web/                     Vite app (index.html shell; CSS in src/style.css)
@@ -58,6 +59,8 @@ buffer of a seeded synthetic lab: a refactor must keep it green unmodified; re-r
 change. Per-frame paths (`scene/universe/*`, camera, labels) must not allocate: no closures, spread, map/filter, `new`.
 
 ## HTTP contract (server <-> web)
+- With `LABSKY_ALLOWED_HOSTS` set (`hosts.ts`), every path except `/healthz` answers 403 unless `Host` is a listed name,
+  an IP literal or `localhost`. Unset (default): `Host` is not checked.
 - `GET /healthz` -> `ok`.
 - `GET /api/snapshot` -> `Snapshot` JSON.
 - `GET /api/stream` -> SSE. First message `event: snapshot` (data = Snapshot JSON), then `event: delta` (data = Delta JSON)

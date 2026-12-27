@@ -46,6 +46,8 @@ services:
     environment:
       DOCKER_HOST: tcp://socket-proxy:2375
       LABSKY_SITE_NAME: homelab
+      # Only answer to these host names (plus IP addresses and localhost); stops DNS rebinding. See README "Security".
+      # LABSKY_ALLOWED_HOSTS: dash.example.com,myserver
       # Optional render defaults for every screen (URL parameters win): cap the frame rate, pin a quality tier 0-4.
       # LABSKY_FPS: 30
       # Show a frame-rate chip in the header on every screen (fps), or the chip plus a detail panel (verbose).
