@@ -188,8 +188,12 @@ const PAST: Record<string, string> = {
   unpause: 'unpaused',
 };
 
-/** A run that was never seen running still counts as just finished when it started this recently (a poll or a few ago). */
-const QUICK_RUN_MS = 60_000;
+/**
+ * A run that was never seen running still counts as just finished when it started this recently: it began and ended
+ * between two answers, which are far apart when requests fail or the poll interval is long. As long as the spotlight
+ * card shows a line (hud.ts).
+ */
+const QUICK_RUN_MS = 15 * 60_000;
 
 /**
  * `seenTs` for a run that just completed. Komodo lists only when a run started, and `ts` must stay that: a restarted

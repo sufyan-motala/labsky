@@ -96,6 +96,8 @@ test('komodo: a completion says when it was seen, and keeps the start as its tim
     const seeded = poll(undefined, failed, T + 6 * MIN).events[0];
     assert.deepEqual([seeded.text, seeded.ts, seeded.seenTs], [live.text, live.ts, undefined]);
     assert.equal(poll(new Map(), failed, T + 10_000).events[0].seenTs, T + 10_000, 'ran between two polls');
+    const gap = T + 10 * MIN;
+    assert.equal(poll(new Map(), failed, gap).events[0].seenTs, gap, 'ran while a few polls failed');
     assert.equal(poll(new Map(), failed, T + 120 * MIN).events[0].seenTs, undefined, 'first met after an outage');
   }
 });

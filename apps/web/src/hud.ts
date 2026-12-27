@@ -519,7 +519,7 @@ export class Hud {
     }
     const ev = this.lastEvent.get(e.id);
     const evEl = kids[4] as HTMLElement;
-    const fresh = ev && Date.now() - ev.ts < 15 * 60_000;
+    const fresh = ev && Date.now() - (ev.seenTs ?? ev.ts) < 15 * 60_000;
     formats(this.store.tz);
     setText(evEl, fresh ? hms(ev.ts) + '  ' + ev.text : '');
     const evCls = 'e ' + (fresh ? ev.level : '');

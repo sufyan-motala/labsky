@@ -116,3 +116,38 @@ test('a run that just finished is news, although its line carries the time it st
   hud.refreshCard();
   assert.match(reason(), /app is healthy$/, 'one from after it does');
 });
+
+test('a long run that just finished is fresh, and stays up for as long as any other line', async (t) => {
+  const { store, hud } = await makeHud();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const MIN = 60_000;
+  const failed: LabEvent = {
+    id: 1,
+    ts: now - 20 * MIN,
+    seenTs: now,
+    source: 's',
+    level: 'crit',
+    text: 'app: deploy failed',
+    target: 'app',
+  };
+  store.applySnapshot({
+    v: 1,
+    rev: 1,
+    ts: now,
+    site: '',
+    entities: [{ id: 'app', kind: 'service', label: 'app', status: 'ok', source: 's', metrics: {} }],
+    edges: [],
+    sources: [],
+    events: [failed],
+  } as unknown as Snapshot);
+  hud.spotlight('app');
+  assert.match(reason(), /deploy failed$/, 'it started 20 minutes ago but failed just now');
+
+  now += 14 * MIN;
+  hud.refreshCard();
+  assert.match(reason(), /deploy failed$/);
+  now += MIN;
+  hud.refreshCard();
+  assert.equal(reason(), '');
+});
