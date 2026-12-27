@@ -243,3 +243,53 @@ test('komodo: an old deploy first met after a gap does not hide what happened si
   await poll([stackRun('a', 'DeployStack', T, 'Complete')]);
   assert.match(card('komodo:stack/app'), /app is unhealthy$/);
 });
+
+test('tautulli: an ended stream takes over the card, though Plex listed it for a while after it stopped', async (t) => {
+  const T = 1_800_000_000_000;
+  let now = T;
+  t.mock.method(Date, 'now', () => now);
+  let sessions: object[] = [];
+  let rows: object[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string | URL) => {
+    const cmd = new URL(url).searchParams.get('cmd');
+    const data = cmd === 'get_activity' ? { sessions } : cmd === 'get_history' ? { data: rows } : {};
+    return new Response(JSON.stringify({ response: { result: 'success', data } }));
+  });
+  const { tautulliAdapter } = await import('../../server/src/adapters/tautulli.ts');
+  const { Store: ServerStore } = await import('../../server/src/store.ts');
+  const { store, hud } = await makeHud();
+  const server = new ServerStore('lab', ['tautulli']);
+  const a = tautulliAdapter({
+    url: 'http://tautulli.test',
+    apiKey: 'k',
+    showTitles: false,
+    container: '',
+    host: '',
+    intervalMs: 15_000,
+  });
+  a.start?.((e) => server.addEvent(e));
+  const pollAt = async (at: number) => {
+    now = at;
+    server.applyResult('tautulli', (await a.poll(new AbortController().signal)).entities);
+    server.flush();
+    hud.spotlight('tautulli:plex');
+    hud.refreshCard();
+  };
+  await pollAt(T);
+  store.applySnapshot(server.snapshot());
+  server.subscribe((f) => store.applyDelta(f.delta));
+
+  const stopped = T + 20_000;
+  sessions = [{ session_key: '1', full_title: 'Film', friendly_name: 'Viewer', state: 'playing' }];
+  await pollAt(T + 15_000);
+  assert.match(reason(), /stream started/);
+  sessions = [{ session_key: '1', full_title: 'Film', friendly_name: 'Viewer', state: 'paused' }];
+  await pollAt(T + 30_000); // over already, but Plex still lists it
+  assert.match(reason(), /stream paused$/);
+  sessions = [];
+  rows = [{ row_id: 1, stopped: stopped / 1000, full_title: 'Film', friendly_name: 'Viewer' }];
+  await pollAt(T + 45_000);
+  assert.match(reason(), /stream ended$/);
+  const end = server.snapshot().events.find((e) => e.text === 'stream ended');
+  assert.equal(end?.ts, stopped, 'its time stays the logged one, so a seeded copy matches');
+});

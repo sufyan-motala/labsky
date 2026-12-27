@@ -139,7 +139,15 @@ for (const showTitles of [true, false])
     ]);
     const two = server();
     await two.pollAt(5 * MIN);
-    assert.deepEqual(two.events, one.events);
+    // Only the live one knows when it was noticed; everything else is the same.
+    assert.deepEqual(
+      one.events.map((e) => e.seenTs),
+      [T0 + 15 * SEC],
+    );
+    assert.deepEqual(
+      two.events,
+      one.events.map(({ seenTs, ...rest }) => rest),
+    );
   });
 
 test('tautulli: an end that is not in the history yet waits for it', async (t) => {
