@@ -1131,27 +1131,97 @@ class Handlers:
             pass
 
 
-# What can hide a separator from the shell: quoted text (an unclosed quote runs to the end), an escape, a comment.
-SHELL_HIDDEN = re.compile(r"""'[^']*'?|"(?:\\.|[^"\\])*"?|\\.|(?<![^\s;&|()])#[^\n]*""", re.S)
-# A here-document through its closing word; group 3 is the rest of the line that opened it.
-HEREDOC = re.compile(r"""(?<!<)<<(?!<)-?[ \t]*\\?(['"]?)([A-Za-z_]\w*)\1([^\n]*)(?:\n[^\n]*)*?\n\t*\2(?![^\n])""")
+# One piece of shell text: an escape, quoted text, an opening or closing mark, a separator, a comment, `<<WORD`, a word.
+SHELL_TOKEN = re.compile(
+    r"""\\.|'[^']*'?|\$?\(\(|[$<>]\(|["`();&|\n]|(?<![^\s;&|()])#[^\n]*|<<<"""
+    r"""|<<(?P<tabs>-?)[ \t]*(?P<word>'[^'\n]*'|"[^"\n]*"|[^\s;&|<>()]*)|[^\\'"`$<>();&|\n#]+|.""", re.S)
+# The same inside double quotes and arithmetic, where only escapes, quotes and substitutions mean something.
+QUOTED_TOKEN = re.compile(r"""\\.|\$\(\(|\$\(|["`()]|[^\\"`$()]+|.""", re.S)
+
+
+def shell_commands(text: str) -> list[str]:
+    """The simple commands in shell text, in order, substitutions included. Quoted text and substitutions read as `?`
+    in the command they belong to; comments and here-document bodies are dropped."""
+    parts = [""]
+    stack = [["", "shell", 0]]  # what closes this level, how it reads, which part it is writing
+    docs: list[tuple[str, str]] = []  # here-documents whose bodies start at the next newline
+    i = 0
+
+    def fresh() -> int:
+        parts.append("")
+        return len(parts) - 1
+
+    while i < len(text):
+        level = stack[-1]
+        closer, mode, at = level
+        m = (SHELL_TOKEN if mode == "shell" else QUOTED_TOKEN).match(text, i)
+        tok, i = m.group(), m.end()
+        if tok == closer:
+            stack.pop()
+        elif tok in ("$((", "(("):
+            parts[at] += "?"
+            stack += [[")", "math", at], [")", "math", at]]
+        elif tok == '"':
+            parts[at] += "?"
+            stack.append(['"', "quote", at])
+        elif tok in ("$(", "<(", ">(", "`"):
+            parts[at] += "?"
+            stack.append(["`" if tok == "`" else ")", "shell", fresh()])
+        elif mode == "math" and tok == "(":
+            stack.append([")", "math", at])
+        elif mode != "shell" or tok.startswith("#"):
+            continue
+        elif m.group("word") is not None:
+            docs.append((m.group("tabs"), m.group("word").strip("'\"\\")))
+        elif tok in ("(", ")", ";", "&", "|", "\n"):
+            level[2] = fresh()
+            if tok == "(":
+                stack.append([")", "shell", fresh()])
+            while tok == "\n" and docs:
+                tabs, word = docs.pop(0)
+                end = re.compile(r"^%s%s(?:\n|\Z)" % (r"\t*" if tabs else "", re.escape(word)), re.M).search(text, i)
+                i = end.end() if end else len(text)  # no closing word: the rest is its body
+        else:
+            parts[at] += " " if tok == "\\\n" else "?" if tok[0] in "'\\" else tok
+    return parts
+
+
+def _wrapper(name: str, flags: str, valued: str, long_flags: str, long_valued: str, operand: str = "") -> str:
+    """A command that runs the rest of its line, with the options it takes. An option not listed is no match."""
+    options = [rf"-[{flags}]+"]
+    if valued:
+        options.append(rf"-[{flags}]*[{valued}]\s*\S+")
+    if long_flags:
+        options.append(rf"--(?:{long_flags})(?:=\S*)?")
+    if long_valued:
+        options.append(rf"--(?:{long_valued})(?:=|\s+)\S+")
+    return rf"{name}\s+(?:(?:{'|'.join(options)})\s+)*(?:--\s+)?{operand}"
+
+
 # `hermes -p <profile>` as a whole simple command, after nothing but keywords, assignments and known wrappers.
 PROFILE_CALL = re.compile(
-    r"\s*(?:(?:if|then|elif|else|while|until|do|!|\{|nohup|time|nice|exec|setsid|env)\s+"
-    r"|[A-Za-z_]\w*=\S*\s+"
-    r"|sudo\s+(?:-u\s+\S+\s+)?"
-    r"|timeout\s+\d+[smhd]?\s+"
-    r"|docker\s+exec\s+(?:-[it]+\s+)*[\w.-]+\s+)*"
-    r"(?:\S*/)?hermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![^\s<>])")
+    r"\s*(?:" + "|".join((
+        r"(?:if|then|elif|else|while|until|do|!|\{|nohup)\s+",
+        r"[A-Za-z_]\w*=\S*\s+",
+        _wrapper("time", "apqv", "fo", "append|portability|quiet|verbose", "format|output"),
+        _wrapper("nice", "0-9", "n", "", "adjustment"),
+        _wrapper("exec", "cl", "a", "", ""),
+        _wrapper("setsid", "cfw", "", "ctty|fork|wait", ""),
+        _wrapper("env", "0iv", "Cu", "block-signal|debug|default-signal|ignore-environment|ignore-signal|null",
+                 "chdir|unset"),
+        _wrapper("sudo", "ABEHPSbikns", "CDRTghprtu", "askpass|background|bell|login|non-interactive|preserve-env"
+                 "|preserve-groups|reset-timestamp|set-home|shell|stdin",
+                 "chdir|chroot|close-from|command-timeout|group|host|prompt|role|type|user"),
+        _wrapper("timeout", "fpv", "ks", "foreground|preserve-status|verbose", "kill-after|signal", r"[^\s-]\S*\s+"),
+        _wrapper(r"docker\s+exec", "dit", "euw", "detach|interactive|privileged|tty",
+                 "detach-keys|env|env-file|user|workdir", r"[^\s-]\S*\s+"),
+    )) + r")*(?:\S*/)?hermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![^\s<>])")
 
 
 def profile_called(command: str) -> Optional[str]:
     """The profile of a `hermes -p <profile>` that the shell command runs. Text that only mentions one (a quoted
     argument, a search term, a comment, a here-document) is not a call and must not reach the wall. In doubt: None."""
-    text = HEREDOC.sub(r"\3", command.replace("\\\n", " "))  # bodies first: their quotes are not the shell's
-    text = SHELL_HIDDEN.sub(lambda m: "" if m.group().startswith("#") else "_", text)
-    text = re.sub(r"(?<!<)<<(?!<)([^\n]*)\n.*", r"\1", text, flags=re.S)  # unfinished here-document: drop its body
-    for part in re.split(r"[;&|()\n`]+", text):
+    for part in shell_commands(command):
         m = PROFILE_CALL.match(part)
         if m:
             return m.group(1)
