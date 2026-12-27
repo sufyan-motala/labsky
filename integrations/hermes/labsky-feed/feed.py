@@ -1031,10 +1031,9 @@ class Handlers:
         cfg = self.feed.config()
         if not cfg.enabled or str(tool_name or "").split("__")[-1] != "terminal" or not isinstance(args, dict):
             return
-        m = PROFILE_CALL.search(str(args.get("command") or "")[:2000])
-        if not m or not getattr(cfg, "profile_feed", True):
+        profile = profile_called(str(args.get("command") or "")[:2000])
+        if not profile or not getattr(cfg, "profile_feed", True):
             return
-        profile = m.group(1)
         if looks_secret(profile):
             return
         agent_id = "agent:" + profile.lower()
@@ -1132,7 +1131,43 @@ class Handlers:
             pass
 
 
-PROFILE_CALL = re.compile(r"\bhermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})\b")
+PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,29}")
+# Words that may stand before the command itself, and programs that run a command given in their arguments.
+SHELL_KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
+SHELL_WRAPPERS = {"command", "docker", "env", "exec", "nice", "nohup", "setsid", "stdbuf", "sudo", "time", "timeout"}
+
+
+def profile_called(command: str) -> Optional[str]:
+    """The profile of a `hermes -p <profile>` that the shell command runs. Text that only mentions one (a quoted
+    argument, a search term, a comment) is not a call and must not reach the wall."""
+    lex = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    lex.commenters = ""  # shlex would swallow the newline too and join the next line to the comment
+    words: list = []  # the current simple command
+    try:
+        for token in lex:
+            if token and all(c in "();<>|&\n" for c in token):
+                words = []
+                continue
+            words.append(token)
+            if not PROFILE_NAME.fullmatch(token) or words[-2:-1] not in (["-p"], ["--profile"]):
+                continue
+            head = words[:-2]
+            if head[-1:] == ["chat"]:
+                head = head[:-1]
+            if not head or os.path.basename(head[-1]) != "hermes":
+                continue
+            before = head[:-1]
+            while before and (before[0] in SHELL_KEYWORDS or re.match(r"[A-Za-z_]\w*=", before[0])):
+                before = before[1:]
+            if not before or os.path.basename(before[0]) in SHELL_WRAPPERS:
+                return token
+    except ValueError:  # an unbalanced quote (cut-off command, here-document): nothing further can be trusted
+        pass
+    return None
+
+
 ROLE_OK = re.compile(r"^[a-z][a-z0-9_-]{1,19}$")
 
 

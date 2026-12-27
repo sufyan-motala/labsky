@@ -265,6 +265,40 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn("hunter2", json.dumps(list(self.feed._queue)))
         self.assertEqual([o["name"] for o in self.feed._agent_ops], ["homelab", "homelab"])
 
+    def test_text_that_only_mentions_a_profile_call_draws_no_profile(self):
+        for command in (
+            'git commit -m "docs: explain the hermes --profile flag"',
+            'grep -rn "hermes -p acmecorp" notes/',
+            "echo 'never run; hermes -p prod here'",
+            "echo hermes -p prod",
+            "ls # then hermes -p prod",
+        ):
+            args = {"command": command}
+            self.h.on_tool_start(tool_name="terminal", args=args)
+            self.h.post_tool_call(tool_name="terminal", args=args, status="ok")
+            self.assertEqual(len(self.feed._agent_ops), 0, command)
+            self.assertNotRegex(json.dumps(list(self.feed._queue)), "asked|answered|prod|acmecorp", command)
+
+    def test_profile_calls_are_seen_wherever_a_command_starts(self):
+        for command in (
+            "hermes chat -p homelab -q hi",
+            "cd /srv && hermes --profile homelab chat -q hi",
+            "ls; hermes -p homelab chat",
+            "ls\nhermes -p homelab chat",
+            "# ask the specialist\nhermes -p homelab chat",
+            "echo hi | HERMES_HOME=/x hermes -p homelab chat",
+            "timeout 600 /opt/hermes/bin/hermes -p homelab chat",
+            "sudo -u hermes hermes -p homelab chat",
+            "docker exec hermes hermes -p homelab chat",
+            "out=$(hermes -p homelab chat -q hi)",
+            "hermes \\\n  -p homelab chat",
+            "hermes -p homelab chat -q \"$(cat <<EOF\nit's broken\nEOF\n)\"",
+        ):
+            self.feed._queue.clear()
+            self.feed._last = None  # the clock stands still: don't fold this "asked" into the previous one
+            self.h.on_tool_start(tool_name="terminal", args={"command": command})
+            self.assertIn("asked homelab", [ev["text"] for _, ev in self.feed._queue], command)
+
     def test_agents_api_missing_stops_the_registration_attempts(self):
         calls = []
         self.feed._post_json = lambda cfg, path, body: calls.append(path) or (404 if path == "/api/agents" else 202)
