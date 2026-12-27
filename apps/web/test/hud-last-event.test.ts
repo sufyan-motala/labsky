@@ -1,0 +1,80 @@
+/// <reference types="node" />
+// The spotlight card says why a body is lit up: the newest event about it. Sources that recover or start late (also
+// after a server restart) report older lines after newer live ones; those must not replace the reason on the card.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { LabEvent, Snapshot } from '@labsky/model';
+
+/** Just enough of an element for the constructor, the agent status and the card. */
+class El {
+  textContent = '';
+  innerHTML = '';
+  className = '';
+  offsetWidth = 120;
+  offsetHeight = 40;
+  children: El[] = [];
+  classList = { toggle() {} };
+  setAttribute() {}
+}
+const card = new El();
+card.children = Array.from({ length: 5 }, () => new El());
+
+async function makeHud() {
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = {
+    documentElement: { style: { setProperty() {} } },
+    getElementById: (id: string) => (id === 'card' ? card : new El()),
+  };
+  const realInterval = globalThis.setInterval;
+  g.setInterval = () => 0;
+  try {
+    const { Hud } = await import('../src/hud.ts');
+    const { Store } = await import('../src/state.ts');
+    const store = new Store();
+    const hud = new Hud(store);
+    hud.line = () => null; // the log is not under test, and the fake DOM has no element siblings
+    store.on((c) => hud.events(c.events));
+    return { store, hud };
+  } finally {
+    g.setInterval = realInterval;
+  }
+}
+
+const reason = () => card.children[4].textContent;
+
+test('a late, older line about a body does not replace the newer reason on its card', async () => {
+  const { store, hud } = await makeHud();
+  const now = Date.now();
+  const ev = (id: number, ageMs: number, text: string): LabEvent => ({
+    id,
+    ts: now - ageMs,
+    source: 's',
+    level: 'warn',
+    text,
+    target: 'app',
+  });
+  store.applySnapshot({
+    v: 1,
+    rev: 1,
+    ts: now,
+    site: '',
+    entities: [{ id: 'app', kind: 'service', label: 'app', status: 'warn', source: 's', metrics: {} }],
+    edges: [],
+    sources: [],
+    events: [ev(1, 60_000, 'app is unhealthy')],
+  } as unknown as Snapshot);
+  hud.spotlight('app');
+  assert.match(reason(), /app is unhealthy$/);
+
+  store.applyDelta({ rev: 2, events: [ev(2, 2 * 3600_000, 'imported 1 episode')] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /app is unhealthy$/, 'history from two hours ago must not blank the reason');
+
+  store.applyDelta({ rev: 3, events: [ev(3, 5 * 60_000, 'grabbed 1 episode')] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /app is unhealthy$/, 'nor may an older line that is still fresh replace it');
+
+  store.applyDelta({ rev: 4, events: [ev(4, 60_000, 'same second'), ev(5, 0, 'app is healthy')] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /app is healthy$/, 'a newer line still does');
+});

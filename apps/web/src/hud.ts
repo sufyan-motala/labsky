@@ -459,15 +459,21 @@ export class Hud {
     const isAgent = (e: LabEvent) => !!e.actor && ents.get(e.actor)?.kind === 'agent';
     for (const e of evs.slice(-MAX_LINES)) this.line(e.text, e.level, e.source, e.ts, isAgent(e), logWho(e, ents));
     for (const e of evs) {
-      if (e.target) this.lastEvent.set(e.target, e);
+      if (e.target) this.noteEvent(e.target, e);
       if (isAgent(e)) {
         this.agentActs.push(e.ts);
-        if (e.actor) this.lastEvent.set(e.actor, e);
+        if (e.actor) this.noteEvent(e.actor, e);
       }
     }
     if (this.agentActs.length > 5000) this.agentActs.splice(0, this.agentActs.length - 5000);
     if (evs.length) this.agentStatus();
     if (this.lastEvent.size > 500) this.lastEvent.clear();
+  }
+
+  /** Newest by time, not by arrival: a source that recovers or starts late sends its history after newer live lines. */
+  private noteEvent(id: string, e: LabEvent): void {
+    const prev = this.lastEvent.get(id);
+    if (!prev || e.ts >= prev.ts) this.lastEvent.set(id, e);
   }
 
   clearLog(): void {
