@@ -108,6 +108,7 @@ All configuration is environment variables. Everything is optional.
 |---|---|---|
 | `PORT` | `8080` | HTTP port. |
 | `LISTEN_HOST` | `0.0.0.0` | Address to bind. |
+| `LABSKY_ALLOWED_HOSTS` | unset (any) | Comma-separated host names you reach labsky by, e.g. `dash.example.com,myserver`. When set, a request whose `Host` header names anything else gets 403. IP addresses, `localhost` and `/healthz` always work. No ports, URLs or wildcards; write international names in punycode (`xn--...`). See [Security](#security). |
 | `LABSKY_SITE_NAME` | `homelab` | Name shown in the HUD. |
 | `LABSKY_FPS` | uncapped | Frame-rate cap for every screen this server feeds (10 or more). It snaps down to the screen's refresh rate divided by a whole number, so on a 60 Hz screen you get 60, 30, 20 or 15. The `?fps=` URL parameter overrides it. |
 | `LABSKY_QUALITY_TIER` | `auto` | Pin one render tier `0`-`4` for every screen (`auto` = capability guess plus runtime governor). `?q=` overrides it. |
@@ -377,6 +378,10 @@ npm run smoke       # boots the built server and checks assets and the event str
 - **No authentication on the read side.** Anyone who can reach the port sees the dashboard and the full snapshot
   (`/api/snapshot`): names of your hosts, containers and their metrics. Keep it on your LAN or behind your reverse
   proxy's auth. Do not expose it to the internet.
+- **DNS rebinding.** A website can point its own domain at labsky's LAN address and then read the dashboard from your
+  browser. To prevent that, set `LABSKY_ALLOWED_HOSTS` to the names you use (off by default). List every one: the name
+  in the address bar, the name your reverse proxy sends as `Host`, and names that scripts and other containers use
+  (e.g. `labsky` for `http://labsky:8080`).
 - **Limits on the read side.** At most 64 pages can be live at once. When that is full, a new address takes a slot from
   the address holding the most, so one device cannot lock the wall out by opening them all. `/api/history` is rate
   limited per address. This tells clients apart by IP address only: viewers behind the same reverse proxy or NAT count

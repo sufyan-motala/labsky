@@ -409,3 +409,8 @@ test('scrypted certificate settings: off by default, passed through as given', a
   const on = await load({ SCRYPTED_CERT_SHA256: 'AB:CD', SCRYPTED_CA_FILE: '/certs/ca.pem' });
   assert.deepEqual([on.scrypted.certSha256, on.scrypted.caFile], ['AB:CD', '/certs/ca.pem']);
 });
+
+test('LABSKY_ALLOWED_HOSTS: unset by default, passed through when set', async () => {
+  assert.equal((await load()).allowedHosts, '');
+  assert.equal((await load({ LABSKY_ALLOWED_HOSTS: 'a.example,b' })).allowedHosts, 'a.example,b');
+});

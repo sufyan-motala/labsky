@@ -57,6 +57,8 @@ function readOptional(path: string | undefined): string {
 export const config = {
   port: num(env.PORT, 8080, 0),
   host: env.LISTEN_HOST ?? '0.0.0.0',
+  /** Comma list of host names the Host header may name (see hosts.ts). Unset or blank: not checked. */
+  allowedHosts: env.LABSKY_ALLOWED_HOSTS ?? '',
   site: env.LABSKY_SITE_NAME ?? 'homelab',
   /** Display time zone: TZ if it is a valid IANA name, else the process's own. */
   tz: validTz(env.TZ),

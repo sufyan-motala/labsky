@@ -19,6 +19,7 @@ import type { Showtime } from './showtime.ts';
 import type { Store } from './store.ts';
 import { StreamSlots } from './streams.ts';
 import { type History, parseSpan, parseWhen } from './history.ts';
+import { hostGuard } from './hosts.ts';
 
 const PLACEHOLDER = '<!--labsky:snapshot-->';
 const PING_MS = 25000;
@@ -94,7 +95,7 @@ export interface AppDeps {
   showtime?: Showtime;
   /** Timelapse ring (GET /api/history). Absent or disabled: 404. */
   history?: History;
-  config: Pick<Config, 'eventToken' | 'webDist'>;
+  config: Pick<Config, 'eventToken' | 'webDist'> & Partial<Pick<Config, 'allowedHosts'>>;
 }
 
 /** JSON that is safe inside an inline <script>: no "</script>", no "<!--", no line separators that break old parsers. */
@@ -169,6 +170,16 @@ export function createApp({ store, poller, config, agents, showtime, history }: 
       if (!h.has('Content-Security-Policy')) h.set('Content-Security-Policy', csp());
     }),
   );
+
+  // Ahead of every route, so none can be added that skips it. /healthz says only "ok" and stays open to probes.
+  const hostAllowed = hostGuard(config.allowedHosts);
+  if (hostAllowed) {
+    app.use('*', async (c, next) => {
+      if (c.req.path === '/healthz' || hostAllowed(c.req.header('Host'))) return next();
+      c.header('Cache-Control', 'no-store');
+      return c.text('forbidden: this host name is not in LABSKY_ALLOWED_HOSTS', 403);
+    });
+  }
 
   app.get('/healthz', (c) => c.text('ok'));
 
