@@ -330,7 +330,8 @@ export class HaTracker {
       } else if (isContact(s) && usable(old.state) && usable(now_.state) && old.state !== now_.state) {
         const what = name(s, `${cls(s).replace(/_/g, ' ')}`);
         push(id, 'info', `${what} ${now_.state === 'on' ? 'opened' : 'closed'}`);
-      } else if (d === 'automation' && now_.triggered && old.triggered !== now_.triggered) {
+      } else if (d === 'automation' && usable(old.state) && now_.triggered && old.triggered !== now_.triggered) {
+        // (an unavailable one carries no last_triggered: its old time coming back is not a run)
         push(id, 'info', opts.showNames ? `automation ${name(s, '')} triggered` : 'an automation triggered');
       } else if (old.state !== now_.state) {
         const line = this.generic(s, old.state, now_.state, name(s, `a ${d.replace(/_/g, ' ')}`), now, opts.showNames);

@@ -387,3 +387,24 @@ test('ha: location-ish ids hide numbers whatever the separator; classed measurem
   // showNames on: coordinates are the user's choice
   assert.ok(mapHa(s, { entities: 'sensor.*', showNames: true }).some((e) => e.metrics?.value === 37.7749));
 });
+
+test('automations coming back from unavailable are not reported as triggered', () => {
+  // After a restart or reload HA lists them as unavailable without last_triggered, then restores the old time.
+  const t = new HaTracker();
+  const at = (state: string, last?: string): HaState[] =>
+    ['a', 'b'].map((n) => ({
+      entity_id: `automation.${n}`,
+      state,
+      attributes: last ? { last_triggered: last } : { restored: true },
+    }));
+  const texts = (s: HaState[], now: number) => t.update(s, quiet, now).map((e) => e.text);
+  const old = '2026-01-01T03:00:00+00:00';
+  t.update(at('on', old), quiet, 0);
+  texts(at('unavailable'), 100_000);
+  assert.ok(!texts(at('on', old), 200_000).includes('an automation triggered'));
+  // a real run afterwards still shows
+  assert.deepEqual(texts(at('on', '2026-01-02T03:00:00+00:00'), 300_000), [
+    'an automation triggered',
+    'an automation triggered',
+  ]);
+});
