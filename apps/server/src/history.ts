@@ -32,6 +32,8 @@ interface State {
 
 interface Segment {
   t0: number;
+  /** Last sample taken into it, changed or not (an unchanged one leaves no frame). */
+  end: number;
   key: string;
   frames: string[];
   bytes: number;
@@ -39,6 +41,7 @@ interface Segment {
 
 export const KEY_EVENTS = 30; // events carried by a keyframe / a replay base
 const FRAME_EVENTS = 50;
+const SEGMENT_MS = 3600_000; // default, and the longest a segment gets unless `segmentMs` says otherwise
 const MAX_OUT_FRAMES = 4000; // one response never carries more frames than this (step is raised instead)
 /** Replay-only damping: a metric that moved less than this fraction (5%) is not worth a frame (a day at 30 s is 2880 frames). */
 const DAMP = 0.05;
@@ -148,7 +151,7 @@ export class History {
   constructor(o: HistoryOptions) {
     this.windowMs = o.hours * 3600_000;
     this.maxBytes = o.maxBytes;
-    this.segmentMs = Math.max(60_000, Math.min(o.segmentMs ?? 3600_000, this.windowMs / 4 || 3600_000));
+    this.segmentMs = Math.max(60_000, Math.min(o.segmentMs ?? SEGMENT_MS, this.windowMs / 4 || SEGMENT_MS));
     this.sampleMs = o.sampleMs ?? 30_000;
     this.now = o.now ?? Date.now;
   }
@@ -202,9 +205,10 @@ export class History {
         sources: this.cur.sources,
         events: this.cur.events,
       });
-      this.segments.push({ t0: t, key, frames: [], bytes: key.length });
+      this.segments.push({ t0: t, end: t, key, frames: [], bytes: key.length });
       this.bytes += key.length;
     } else {
+      seg.end = Math.max(seg.end, t); // max: the clock may step back
       // Track what the client would hold (damped), not the raw snapshot, so slow drifts still add up to a frame.
       const entities = new Map<string, Entity>();
       for (const e of next.entities.values()) entities.set(e.id, damp(this.cur.entities.get(e.id), e));
@@ -337,9 +341,9 @@ export class History {
     return { v: 1, from, to, step, now, base, frames };
   }
 
-  /** Whether `seg` says nothing about time `t`: while recording, the next one starts within a sample of its full length. */
+  /** Whether `seg` says nothing about time `t`: while recording, the next sample follows within `sampleMs`. */
   private endedBefore(seg: Segment, t: number): boolean {
-    return t - seg.t0 > this.segmentMs + 2 * this.sampleMs; // 2: a timer may run late
+    return t - seg.end > 2 * this.sampleMs; // 2: a timer may run late
   }
 
   private lastTime(): number {
@@ -371,7 +375,9 @@ export class History {
     );
     this.segments = ok.map((s) => {
       const frames = s.frames.filter((f) => typeof f === 'string');
-      return { t0: s.t0, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
+      // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
+      const end = typeof s.end === 'number' ? s.end : s.t0 + SEGMENT_MS;
+      return { t0: s.t0, end, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
     });
     this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
     if (data.meta) this.meta = data.meta;

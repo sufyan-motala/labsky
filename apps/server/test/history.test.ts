@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Entity, LabEvent, Snapshot } from '@labsky/model';
@@ -226,6 +226,43 @@ test('a replay window that opens during downtime starts at the restart; a wider 
   assert.equal(wide.base.entities[0].id, 'old');
   assert.equal(wide.base.events[0].text, 'before shutdown');
 });
+
+test('a replay window that opens in a short outage starts at the restart too', (t) => {
+  const r = restarted(t, 300_000);
+  const boot = r.at();
+  r.run(300_000);
+  const q = r.h.query({ from: boot - 120_000 })!;
+  assert.equal(q.from, boot);
+  assert.equal(q.base.entities[0].id, 'new');
+});
+
+for (const saved of ['current', 'without segment ends (older version)'])
+  for (const quiet of [false, true])
+    test(`restarting with fewer hours keeps the recorded window: ${saved} file, ${quiet ? 'quiet' : 'busy'} lab`, (t) => {
+      const r = rig({ hours: 24, segmentMs: H });
+      for (let i = 0; i < 350; i++) {
+        // ends 55 min into the third one-hour segment
+        r.h.record(snap([ent('a', quiet ? 0.1 : (i % 20) / 20)]));
+        r.tick(30_000);
+      }
+      const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      r.h.save(dir);
+      if (saved !== 'current') {
+        const file = join(dir, 'history.json');
+        const data = JSON.parse(readFileSync(file, 'utf8'));
+        for (const s of data.segments) delete s.end;
+        writeFileSync(file, JSON.stringify(data));
+      }
+      r.tick(10_000);
+      for (const hours of [1, 2]) {
+        const h = new History({ hours, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+        h.load(dir);
+        h.record(snap([ent('a', 0.1)]));
+        for (let from = r.at() - hours * H; from < r.at(); from += 60_000)
+          assert.equal(h.query({ from })!.from <= from, true, `${hours} h, ${(r.at() - from) / 60_000} min ago`);
+      }
+    });
 
 test('a quiet lab (no frames) keeps its whole window: only a gap in the recording moves the start', () => {
   const r = rig({ hours: 2, segmentMs: 600_000 });
