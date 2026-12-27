@@ -6,7 +6,7 @@ difference. You never deal with the renderer, SSE or diffing.
 
 Read `AGENTS.md` first: server code is TypeScript that Node runs directly, so it must be erasable syntax only
 (no `enum`, no `namespace`, no constructor parameter properties, `import type` for types, relative imports ending
-in `.ts`). No new dependencies: use `fetch` and `node:` modules.
+in `.ts`). No new dependencies: use `node:` modules, and `request()` from `apps/server/src/adapters/util.ts` for HTTP.
 
 ## The interface
 
@@ -36,7 +36,8 @@ export interface Adapter {
 reported last time and leave out now is removed from the sky. The store compares results itself, so returning the
 same data every poll costs nothing downstream.
 
-**Throw on failure.** Pass `signal` to `fetch` so slow sources time out. If `poll` throws, the poller records the
+**Throw on failure.** Pass `signal` to `request()` so slow sources time out. Use it instead of bare
+`fetch`: it does not forward your credential headers to another host on a redirect, and its errors never include the URL. If `poll` throws, the poller records the
 error, marks the source as failing in the HUD, and keeps your last good result on screen. Do not catch and return
 an empty list: that would wipe your bodies from the sky.
 
@@ -163,6 +164,7 @@ Keep the HTTP call and the mapping separate, so the mapping can be tested withou
 ```ts
 import type { Entity } from '@labsky/model';
 import type { Adapter, PollResult } from './types.ts';
+import { request } from './util.ts';
 
 interface KumaMonitor { id: number; name: string; up: boolean; ping?: number }
 
@@ -186,8 +188,8 @@ export function kumaAdapter(url: string, intervalMs: number): Adapter {
     label: 'Uptime Kuma',
     intervalMs,
     async poll(signal) {
-      const res = await fetch(`${url}/api/monitors`, { signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await request(`${url}/api/monitors`, signal, 'kuma');
+      if (!res.ok) throw new Error(`kuma: HTTP ${res.status}`);
       return mapKuma((await res.json()) as KumaMonitor[]);
     },
   };
