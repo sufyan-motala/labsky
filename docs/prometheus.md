@@ -198,7 +198,7 @@ interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
 | `bodies` | `true` | `false` = event-only: nothing is drawn, the rule only prints lines, and its beams and flares land on the `parent` body instead. Use it to make the activity log livelier without adding bodies to the sky. |
 | `step` | none | Print an info line each time the scaled value has moved this far since the last line, at most one a minute per series. Counts and rates (`step: 1`, `step: 25` for a CPU percentage) turn into a running commentary. |
 | `eventText` | `<label>: <prev><unit> → <value><unit>` | Template for step lines. `{prev}`, `{value}`, `{label}`, `{unit}` and the series labels. |
-| `max` | `25` | Series kept per rule, highest value first. Hard cap 100. |
+| `max` | `25` | Series kept per rule: `crit` first, then `warn`, then the rest, highest value first within each. Hard cap 100. |
 | `warnAbove`, `critAbove`, `warnBelow`, `critBelow` | none | Thresholds on the scaled value (inclusive). `crit` beats `warn`. Otherwise the body is `ok`. |
 
 Behaviour:

@@ -244,3 +244,16 @@ test('adapter: event-only rules draw nothing but print lines; first poll is sile
     srv.close();
   }
 });
+
+test('mapRule: the max cap never drops a series that breaches a threshold', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'batt', query: 'q', max: 3, warnBelow: 30, critBelow: 10 }]), quiet);
+  const series = ['90', '80', '70', '20', '3'].map((v, i) => ser({ sensor: `s${i}` }, v));
+  assert.deepEqual(
+    mapRule(r, series).map((e) => [e.id, e.status]),
+    [
+      ['promq:batt/s4', 'crit'],
+      ['promq:batt/s3', 'warn'],
+      ['promq:batt/s0', 'ok'],
+    ],
+  );
+});

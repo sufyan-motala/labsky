@@ -145,6 +145,8 @@ export function statusFor(rule: QueryRule, v: number): Status {
   return 'ok';
 }
 
+const SEVERITY: Record<Status, number> = { crit: 0, warn: 1, down: 2, unknown: 2, ok: 2 };
+
 /** One rule's series -> entities. Non-numeric values are skipped; ids come from the series' own labels so they are stable. */
 /** An entity plus the labels of the series it came from (templates for event lines need them). */
 export interface Mapped {
@@ -158,7 +160,8 @@ export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
   const rows = series
     .map((s) => ({ s, v: Number(s.value?.[1]) * rule.scale }))
     .filter((r) => Number.isFinite(r.v))
-    .sort((a, b) => b.v - a.v)
+    // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
+    .sort((a, b) => SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v)
     .slice(0, rule.max);
   for (const { s, v } of rows) {
     const labels = s.metric ?? {};
