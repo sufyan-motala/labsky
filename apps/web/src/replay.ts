@@ -156,6 +156,7 @@ export async function startReplay(
   const rewind = () => {
     hooks.clock(data.from);
     hooks.clear();
+    store.replaying = true;
     store.forgetEvents();
     store.applySnapshot(data.base);
   };

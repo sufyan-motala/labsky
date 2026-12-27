@@ -47,6 +47,8 @@ export class Store {
   sources: SourceStatus[] = [];
   /** Bumped whenever the topology changes; the scene compares it to decide on a rebuild. */
   topoVersion = 0;
+  /** Set by `?replay=`: what is shown happened earlier, so nothing drawn from it may be persisted as new. */
+  replaying = false;
   /** The newest events (oldest first, max RECENT), so late subscribers such as the lazy scene can replay them. */
   recent: LabEvent[] = [];
   private lastEventId = -1;

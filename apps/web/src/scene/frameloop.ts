@@ -12,6 +12,7 @@ import type { Labels } from './labels.ts';
 import { U } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
+import { carryEmbers } from './universe/afterglow.ts';
 import { carryOrbits } from './universe/carry.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
@@ -68,6 +69,7 @@ export class FrameLoop {
     const old = ctx.uni;
     ctx.uni = new Universe(store, qualityOf(rig.tier));
     carryOrbits(ctx.uni, old);
+    carryEmbers(ctx.uni, old);
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
     ctx.uni.wpp = old.wpp;

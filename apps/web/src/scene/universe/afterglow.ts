@@ -95,9 +95,18 @@ export function loadEmbers(uni: UniverseState, nowMs: number): void {
   }
 }
 
+/** At rebuild: a replay's embers are never saved, so `loadEmbers` cannot restore them: take them from `old`. */
+export function carryEmbers(uni: UniverseState, old: UniverseState): void {
+  if (!uni.store.replaying) return; // live: the saved copy, decayed by wall-clock time, is the truth
+  for (const b of uni.bodies) {
+    const i = old.byId.get(b.id);
+    if (i !== undefined) b.ember = old.bodies[i].ember;
+  }
+}
+
 function saveEmbers(uni: UniverseState): void {
   const st = storage();
-  if (!st) return;
+  if (!st || uni.store.replaying) return; // replayed work is old: saved now, the live wall would glow with it
   const lv: Record<string, number> = {};
   for (const b of uni.bodies) if (b.ember >= EMBER_MIN) lv[b.id] = b.ember;
   try {
