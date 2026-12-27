@@ -45,6 +45,10 @@ export interface RepoData {
   repo: GhRepo;
   /** undefined: GitHub never answered (no Actions access, say), which is not the same as none */
   runs?: GhRun[];
+  /** older runs of the default branch, when `runs` may have lost its last one; they count for status, not for lines */
+  branchRuns?: GhRun[];
+  /** `branchRuns` was needed but is missing or crowded too: CI is unknown unless either has a finished run of the branch */
+  runsCut?: boolean;
   openPrs?: number;
   pulls: GhPull[];
   releases: GhRelease[];
@@ -70,7 +74,7 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const DONE_BAD = new Set(['cancelled', 'skipped', 'neutral', 'stale', 'action_required']);
 
 /** The run is for a fork's PR. Its `head_branch` is the fork's own, often also called `main`. */
-function fromFork(r: GhRun, repo: GhRepo): boolean {
+export function fromFork(r: GhRun, repo: GhRepo): boolean {
   const head = r.head_repository;
   if (head === null) return true;
   // by id where both have one: after a rename, runs kept from before it still carry the old name
@@ -79,7 +83,7 @@ function fromFork(r: GhRun, repo: GhRepo): boolean {
 }
 
 /** Latest completed run per workflow on the repo's own default branch. */
-function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
+export function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
   const branch = repo.default_branch;
   const seen = new Set<number | string>();
   const out: GhRun[] = [];
@@ -87,7 +91,7 @@ function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     if ((branch && r.head_branch !== branch) || fromFork(r, repo)) continue;
     const k = r.workflow_id ?? r.name ?? r.id;
-    if (seen.has(k)) continue; // runs arrive newest first
+    if (seen.has(k)) continue; // runs are newest first
     seen.add(k);
     out.push(r);
   }
@@ -102,12 +106,16 @@ export interface MapOpts {
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
-  const latest = latestPerWorkflow(d.runs ?? [], d.repo);
+  // either list may be an older, kept answer, so neither can simply go first
+  const runs = [...(d.runs ?? []), ...(d.branchRuns ?? [])];
+  runs.sort((a, b) => b.id - a.id || (b.run_attempt ?? 1) - (a.run_attempt ?? 1));
+  const latest = latestPerWorkflow(runs, d.repo);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
+  const known = d.runs && (!d.runsCut || latest.length > 0);
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
+  else if (!known) parts.push('CI unknown');
   else if (latest.length) parts.push('CI passing');
-  else if (!d.runs) parts.push('CI unknown');
   parts.push(d.openPrs === undefined ? 'PRs unknown' : `${d.openPrs} open PR${d.openPrs === 1 ? '' : 's'}`);
   return {
     id: repoId(d.repo.full_name),
@@ -119,10 +127,10 @@ export function mapRepo(d: RepoData): Entity {
     keys: [`app:github-${d.repo.full_name.toLowerCase()}`],
     weak: true,
     category: 'infra',
-    // left out when GitHub never answered: 0 would read as healthy
+    // left out when unknown: 0 would read as healthy
     metrics: {
       ...(d.openPrs !== undefined && { openPrs: d.openPrs }),
-      ...(d.runs && { failingRuns: failing }),
+      ...((known || failing > 0) && { failingRuns: failing }),
       stars: d.repo.stargazers_count ?? 0,
     },
     detail: parts.join(' · '),
