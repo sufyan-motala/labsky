@@ -56,11 +56,11 @@ not count as connected. Set it to `1` for full detail around the clock.
 
 ## How much memory
 
-The ring is a list of one-hour segments: a full keyframe (with the log lines shown at that point) plus the frames after it, stored as JSON strings so the
-size is exact. Eviction drops whole oldest segments once the next one starts inside the window
-(`LABSKY_HISTORY_HOURS`, so the ring holds the window plus up to one hour) or the total passes `LABSKY_HISTORY_MAX_MB`
-(then the window gets shorter; the newest segment is always kept). Metric moves under 5 % and edge-rate moves under 5 %
-are not recorded.
+The ring is a list of one-hour segments: a full keyframe (with the log lines shown at that point) plus the frames
+after it, stored as JSON strings so the size is exact. Eviction drops whole oldest segments once the next one starts
+inside the window (`LABSKY_HISTORY_HOURS`, so the ring holds the window plus up to one hour) or the total passes
+`LABSKY_HISTORY_MAX_MB` (then the window gets shorter; the newest segment is always kept). Metric moves under 5 % and
+edge-rate moves under 5 % are not recorded.
 
 Measured with `DEMO=1`-style data (85 bodies, every service wandering on every sample, which is far noisier than a real
 lab): 24 h at 30 s = 2974 frames, about 21 MB. A quiet real lab is much smaller; a busy one is bounded by the cap.

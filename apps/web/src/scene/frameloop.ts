@@ -69,7 +69,7 @@ export class FrameLoop {
     const old = ctx.uni;
     ctx.uni = new Universe(store, qualityOf(rig.tier));
     carryOrbits(ctx.uni, old);
-    carryEmbers(ctx.uni, old);
+    carryEmbers(ctx.uni, old, performance.now());
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
     ctx.uni.wpp = old.wpp;

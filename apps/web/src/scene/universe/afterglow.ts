@@ -95,12 +95,17 @@ export function loadEmbers(uni: UniverseState, nowMs: number): void {
   }
 }
 
-/** At rebuild: a replay's embers are never saved, so `loadEmbers` cannot restore them: take them from `old`. */
-export function carryEmbers(uni: UniverseState, old: UniverseState): void {
+/**
+ * At rebuild: a replay's embers are never saved, so `loadEmbers` cannot restore them. The store remembers them instead,
+ * also for a body that is gone now: a recreated container is back a few frames later.
+ */
+export function carryEmbers(uni: UniverseState, old: UniverseState, nowMs: number): void {
   if (!uni.store.replaying) return; // live: the saved copy, decayed by wall-clock time, is the truth
+  const kept = uni.store.replayEmbers;
+  for (const b of old.bodies) kept.set(b.id, { level: b.ember, at: nowMs });
   for (const b of uni.bodies) {
-    const i = old.byId.get(b.id);
-    if (i !== undefined) b.ember = old.bodies[i].ember;
+    const k = kept.get(b.id);
+    if (k) b.ember = k.level * decayFactor((nowMs - k.at) / 1000, uni.emberHl);
   }
 }
 

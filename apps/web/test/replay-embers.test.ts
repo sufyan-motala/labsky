@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Scene } from 'three';
 import type { Entity, LabEvent, Snapshot } from '@labsky/model';
 import type { LoopParts } from '../src/scene/frameloop.ts';
-import { EMBER_KEY } from '../src/scene/universe/afterglow.ts';
+import { EMBER_HALF_LIFE_S, EMBER_KEY } from '../src/scene/universe/afterglow.ts';
 import { startReplay } from '../src/replay.ts';
 import { Store } from '../src/state.ts';
 import { QUALITY } from './universe-golden.ts';
@@ -86,7 +86,8 @@ test('a replay that falls back to the live stream still saves embers', async () 
   assert.match(saved.get(EMBER_KEY) ?? '', /svc/);
 });
 
-test('a rebuild keeps the embers the replay never saved', async () => {
+/** A frame loop over a replay whose agent has just worked on `svc`. */
+async function rig() {
   saved.clear();
   const store = new Store();
   await replaying(store, true);
@@ -100,8 +101,34 @@ test('a rebuild keeps the embers the replay never saved', async () => {
     dbg: { level: 'off' },
     fps: 0,
   } as unknown as LoopParts);
-  const ember = () => ctx.uni.bodies[ctx.uni.byId.get('svc')!].ember;
+  const ember = () => {
+    const i = ctx.uni.byId.get('svc');
+    return i === undefined ? undefined : ctx.uni.bodies[i].ember;
+  };
+  return { store, loop, ember };
+}
+
+test('a rebuild keeps the embers the replay never saved', async () => {
+  const { loop, ember } = await rig();
   const before = ember();
   loop.rebuild();
   assert.equal(ember(), before);
+});
+
+test('a body removed and back later in the replay still glows, cooled by the time it was away', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const { store, loop, ember } = await rig();
+  const before = ember()!;
+  assert.ok(before > 0.25);
+  store.applyDelta({ rev: 0, remove: ['svc'] });
+  loop.rebuild();
+  assert.equal(ember(), undefined);
+  now += 1000;
+  loop.rebuild(); // another change while it is away
+  now += (EMBER_HALF_LIFE_S - 1) * 1000;
+  store.applyDelta({ rev: 0, upsert: [E('svc', 'service', 'host')] });
+  loop.rebuild();
+  assert.ok(Math.abs(ember()! - before / 2) < 1e-9);
+  assert.equal(saved.get(EMBER_KEY), undefined);
 });
