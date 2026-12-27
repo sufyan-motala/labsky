@@ -257,3 +257,104 @@ test('mapRule: the max cap never drops a series that breaches a threshold', () =
     ],
   );
 });
+
+/** Poll a one-rule adapter over scripted results (one `[sensor, value]` list per poll); returns each poll's ids and lines. */
+async function pollScript(rule: object, polls: [string, string][][]) {
+  let at = 0;
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      const result = polls[at].map(([sensor, v]) => ({ metric: { sensor }, value: [0, v] }));
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const a = createQueriesAdapter({
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
+      intervalMs: 1,
+      rules: parseRules(JSON.stringify([{ name: 'batt', query: 'q', ...rule }]), quiet),
+    });
+    let lines: string[] = [];
+    a.start?.((e) => lines.push(e.text));
+    const out: { ids: string[]; lines: string[] }[] = [];
+    for (; at < polls.length; at++) {
+      lines = [];
+      const { entities } = await a.poll(AbortSignal.timeout(2000));
+      out.push({ ids: entities.map((e) => e.id), lines });
+    }
+    return out;
+  } finally {
+    srv.close();
+  }
+}
+
+test('adapter: alerting series trading places at the cap are not reported again', async () => {
+  const a: [string, string][] = [
+    ['a', '21'],
+    ['b', '20'],
+  ];
+  const b: [string, string][] = [
+    ['a', '20'],
+    ['b', '21'],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30 }, [a, b, a, b]);
+  // Both were already low at the baseline: neither is news, however often the cap swaps them.
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], [], []],
+  );
+});
+
+test('adapter: a series that starts breaching behind the cap is reported once', async () => {
+  const before: [string, string][] = [
+    ['a', '21'],
+    ['b', '90'],
+  ];
+  const a: [string, string][] = [
+    ['a', '21'],
+    ['b', '20'],
+  ];
+  const b: [string, string][] = [
+    ['a', '20'],
+    ['b', '21'],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30 }, [before, a, b, a, b]);
+  assert.deepEqual(
+    out.flatMap((p) => p.lines),
+    ['batt: 20'],
+  );
+});
+
+test('adapter: a reported series that recovers and falls outside the cap still says so', async () => {
+  const out = await pollScript({ max: 1, warnBelow: 30, label: '{sensor}' }, [
+    [
+      ['a', '90'],
+      ['b', '80'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '20'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '80'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '20'],
+    ],
+  ]);
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], ['b: 20'], ['b back to normal'], ['b: 20']],
+  );
+});
+
+test('mapRule: equal values at the cap do not depend on the order Prometheus returns them in', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'batt', query: 'q', max: 2, warnBelow: 30 }]), quiet);
+  const series = ['a', 'b', 'c'].map((sensor) => ser({ sensor }, '0'));
+  assert.deepEqual(mapRule(r, series), mapRule(r, [...series].reverse()));
+});

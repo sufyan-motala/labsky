@@ -154,15 +154,23 @@ export interface Mapped {
   labels: Record<string, string>;
 }
 
-export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
+export function mapRuleSeries(rule: QueryRule, series: PromSeries[], cap = rule.max): Mapped[] {
   const out: Mapped[] = [];
   const used = new Set<string>();
+  // Ties go by labels, so which series makes the cap never depends on the order Prometheus answered in.
   const rows = series
-    .map((s) => ({ s, v: Number(s.value?.[1]) * rule.scale }))
+    .map((s) => ({
+      s,
+      v: Number(s.value?.[1]) * rule.scale,
+      key: JSON.stringify(Object.entries(s.metric ?? {}).sort()),
+    }))
     .filter((r) => Number.isFinite(r.v))
     // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
-    .sort((a, b) => SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v)
-    .slice(0, rule.max);
+    .sort(
+      (a, b) =>
+        SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v || a.key.localeCompare(b.key),
+    )
+    .slice(0, cap);
   for (const { s, v } of rows) {
     const labels = s.metric ?? {};
     const text = fmtValue(v);
@@ -276,12 +284,19 @@ export function createQueriesAdapter(opts: {
       const rule = opts.rules[i];
       const r = settled[i];
       if (r.status === 'fulfilled') {
-        const items = mapRuleSeries(rule, r.value);
+        const all = mapRuleSeries(rule, r.value, Infinity);
+        const items = all.slice(0, rule.max);
         lastGood.set(rule.name, items);
         const st = state.get(rule.name) ?? new Map<string, SeriesState>();
         state.set(rule.name, st);
-        lines.push(...ruleEvents(rule, st, items, now(), primed));
-        for (const id of st.keys()) if (!items.some((m) => m.entity.id === id)) st.delete(id); // series that vanished
+        // The cap limits what is drawn, not what is remembered: forgetting a series the cap swapped out would report it
+        // again each time it came back. Outside the cap only a change of status is news.
+        const heard = all.filter(
+          (m, n) => n < rule.max || !primed || (st.get(m.entity.id)?.status ?? m.entity.status) !== m.entity.status,
+        );
+        lines.push(...ruleEvents(rule, st, heard, now(), primed));
+        const present = new Set(all.map((m) => m.entity.id));
+        for (const id of st.keys()) if (!present.has(id)) st.delete(id); // series that vanished
       } else if (r.reason instanceof QueryError)
         rejected++; // this rule sits the poll out; its last bodies stay
       else throw r.reason; // unreachable / timed out: the poller keeps the last good picture
