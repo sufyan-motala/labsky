@@ -111,6 +111,8 @@ declare global {
 
 export interface ReplayHooks {
   chip(text: string): void;
+  /** Replay time (ms epoch), told before the lines up to it are applied. */
+  clock(at: number): void;
   /** The replay (re)starts: drop the activity shown so far. Newer lines would push out the replayed ones. */
   clear(): void;
   /** History unavailable (off, empty, network): the caller falls back to the live stream. */
@@ -152,6 +154,7 @@ export async function startReplay(
     done: false,
   });
   const rewind = () => {
+    hooks.clock(data.from);
     hooks.clear();
     store.forgetEvents();
     store.applySnapshot(data.base);
@@ -165,6 +168,7 @@ export async function startReplay(
       applied = 0;
       rewind(); // new loop: back to the state at the start of the window
     }
+    hooks.clock(data.from + p.offset);
     const upto = framesUpTo(data.frames, data.from + p.offset);
     for (; applied < upto; applied++) store.applyDelta(data.frames[applied]);
     Object.assign(state, { t: data.from + p.offset, applied, loops, done: p.done });

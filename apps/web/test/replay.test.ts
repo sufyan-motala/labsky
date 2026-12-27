@@ -85,7 +85,7 @@ test('startReplay drives the store from history, loops, and falls back when unav
     await startReplay(
       store,
       { windowMs: 1, speed: 1000, step: 0, loop: true },
-      { chip: (t) => chips.push(t), clear: () => void (shown = []), fallback: () => assert.fail() },
+      { chip: (t) => chips.push(t), clock() {}, clear: () => void (shown = []), fallback: () => assert.fail() },
       fetchFn,
       () => clock,
     );
@@ -118,7 +118,7 @@ test('startReplay drives the store from history, loops, and falls back when unav
   await startReplay(
     new Store(),
     { windowMs: 1, speed: 1, step: 0, loop: true },
-    { chip() {}, clear: () => assert.fail(), fallback: () => (fell = true) },
+    { chip() {}, clock() {}, clear: () => assert.fail(), fallback: () => (fell = true) },
     bad,
   );
   assert.equal(fell, true);

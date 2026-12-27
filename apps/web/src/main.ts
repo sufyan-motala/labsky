@@ -81,7 +81,12 @@ if (params.has('replay')) {
     .then((m) => {
       const o = m.parseReplay(params);
       if (o)
-        void m.startReplay(store, o, { chip: (t) => hud.setReplay(t), clear: () => hud.clearLog(), fallback: live });
+        void m.startReplay(store, o, {
+          chip: (t) => hud.setReplay(t),
+          clock: (at) => hud.setClock(at),
+          clear: () => hud.clearLog(),
+          fallback: live,
+        });
       else live();
     })
     .catch(live);
