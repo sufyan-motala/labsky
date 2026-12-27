@@ -186,6 +186,8 @@ export function scryptedAdapter(cfg: Config['scrypted']): Adapter {
         : await requestJson(`${base}/login`, signal, { check });
       if (r.status >= 500) throw new Error(`scrypted: HTTP ${r.status}`);
       if (!r.json || typeof r.json !== 'object') throw new Error('scrypted: unexpected response');
+      // A 4xx without Scrypted's own `error` field is a proxy, a rate limit or another server, not a login answer.
+      if (r.status >= 400 && !(r.json as LoginReply).error) throw new Error(`scrypted: HTTP ${r.status}`);
       // the authorization token in a successful reply is dropped here, never kept or logged
       return { entities: [mapScrypted(r.json as LoginReply, canLogin)] };
     },
