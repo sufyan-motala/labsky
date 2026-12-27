@@ -27,6 +27,8 @@ export interface NewEvent {
   tool?: Tool;
   /** ms epoch when it really happened (seeded history). Default: now. Older than MAX_EVENT_AGE_MS is dropped. */
   ts?: number;
+  /** ms epoch when it was observed, for a live line whose `ts` is earlier (a run's start). Never set on seeded history. */
+  seenTs?: number;
 }
 
 /** `json()` stringifies the delta once, however many listeners ask (every SSE client sends the same text). */
@@ -190,6 +192,7 @@ export class Store {
     const ev: LabEvent = {
       id: this.nextEventId++,
       ts,
+      ...(e.seenTs !== undefined ? { seenTs: Math.min(e.seenTs, now) } : {}),
       source: e.source,
       level: e.level,
       text: e.text,

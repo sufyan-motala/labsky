@@ -69,6 +69,8 @@ export type Tool = 'read' | 'write' | 'shell' | 'net' | 'agent' | 'other';
 export interface LabEvent {
   id: number;
   ts: number; // ms epoch
+  /** When it was observed, if later than `ts` (a finished run keeps its start as `ts`). Decides which line is newest. */
+  seenTs?: number;
   source: string;
   level: Level;
   text: string;

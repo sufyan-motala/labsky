@@ -122,6 +122,7 @@ export function sanitiseEvent(e: NewEvent): NewEvent & { level: Level } {
     level: EVENT_LEVELS.includes(o.level as Level) ? (o.level as Level) : 'info',
   };
   if (typeof o.ts === 'number' && Number.isFinite(o.ts)) out.ts = o.ts;
+  if (typeof o.seenTs === 'number' && Number.isFinite(o.seenTs)) out.seenTs = o.seenTs;
   if (EVENT_FX.includes(o.fx as Fx)) out.fx = o.fx as Fx;
   if (EVENT_TOOLS.includes(o.tool as Tool)) out.tool = o.tool as Tool;
   for (const k of ['actor', 'target'] as const) {

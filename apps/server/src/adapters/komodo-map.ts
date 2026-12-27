@@ -188,6 +188,19 @@ const PAST: Record<string, string> = {
   unpause: 'unpaused',
 };
 
+/** A run that was never seen running still counts as just finished when it started this recently (a poll or a few ago). */
+const QUICK_RUN_MS = 60_000;
+
+/**
+ * `seenTs` for a run that just completed. Komodo lists only when a run started, and `ts` must stay that: a restarted
+ * server seeds the same line from the same list, and open pages recognise it by its time. A completion first met long
+ * after its start (Komodo was unreachable) is history: nobody knows when it finished.
+ */
+const justDone = (u: KomodoUpdateItem, seen: SeenUpdates | undefined, now: number): { seenTs?: number } =>
+  seen && u.status === 'Complete' && (seen.get(u.id) === 'running' || now - u.start_ts < QUICK_RUN_MS)
+    ? { seenTs: now }
+    : {};
+
 function lineFor(u: KomodoUpdateItem, name: string, phase: 'started' | 'done'): UpdateLine | undefined {
   const verb = opVerb(u.operation);
   if (!verb) return undefined;
@@ -216,6 +229,7 @@ export function procedureEvents(
   updates: KomodoUpdateItem[],
   procedures: Map<string, string>,
   seed = 3,
+  now = Date.now(),
 ): { events: NewEvent[]; seen: SeenUpdates } {
   const next: SeenUpdates = new Map();
   const events: NewEvent[] = [];
@@ -227,7 +241,7 @@ export function procedureEvents(
     const prev = seen?.get(u.id);
     next.set(u.id, complete ? 'done' : 'running');
     if (prev === 'done' || (prev === 'running' && !complete)) continue;
-    const base = { source: 'komodo', target: '~komodo', ts: u.start_ts };
+    const base = { source: 'komodo', target: '~komodo', ts: u.start_ts, ...justDone(u, seen, now) };
     if (!complete) events.push({ ...base, level: 'info', text: `${name}: started` });
     else
       events.push(
@@ -252,6 +266,7 @@ export function updateEvents(
   updates: KomodoUpdateItem[],
   stackNames: Map<string, string>,
   seed = 3,
+  now = Date.now(),
 ): { events: UpdateLine[]; seen: SeenUpdates } {
   const next: SeenUpdates = new Map();
   const events: UpdateLine[] = [];
@@ -264,7 +279,7 @@ export function updateEvents(
     next.set(u.id, complete ? 'done' : 'running');
     if (prev === 'done' || (prev === 'running' && !complete)) continue;
     const l = lineFor(u, name, complete ? 'done' : 'started');
-    if (l) events.push(l);
+    if (l) events.push({ ...l, ...justDone(u, seen, now) });
   }
   if (!seen) events.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).splice(seed);
   events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));

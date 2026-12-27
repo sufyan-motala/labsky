@@ -78,3 +78,41 @@ test('a late, older line about a body does not replace the newer reason on its c
   hud.refreshCard();
   assert.match(reason(), /app is healthy$/, 'a newer line still does');
 });
+
+test('a run that just finished is news, although its line carries the time it started', async () => {
+  const { store, hud } = await makeHud();
+  const now = Date.now();
+  const line = (id: number, ageMs: number, text: string, seenAgoMs?: number): LabEvent => ({
+    id,
+    ts: now - ageMs,
+    ...(seenAgoMs === undefined ? {} : { seenTs: now - seenAgoMs }),
+    source: 's',
+    level: 'info',
+    text,
+    target: 'app',
+  });
+  store.applySnapshot({
+    v: 1,
+    rev: 1,
+    ts: now,
+    site: '',
+    entities: [{ id: 'app', kind: 'service', label: 'app', status: 'ok', source: 's', metrics: {} }],
+    edges: [],
+    sources: [],
+    events: [line(1, 120_000, 'app: deploy started'), line(2, 60_000, 'app: update available')],
+  } as unknown as Snapshot);
+  hud.spotlight('app');
+  assert.match(reason(), /update available$/);
+
+  store.applyDelta({ rev: 2, events: [line(3, 120_000, 'app: deploy failed', 10_000)] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /deploy failed$/, 'it failed after the update showed up');
+
+  store.applyDelta({ rev: 3, events: [line(4, 30_000, 'late line')] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /deploy failed$/, 'a line from before the failure does not replace it');
+
+  store.applyDelta({ rev: 4, events: [line(5, 5_000, 'app is healthy')] } as never);
+  hud.refreshCard();
+  assert.match(reason(), /app is healthy$/, 'one from after it does');
+});

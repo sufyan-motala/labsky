@@ -470,10 +470,13 @@ export class Hud {
     if (this.lastEvent.size > 500) this.lastEvent.clear();
   }
 
-  /** Newest by time, not by arrival: a source that recovers or starts late sends its history after newer live lines. */
+  /**
+   * Newest by time, not by arrival: a source that recovers or starts late sends its history after newer live lines.
+   * A run that just finished carries its start as `ts`; `seenTs` says it is news all the same.
+   */
   private noteEvent(id: string, e: LabEvent): void {
     const prev = this.lastEvent.get(id);
-    if (!prev || e.ts >= prev.ts) this.lastEvent.set(id, e);
+    if (!prev || (e.seenTs ?? e.ts) >= (prev.seenTs ?? prev.ts)) this.lastEvent.set(id, e);
   }
 
   clearLog(): void {
