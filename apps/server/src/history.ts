@@ -245,22 +245,21 @@ export class History {
     const now = this.now();
     const oldest = this.segments[0]?.t0;
     if (oldest === undefined) return null;
-    const newest = this.lastTime();
     // A NaN/Infinity field means "default": NaN would never satisfy `c >= to` (the frame loop spins forever) and an
     // infinite value would reach the JSON response as null. HTTP input is already finite (parseWhen/parseSpan); this guards direct callers.
     const fin = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined);
-    let from = Math.max(fin(q.from) ?? now - this.windowMs, oldest);
+    // Capped at now, not at the last frame: a quiet lab leaves no frames, and its window must not grow back to the last change.
+    let from = Math.max(Math.min(fin(q.from) ?? now - this.windowMs, now), oldest);
     // Nothing was recorded while the server was down (the ring is reloaded from disk): a window that opens in such a gap
     // starts at the next recording, not with a state from before the shutdown.
     let si = 0;
     for (let i = 0; i < this.segments.length; i++) if (this.segments[i].t0 <= from) si = i;
-    if (this.endedBefore(this.segments[si], Math.min(from, now))) {
+    if (this.endedBefore(this.segments[si], from)) {
       if (++si === this.segments.length) return null;
       from = this.segments[si].t0;
     }
     let to = Math.min(fin(q.to) ?? now, now);
     if (to < from) to = from;
-    if (from > newest) from = newest;
     const span = to - from;
     const step = Math.max(1000, fin(q.step) ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
 
@@ -344,13 +343,6 @@ export class History {
   /** Whether `seg` says nothing about time `t`: while recording, the next sample follows within `sampleMs`. */
   private endedBefore(seg: Segment, t: number): boolean {
     return t - seg.end > 2 * this.sampleMs; // 2: a timer may run late
-  }
-
-  private lastTime(): number {
-    const seg = this.segments[this.segments.length - 1];
-    if (!seg) return 0;
-    if (!seg.frames.length) return seg.t0;
-    return (JSON.parse(seg.frames[seg.frames.length - 1]) as Frame).t;
   }
 
   /** Persist (atomic rename) / restore. Same bounded content as memory; a load drops what is out of the window. */

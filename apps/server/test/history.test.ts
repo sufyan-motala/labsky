@@ -274,6 +274,21 @@ test('a quiet lab (no frames) keeps its whole window: only a gap in the recordin
   }
 });
 
+test('a quiet lab replays the window asked for, not everything since the last change', () => {
+  const r = rig({ hours: 24, segmentMs: H });
+  for (let i = 0; i < 100; i++) {
+    r.h.record(snap([ent('a', i < 10 ? i / 10 : 0.9)])); // the last change is 45 min old
+    r.tick(30_000);
+  }
+  const from = r.at() - 300_000;
+  const q = r.h.query({ from })!;
+  assert.equal(q.from, from);
+  assert.equal(q.to, r.at());
+  assert.equal(q.base.entities[0].metrics?.cpu, 0.9);
+  const future = r.h.query({ from: r.at() + H })!;
+  assert.deepEqual([future.from, future.to], [r.at(), r.at()], 'a start in the future means now');
+});
+
 test('parseSpan / parseWhen', () => {
   assert.equal(parseSpan('90m', 1000), 90 * 60_000);
   assert.equal(parseSpan('30', 1000), 30_000);
