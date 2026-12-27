@@ -272,6 +272,14 @@ class LifecycleTests(unittest.TestCase):
             "echo 'never run; hermes -p prod here'",
             "echo hermes -p prod",
             "ls # then hermes -p prod",
+            "ls # x; hermes -p prod",
+            "cat > notes.md <<'EOF'\nhermes -p prod\nEOF",
+            "echo ';' hermes -p prod",
+            "echo \\; hermes -p prod",
+            "sudo grep -r hermes -p prod .",
+            "docker logs hermes -p prod",
+            "timeout 5 grep hermes -p prod notes.md",
+            "command -v hermes -p prod",
         ):
             args = {"command": command}
             self.h.on_tool_start(tool_name="terminal", args=args)
@@ -295,7 +303,7 @@ class LifecycleTests(unittest.TestCase):
             "hermes -p homelab chat -q \"$(cat <<EOF\nit's broken\nEOF\n)\"",
         ):
             self.feed._queue.clear()
-            self.feed._last = None  # the clock stands still: don't fold this "asked" into the previous one
+            self.feed._last, self.feed._tokens = None, f.RATE_BURST  # no folding or rate limit between cases
             self.h.on_tool_start(tool_name="terminal", args={"command": command})
             self.assertIn("asked homelab", [ev["text"] for _, ev in self.feed._queue], command)
 

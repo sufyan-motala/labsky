@@ -1131,40 +1131,27 @@ class Handlers:
             pass
 
 
-PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,29}")
-# Words that may stand before the command itself, and programs that run a command given in their arguments.
-SHELL_KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "!", "{"}
-SHELL_WRAPPERS = {"command", "docker", "env", "exec", "nice", "nohup", "setsid", "stdbuf", "sudo", "time", "timeout"}
+# What can hide a separator from the shell: quoted text (an unclosed quote runs to the end), an escape, a comment.
+SHELL_HIDDEN = re.compile(r"""'[^']*'?|"(?:\\.|[^"\\])*"?|\\.|(?<![^\s;&|()])#[^\n]*""", re.S)
+# `hermes -p <profile>` as a whole simple command, after nothing but keywords, assignments and known wrappers.
+PROFILE_CALL = re.compile(
+    r"\s*(?:(?:if|then|elif|else|while|until|do|!|\{|nohup|time|nice|exec|setsid|env)\s+"
+    r"|[A-Za-z_]\w*=\S*\s+"
+    r"|sudo\s+(?:-u\s+\S+\s+)?"
+    r"|timeout\s+\d+[smhd]?\s+"
+    r"|docker\s+exec\s+(?:-[it]+\s+)*[\w.-]+\s+)*"
+    r"(?:\S*/)?hermes\s+(?:chat\s+)?(?:-p|--profile)\s+([A-Za-z0-9][A-Za-z0-9_-]{0,29})(?![^\s<>])")
 
 
 def profile_called(command: str) -> Optional[str]:
     """The profile of a `hermes -p <profile>` that the shell command runs. Text that only mentions one (a quoted
-    argument, a search term, a comment) is not a call and must not reach the wall."""
-    lex = shlex.shlex(command.replace("\\\n", " "), posix=True, punctuation_chars="();<>|&\n")
-    lex.whitespace = " \t\r"
-    lex.whitespace_split = True
-    lex.commenters = ""  # shlex would swallow the newline too and join the next line to the comment
-    words: list = []  # the current simple command
-    try:
-        for token in lex:
-            if token and all(c in "();<>|&\n" for c in token):
-                words = []
-                continue
-            words.append(token)
-            if not PROFILE_NAME.fullmatch(token) or words[-2:-1] not in (["-p"], ["--profile"]):
-                continue
-            head = words[:-2]
-            if head[-1:] == ["chat"]:
-                head = head[:-1]
-            if not head or os.path.basename(head[-1]) != "hermes":
-                continue
-            before = head[:-1]
-            while before and (before[0] in SHELL_KEYWORDS or re.match(r"[A-Za-z_]\w*=", before[0])):
-                before = before[1:]
-            if not before or os.path.basename(before[0]) in SHELL_WRAPPERS:
-                return token
-    except ValueError:  # an unbalanced quote (cut-off command, here-document): nothing further can be trusted
-        pass
+    argument, a search term, a comment, a here-document) is not a call and must not reach the wall. In doubt: None."""
+    text = SHELL_HIDDEN.sub(lambda m: "" if m.group().startswith("#") else "_", command.replace("\\\n", " "))
+    text = re.sub(r"(?<!<)<<(?!<)([^\n]*)\n.*", r"\1", text, flags=re.S)  # here-document: stop at its first line
+    for part in re.split(r"[;&|()\n`]+", text):
+        m = PROFILE_CALL.match(part)
+        if m:
+            return m.group(1)
     return None
 
 
