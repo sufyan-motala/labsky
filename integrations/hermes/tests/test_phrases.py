@@ -265,6 +265,89 @@ class LifecycleTests(unittest.TestCase):
         self.assertNotIn("hunter2", json.dumps(list(self.feed._queue)))
         self.assertEqual([o["name"] for o in self.feed._agent_ops], ["homelab", "homelab"])
 
+    def test_text_that_only_mentions_a_profile_call_draws_no_profile(self):
+        for command in (
+            'git commit -m "docs: explain the hermes --profile flag"',
+            'grep -rn "hermes -p acmecorp" notes/',
+            "echo 'never run; hermes -p prod here'",
+            "echo hermes -p prod",
+            "ls # then hermes -p prod",
+            "ls # x; hermes -p prod",
+            "cat > notes.md <<'EOF'\nhermes -p prod\nEOF",
+            "echo ';' hermes -p prod",
+            "echo \\; hermes -p prod",
+            "sudo grep -r hermes -p prod .",
+            "docker logs hermes -p prod",
+            "timeout 5 grep hermes -p prod notes.md",
+            "command -v hermes -p prod",
+            "git commit -m \"$(cat <<'EOF'\nFit the 7\" panel\n\nhermes -p prod now shows\nEOF\n)\"",
+            "gh pr create --body \"$(cat <<EOF\nDocs say \"run this; hermes -p prod chat\" now\nEOF\n)\"",
+            "cat <<-END\n\thermes -p prod\n\tEND",
+            "cat <<'END-OF'\nrun \\\nEND-OF\necho hermes -p prod",
+            "x=$((1<<4))\necho hermes -p prod",
+            "echo $(date) hermes -p prod",
+            "echo \"$(date); hermes -p prod\"",
+            "echo \"$(echo 'x; hermes -p prod')\"",
+            "echo \"$(echo \"a; hermes -p prod\")\"",
+            "echo \"\\$(hermes -p prod)\"",
+            "echo '$(hermes -p prod)'",
+            "docker exec -u hermes c grep hermes -p prod",
+            "docker exec -e hermes -p prod",
+            "sudo -u hermes grep hermes -p prod",
+            "sudo -l hermes -p prod",
+            "timeout -k 5 600 grep hermes -p prod",
+            "env -u hermes -p prod",
+        ):
+            args = {"command": command}
+            self.h.on_tool_start(tool_name="terminal", args=args)
+            self.h.post_tool_call(tool_name="terminal", args=args, status="ok")
+            self.assertEqual(len(self.feed._agent_ops), 0, command)
+            self.assertNotRegex(json.dumps(list(self.feed._queue)), "asked|answered|prod|acmecorp", command)
+
+    def test_profile_calls_are_seen_wherever_a_command_starts(self):
+        for command in (
+            "hermes chat -p homelab -q hi",
+            "cd /srv && hermes --profile homelab chat -q hi",
+            "ls; hermes -p homelab chat",
+            "ls\nhermes -p homelab chat",
+            "# ask the specialist\nhermes -p homelab chat",
+            "echo hi | HERMES_HOME=/x hermes -p homelab chat",
+            "timeout 600 /opt/hermes/bin/hermes -p homelab chat",
+            "sudo -u hermes hermes -p homelab chat",
+            "docker exec hermes hermes -p homelab chat",
+            "out=$(hermes -p homelab chat -q hi)",
+            "hermes \\\n  -p homelab chat",
+            "hermes -p homelab chat -q \"$(cat <<EOF\nit's broken\nEOF\n)\"",
+            "cat > p.txt <<'EOF'\nit's broken\nEOF\nhermes -p homelab chat -q \"$(cat p.txt)\"",
+            "docker exec -u hermes c hermes -p homelab chat",
+            "docker exec -it -e A=b --env C=\"d e\" --workdir=/srv \"$c\" hermes -p homelab chat",
+            "timeout -k 5 600 hermes -p homelab chat",
+            "timeout --signal=KILL --foreground 1.5m hermes -p homelab chat",
+            "sudo -E -u hermes hermes -p homelab chat",
+            "sudo -nu hermes --preserve-env=PATH -- hermes -p homelab chat",
+            "nice -n 10 hermes -p homelab chat",
+            "nice -10 hermes -p homelab chat",
+            "env -u X -i A=b hermes -p homelab chat",
+            "time -p hermes -p homelab chat",
+            "exec -a jarvis hermes -p homelab chat",
+            "setsid -f hermes -p homelab chat",
+            "nohup nice -n 5 timeout -s INT 60 hermes -p homelab chat &",
+            "out=\"$(hermes -p homelab chat)\"",
+            "out=\"$(cd /srv && hermes -p homelab chat -q \"it's (not) up\")\"",
+            "echo \"got: `hermes -p homelab chat`\"",
+            "echo \"$(echo \"$(hermes -p homelab chat)\")\"",
+            "hermes -p homelab chat -q \"$(hermes -p other chat)\"",
+            "x=$((1<<4))\nhermes -p homelab chat",
+            "x=$((2*(1<<4)))\nhermes -p homelab chat",
+            "((x = 1 << y))\nhermes -p homelab chat",
+            "case $x in a) hermes -p homelab chat;; esac",
+            "(cd /srv; hermes -p homelab chat)",
+        ):
+            self.feed._queue.clear()
+            self.feed._last, self.feed._tokens = None, f.RATE_BURST  # no folding or rate limit between cases
+            self.h.on_tool_start(tool_name="terminal", args={"command": command})
+            self.assertIn("asked homelab", [ev["text"] for _, ev in self.feed._queue], command)
+
     def test_agents_api_missing_stops_the_registration_attempts(self):
         calls = []
         self.feed._post_json = lambda cfg, path, body: calls.append(path) or (404 if path == "/api/agents" else 202)
