@@ -3,6 +3,7 @@ import type { Entity } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 
 export interface GhRepo {
+  id?: number;
   name: string;
   full_name: string;
   private?: boolean;
@@ -16,7 +17,7 @@ export interface GhRun {
   name?: string | null;
   head_branch?: string | null;
   /** where that branch lives: another repo for a fork's PR, null when the fork is gone */
-  head_repository?: { full_name?: string } | null;
+  head_repository?: { id?: number; full_name?: string } | null;
   status?: string | null;
   conclusion?: string | null;
   workflow_id?: number;
@@ -69,9 +70,13 @@ const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const DONE_BAD = new Set(['cancelled', 'skipped', 'neutral', 'stale', 'action_required']);
 
 /** The run is for a fork's PR. Its `head_branch` is the fork's own, often also called `main`. */
-const fromFork = (r: GhRun, repo: GhRepo): boolean =>
-  r.head_repository === null ||
-  (r.head_repository?.full_name ?? repo.full_name).toLowerCase() !== repo.full_name.toLowerCase();
+function fromFork(r: GhRun, repo: GhRepo): boolean {
+  const head = r.head_repository;
+  if (head === null) return true;
+  // by id where both have one: after a rename, runs kept from before it still carry the old name
+  if (head?.id !== undefined && repo.id !== undefined) return head.id !== repo.id;
+  return (head?.full_name ?? repo.full_name).toLowerCase() !== repo.full_name.toLowerCase();
+}
 
 /** Latest completed run per workflow on the repo's own default branch. */
 function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {

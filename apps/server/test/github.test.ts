@@ -664,4 +664,8 @@ test("github: a fork's PR from its own main is not this repo's main", () => {
     );
     assert.equal(mapRepo({ ...data(), runs: [run(2, 'failure', fork)] }).metrics?.failingRuns, 0);
   }
+  // runs kept from before a rename have the old name, but the same id
+  const renamed = { ...run(1, 'failure', own), head_repository: { id: 7, full_name: 'example-owner/old-name' } };
+  assert.equal(mapRepo({ ...data(), repo: { ...data().repo, id: 7 }, runs: [renamed] }).status, 'warn');
+  assert.equal(mapRepo({ ...data(), repo: { ...data().repo, id: 8 }, runs: [renamed] }).status, 'ok');
 });
