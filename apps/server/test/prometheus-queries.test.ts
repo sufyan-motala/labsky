@@ -353,6 +353,24 @@ test('adapter: a reported series that recovers and falls outside the cap still s
   );
 });
 
+test('adapter: a series first seen behind the cap after the baseline reports its breach and recovery', async () => {
+  const at = (b: string): [string, string][] => [
+    ['a', '29'],
+    ['b', b],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30, label: '{sensor}' }, [
+    [['a', '29']],
+    at('90'),
+    at('20'),
+    at('90'),
+    at('20'),
+  ]);
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], ['b: 20'], ['b back to normal'], ['b: 20']],
+  );
+});
+
 test('mapRule: equal values at the cap do not depend on the order Prometheus returns them in', () => {
   const [r] = parseRules(JSON.stringify([{ name: 'batt', query: 'q', max: 2, warnBelow: 30 }]), quiet);
   const series = ['a', 'b', 'c'].map((sensor) => ser({ sensor }, '0'));

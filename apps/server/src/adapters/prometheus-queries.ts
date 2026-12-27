@@ -292,7 +292,10 @@ export function createQueriesAdapter(opts: {
         // The cap limits what is drawn, not what is remembered: forgetting a series the cap swapped out would report it
         // again each time it came back. Outside the cap only a change of status is news.
         const heard = all.filter(
-          (m, n) => n < rule.max || !primed || (st.get(m.entity.id)?.status ?? m.entity.status) !== m.entity.status,
+          (m, n) =>
+            n < rule.max ||
+            !primed ||
+            (st.get(m.entity.id)?.status !== m.entity.status && (st.has(m.entity.id) || m.entity.status === 'ok')),
         );
         lines.push(...ruleEvents(rule, st, heard, now(), primed));
         const present = new Set(all.map((m) => m.entity.id));
