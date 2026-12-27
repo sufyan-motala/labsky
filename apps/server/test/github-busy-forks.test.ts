@@ -28,15 +28,32 @@ const run = (
 });
 const forkRuns = (n: number) => Array.from({ length: n }, (_, i) => run(100 + n - i, 'success', 'topic', FORK));
 
+interface ServerOpts {
+  repos?: string[];
+  /** requests left in the rate-limit window; every answer costs one */
+  left?: number;
+  /** status of every answer to a request for one branch's runs */
+  branchStatus?: number;
+  /** delays each repo's answers by its place in the list, so the first is done long before the last */
+  stagger?: boolean;
+}
+
 /** Polls once against a server that filters and pages runs as GitHub does. `runs` is newest first. */
-async function poll(runs: GhRun[]) {
+async function poll(runs: GhRun[], { repos = ['widget'], left = 5000, branchStatus = 200, stagger }: ServerOpts = {}) {
   const asked: string[] = [];
-  const srv = createServer((req, res) => {
+  const srv = createServer(async (req, res) => {
     const url = new URL(req.url ?? '', 'http://x');
-    let body: unknown = url.pathname.endsWith('/widget') ? REPO : [];
+    const [, , , name, sub] = url.pathname.split('/');
+    if (stagger) await new Promise((r) => setTimeout(r, repos.indexOf(name) * 40));
+    const reset = String(Math.floor(Date.now() / 1000) + 600);
+    res.setHeader('x-ratelimit-reset', reset);
+    res.setHeader('x-ratelimit-remaining', String(Math.max(0, left - 1)));
+    if (left-- <= 0) return void res.writeHead(403).end('{}');
+    let body: unknown = sub ? [] : { ...REPO, name, full_name: `example-owner/${name}` };
     if (url.pathname.endsWith('/actions/runs')) {
       asked.push(url.search);
       const branch = url.searchParams.get('branch');
+      if (branch !== null) res.statusCode = branchStatus;
       const all = branch === null ? runs : runs.filter((r) => r.head_branch === branch);
       body = { workflow_runs: all.slice(0, Number(url.searchParams.get('per_page'))) };
     }
@@ -46,14 +63,14 @@ async function poll(runs: GhRun[]) {
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const a = githubAdapter(
-    { repos: 'example-owner/widget', token: '', intervalMs: 60_000, showPrivate: false },
+    { repos: repos.map((r) => `example-owner/${r}`).join(), token: '', intervalMs: 60_000, showPrivate: false },
     `http://127.0.0.1:${(srv.address() as AddressInfo).port}`,
   );
   const events: NewEvent[] = [];
   a.start?.((e) => events.push(e));
   try {
-    const [entity] = (await a.poll(new AbortController().signal)).entities;
-    return { entity, asked, events };
+    const { entities } = await a.poll(new AbortController().signal);
+    return { entity: entities[0], entities, asked, events };
   } finally {
     a.stop?.();
     srv.closeAllConnections();
@@ -80,4 +97,46 @@ test('github: a page that is not full, or has no fork runs, costs no second requ
     assert.equal(entity.detail, 'CI passing · 0 open PRs');
     assert.deepEqual(asked, ['?per_page=50']);
   }
+});
+
+const HIDDEN = [...forkRuns(50), run(1, 'failure', 'main', OWN)];
+
+for (const [what, left, asks] of [
+  ['is not made when the limit is low', 5 + 5, 1],
+  ['is made while there is room for it', 5 + 6, 2],
+] as const) {
+  test(`github: the extra request for runs ${what}, and the repo still shows`, async () => {
+    // the four requests per repo leave `left - 5`; low water is 5
+    const { entity, asked } = await poll(HIDDEN, { left });
+    assert.equal(asked.length, asks);
+    assert.equal(entity.metrics?.openPrs, 0);
+  });
+}
+
+test('github: the extra requests for runs never use up what other repos need', async () => {
+  const repos = Array.from({ length: 11 }, (_, i) => `r${i}`);
+  // 11 repos x 5 requests out of 60 leaves 5; the first repos are done before the last have asked for anything
+  const { entities, asked } = await poll(HIDDEN, { repos, left: 60, stagger: true });
+  assert.equal(entities.length, 11);
+  assert.ok(entities.every((e) => e.detail === 'CI unknown · 0 open PRs' && e.metrics?.openPrs === 0));
+  assert.equal(asked.length, 11);
+});
+
+for (const [what, status] of [
+  ['fails', 500],
+  ['is rate limited', 429],
+] as const) {
+  test(`github: when the extra request for runs ${what}, CI is unknown, not healthy`, async (ctx) => {
+    ctx.mock.method(console, 'warn', () => {});
+    const { entity } = await poll(HIDDEN, { branchStatus: status });
+    assert.equal(entity.detail, 'CI unknown · 0 open PRs');
+    assert.equal(entity.metrics?.failingRuns, undefined);
+  });
+}
+
+test("github: forks' own main filling the default branch's page too reads as unknown", async () => {
+  const forksMain = Array.from({ length: 50 }, (_, i) => run(100 - i, 'success', 'main', FORK));
+  const { entity } = await poll([...forksMain, run(1, 'failure', 'main', OWN)]);
+  assert.equal(entity.detail, 'CI unknown · 0 open PRs');
+  assert.equal(entity.metrics?.failingRuns, undefined);
 });

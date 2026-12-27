@@ -47,6 +47,8 @@ export interface RepoData {
   runs?: GhRun[];
   /** older runs of the default branch, when `runs` may have lost its last one; they count for status, not for lines */
   branchRuns?: GhRun[];
+  /** the default branch's last runs may be in neither list: nothing failing there proves nothing */
+  runsCut?: boolean;
   openPrs?: number;
   pulls: GhPull[];
   releases: GhRelease[];
@@ -106,10 +108,11 @@ export const repoId = (full: string) => `github:${full}`;
 export function mapRepo(d: RepoData): Entity {
   const latest = latestPerWorkflow([...(d.runs ?? []), ...(d.branchRuns ?? [])], d.repo);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
+  const known = d.runs && !d.runsCut;
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
+  else if (!known) parts.push('CI unknown');
   else if (latest.length) parts.push('CI passing');
-  else if (!d.runs) parts.push('CI unknown');
   parts.push(d.openPrs === undefined ? 'PRs unknown' : `${d.openPrs} open PR${d.openPrs === 1 ? '' : 's'}`);
   return {
     id: repoId(d.repo.full_name),
@@ -121,10 +124,10 @@ export function mapRepo(d: RepoData): Entity {
     keys: [`app:github-${d.repo.full_name.toLowerCase()}`],
     weak: true,
     category: 'infra',
-    // left out when GitHub never answered: 0 would read as healthy
+    // left out when unknown: 0 would read as healthy
     metrics: {
       ...(d.openPrs !== undefined && { openPrs: d.openPrs }),
-      ...(d.runs && { failingRuns: failing }),
+      ...((known || failing > 0) && { failingRuns: failing }),
       stars: d.repo.stargazers_count ?? 0,
     },
     detail: parts.join(' · '),
