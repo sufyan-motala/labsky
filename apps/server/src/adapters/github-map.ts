@@ -47,7 +47,7 @@ export interface RepoData {
   runs?: GhRun[];
   /** older runs of the default branch, when `runs` may have lost its last one; they count for status, not for lines */
   branchRuns?: GhRun[];
-  /** `branchRuns` was needed but has none of its own: with no default-branch run in `runs` either, CI is unknown */
+  /** `branchRuns` was needed but is missing or crowded too: CI is unknown unless either has a finished run of the branch */
   runsCut?: boolean;
   openPrs?: number;
   pulls: GhPull[];
@@ -83,7 +83,7 @@ export function fromFork(r: GhRun, repo: GhRepo): boolean {
 }
 
 /** Latest completed run per workflow on the repo's own default branch. */
-function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
+export function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
   const branch = repo.default_branch;
   const seen = new Set<number | string>();
   const out: GhRun[] = [];

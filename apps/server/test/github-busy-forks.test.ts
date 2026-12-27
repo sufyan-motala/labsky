@@ -147,6 +147,21 @@ test("github: forks' own main filling the default branch's page too reads as unk
   assert.equal(entity.metrics?.failingRuns, undefined);
 });
 
+for (const [what, own] of [
+  ['in progress', { ...run(200, '', 'main', OWN), status: 'in_progress', conclusion: null }],
+  ['cancelled', run(200, 'cancelled', 'main', OWN)],
+] as const) {
+  test(`github: a run ${what} among forks' own main does not make CI known`, async () => {
+    const forksMain = (n: number) => Array.from({ length: n }, (_, i) => run(100 - i, 'success', 'main', FORK));
+    const hidden = await poll([own, ...forksMain(49), run(1, 'failure', 'main', OWN)]);
+    assert.equal(hidden.entity.detail, 'CI unknown · 0 open PRs');
+    assert.equal(hidden.entity.metrics?.failingRuns, undefined);
+    // the last finished run is still on the page
+    const shown = await poll([own, ...forksMain(48), run(1, 'failure', 'main', OWN)]);
+    assert.equal(shown.entity.detail, '1 failing run · 0 open PRs');
+  });
+}
+
 // one fork run among the default branch's own: the page is full, but the last run is on it
 const mixed = (last: string) => [
   run(200, 'success', 'topic', FORK),
@@ -195,3 +210,33 @@ test('github: a hanging extra request for runs holds the poll up only briefly', 
   assert.ok(performance.now() - t0 < 6000); // the poll's own deadline is 14.5 s
   assert.equal(entity.detail, 'CI passing · 0 open PRs');
 });
+
+for (const [what, runs, late] of [
+  ['does not age a repo with a default-branch run on the page', mixed('success'), 'CI passing · 0 open PRs'],
+  ['ages a repo whose CI rests on it', HIDDEN, 'CI unknown · PRs unknown'],
+] as const) {
+  test(`github: an old answer to the extra request for runs ${what}`, async (ctx) => {
+    ctx.mock.method(console, 'warn', () => {});
+    ctx.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 14) });
+    let broken = /^$/;
+    ctx.mock.method(globalThis, 'fetch', async (input: string) => {
+      if (broken.test(input)) return new Response('{}', { status: 500 });
+      const { pathname, searchParams } = new URL(input);
+      const branch = searchParams.get('branch');
+      const page = runs.filter((r) => branch === null || r.head_branch === branch).slice(0, 50);
+      const body = pathname.endsWith('/runs') ? { workflow_runs: page } : pathname.endsWith('/widget') ? REPO : [];
+      return new Response(JSON.stringify(body), { headers: { etag: '"1"' } });
+    });
+    const a = githubAdapter({ repos: 'example-owner/widget', token: '', intervalMs: 60_000, showPrivate: false });
+    const detail = async () => (await a.poll(new AbortController().signal)).entities[0].detail;
+    const first = await detail();
+    broken = /branch=/;
+    ctx.mock.timers.tick(50 * 60_000);
+    assert.equal(await detail(), first);
+    broken = /./;
+    ctx.mock.timers.tick(15 * 60_000);
+    // the poll throws while every repo fails and nothing has just expired; what the store holds then stays as it was
+    const then = await detail().catch(() => first);
+    assert.equal(then, late);
+  });
+}

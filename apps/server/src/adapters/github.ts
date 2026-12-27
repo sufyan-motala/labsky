@@ -15,6 +15,7 @@ import {
   type GhRun,
   type RepoData,
   fromFork,
+  latestPerWorkflow,
   mapRepo,
   newGithubEvents,
   parseRepos,
@@ -190,9 +191,12 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
       answer = recent(path); // rate limited: get() has set the back-off
     }
     d.branchRuns = answer?.workflow_runs;
-    if (answer) d.at = Math.min(d.at, cache.get(path)?.at ?? Date.now());
-    // GitHub matches the branch by name only, so forks' own `main` can fill this page as well
-    d.runsCut = !d.branchRuns || (crowded(d.branchRuns) && d.branchRuns.every((r) => fromFork(r, d.repo)));
+    // CI rests on this answer, and so on its age, only when the first page has no finished run of the branch
+    if (answer && !latestPerWorkflow(d.runs ?? [], d.repo).length) {
+      d.at = Math.min(d.at, cache.get(path)?.at ?? Date.now());
+    }
+    // GitHub matches the branch by name only, so forks' own `main` can crowd this page as well
+    d.runsCut = !d.branchRuns || crowded(d.branchRuns);
   }
 
   return {
