@@ -68,6 +68,50 @@ test('komodo: procedures print, the poll-* plumbing does not, first poll seeds t
   assert.equal(live[0].text, 'docker-cleanup: started');
 });
 
+test('komodo: a live line says when it was news, and keeps the start as its time so a seeded copy matches', () => {
+  const T = 1_800_000_000_000;
+  const MIN = 60_000;
+  const names = new Map([['s1', 'ops']]);
+  const procs = new Map([['p1', 'backup']]);
+  const kinds = [
+    (seen: Parameters<typeof updateEvents>[0], u: KomodoUpdateItem, now: number) =>
+      updateEvents(seen, [u], names, 3, now),
+    (seen: Parameters<typeof updateEvents>[0], u: KomodoUpdateItem, now: number) =>
+      procedureEvents(
+        seen,
+        [{ ...u, operation: 'RunProcedure', target: { type: 'Procedure', id: 'p1' } }],
+        procs,
+        3,
+        now,
+      ),
+  ];
+  for (const poll of kinds) {
+    const running = upd({ id: 'u1', start_ts: T, status: 'InProgress', success: undefined });
+    const failed = upd({ id: 'u1', start_ts: T, success: false });
+    const a = poll(new Map(), running, T + 1000);
+    assert.equal(a.events[0].seenTs, T + 1000, 'a start is news when it is seen');
+    const live = poll(a.seen, failed, T + 5 * MIN).events[0];
+    assert.match(live.text, /failed$/);
+    assert.deepEqual([live.ts, live.seenTs], [T, T + 5 * MIN]);
+    const seeded = poll(undefined, failed, T + 6 * MIN).events[0];
+    assert.deepEqual([seeded.text, seeded.ts, seeded.seenTs], [live.text, live.ts, undefined]);
+    assert.equal(poll(new Map(), failed, T + 10_000).events[0].seenTs, T + 10_000, 'ran between two polls');
+    const gap = T + 1.5 * MIN;
+    assert.equal(poll(new Map(), failed, gap).events[0].seenTs, gap, 'ran while a few polls failed');
+    // First met long after its start: dated by the start, so it cannot hide what happened since.
+    assert.equal(poll(new Map(), failed, T + 13 * MIN).events[0].seenTs, T + 2 * MIN);
+    assert.equal(poll(new Map(), running, T + 13 * MIN).events[0].seenTs, T + 2 * MIN);
+  }
+});
+
+test('store: seenTs reaches the clients, never from the future', () => {
+  const s = new Store('lab', []);
+  const now = Date.now();
+  assert.equal(s.addEvent({ source: 'x', text: 't', ts: now - 5000, seenTs: now - 1000 }).seenTs, now - 1000);
+  assert.ok(s.addEvent({ source: 'x', text: 't', seenTs: now + 3600_000 }).seenTs! <= Date.now());
+  assert.equal('seenTs' in s.addEvent({ source: 'x', text: 't' }), false);
+});
+
 const dev = (action: string, name: string, attrs: Record<string, string> = {}, type = 'container') => ({
   Type: type,
   Action: action,

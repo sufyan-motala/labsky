@@ -80,6 +80,7 @@ const rowKey = (r: TautulliHistoryRow) => `${r.row_id}@${r.stopped}`;
  * for ROW_WAIT_MS; then it was too short for Tautulli to log, and the line has the time a poll noticed. `taken` = keys
  * of rows used before: somebody can play the same title twice. `seeded` = keys of rows the first poll printed: a stream
  * that only has one of those was already over when the first poll still saw it, so there is nothing left to say.
+ * `seenTs` = the poll that noticed: starts and pauses are dated by their poll, which can be after the row's stop time.
  */
 export function endedEvents(
   ended: Ended[],
@@ -105,9 +106,13 @@ export function endedEvents(
     const row = own.find((r) => !used.includes(rowKey(r)) && !seeded.includes(rowKey(r)));
     if (row) {
       used.push(rowKey(row));
-      events.push(endedLine(row.full_title, row.friendly_name, showTitles, toMs(row.stopped, 's')));
+      events.push({
+        ...endedLine(row.full_title, row.friendly_name, showTitles, toMs(row.stopped, 's')),
+        seenTs: e.at,
+      });
     } else if (now - e.at < ROW_WAIT_MS) waiting.push(e);
-    else if (!own.some((r) => seeded.includes(rowKey(r)))) events.push(endedLine(e.title, e.user, showTitles, e.at));
+    else if (!own.some((r) => seeded.includes(rowKey(r))))
+      events.push({ ...endedLine(e.title, e.user, showTitles, e.at), seenTs: e.at });
   }
   return { events, waiting, taken: used.slice(-ENDED_ROWS) };
 }
