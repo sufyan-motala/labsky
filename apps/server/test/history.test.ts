@@ -184,6 +184,59 @@ test('save/load survives a restart and drops nothing it should keep', (t) => {
   assert.equal(new History({ hours: 2, maxBytes: 1e9 }).load(join(dir, 'nope')), 0);
 });
 
+/** A ring saved with one body and one line, reloaded by a new process after `downMs`. */
+function restarted(t: { after(fn: () => void): void }, downMs: number) {
+  const r = rig({ hours: 24, segmentMs: H });
+  r.h.noteEvents([ev(1, 'before shutdown')]);
+  r.h.record(snap([ent('old', 0.1)]));
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  r.h.save(dir);
+  r.tick(downMs);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  const run = (ms: number) => {
+    for (const end = r.at() + ms; r.at() < end; r.tick(30_000)) h.record(snap([ent('new', 0.2)]));
+  };
+  return { h, run, tick: r.tick, at: r.at };
+}
+
+test('a replay after long downtime starts at the restart, not with the state from before the shutdown', (t) => {
+  const r = restarted(t, 7 * 24 * H);
+  assert.equal(r.h.query(), null, 'nothing recorded inside the window yet');
+  const boot = r.at();
+  r.run(H / 2);
+  const q = r.h.query({ from: r.at() - 24 * H })!;
+  assert.equal(q.from, boot);
+  assert.deepEqual(
+    q.base.entities.map((e) => e.id),
+    ['new'],
+  );
+  assert.ok(!JSON.stringify(q).includes('before shutdown'));
+});
+
+test('a replay window that opens during downtime starts at the restart; a wider one still has the older state', (t) => {
+  const r = restarted(t, 10 * H);
+  const boot = r.at();
+  r.run(H / 2);
+  const short = r.h.query({ from: r.at() - 6 * H })!;
+  assert.equal(short.from, boot);
+  assert.equal(short.base.entities[0].id, 'new');
+  const wide = r.h.query({ from: r.at() - 24 * H })!;
+  assert.equal(wide.base.entities[0].id, 'old');
+  assert.equal(wide.base.events[0].text, 'before shutdown');
+});
+
+test('a quiet lab (no frames) keeps its whole window: only a gap in the recording moves the start', () => {
+  const r = rig({ hours: 2, segmentMs: 600_000 });
+  for (let i = 0; i < 400; i++) {
+    r.h.record(snap([ent('a', 0.1)]));
+    const from = r.at() - 599_000;
+    if (from >= r.h.oldest!) assert.ok(r.h.query({ from })!.from <= from, `sample ${i}`);
+    r.tick(30_000);
+  }
+});
+
 test('parseSpan / parseWhen', () => {
   assert.equal(parseSpan('90m', 1000), 90 * 60_000);
   assert.equal(parseSpan('30', 1000), 30_000);

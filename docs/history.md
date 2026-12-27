@@ -67,3 +67,5 @@ lab): 24 h at 30 s = 2974 frames, about 21 MB. A quiet real lab is much smaller;
 The page-side cost is one `/api/history` download (about 19 MB uncompressed for that worst case, ~10x smaller gzipped).
 
 Persistence (`LABSKY_HISTORY_DIR`) writes the same bounded data to `history.json` with an atomic rename. It is off by default.
+Nothing is recorded while labsky is down: a replay window that opens during a long downtime starts at the restart instead
+(the response's `from` says when).

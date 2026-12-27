@@ -246,6 +246,14 @@ export class History {
     // infinite value would reach the JSON response as null. HTTP input is already finite (parseWhen/parseSpan); this guards direct callers.
     const fin = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined);
     let from = Math.max(fin(q.from) ?? now - this.windowMs, oldest);
+    // Nothing was recorded while the server was down (the ring is reloaded from disk): a window that opens in such a gap
+    // starts at the next recording, not with a state from before the shutdown.
+    let si = 0;
+    for (let i = 0; i < this.segments.length; i++) if (this.segments[i].t0 <= from) si = i;
+    if (this.endedBefore(this.segments[si], Math.min(from, now))) {
+      if (++si === this.segments.length) return null;
+      from = this.segments[si].t0;
+    }
     let to = Math.min(fin(q.to) ?? now, now);
     if (to < from) to = from;
     if (from > newest) from = newest;
@@ -253,8 +261,6 @@ export class History {
     const step = Math.max(1000, fin(q.step) ?? this.sampleMs, Math.ceil(span / MAX_OUT_FRAMES));
 
     // Walk every frame in time order; `at` = state after all frames with t <= clock.
-    let si = 0;
-    for (let i = 0; i < this.segments.length; i++) if (this.segments[i].t0 <= from) si = i;
     const first = JSON.parse(this.segments[si].key) as Snapshot & { t: number };
     let state: State = {
       entities: new Map(first.entities.map((e) => [e.id, e])),
@@ -329,6 +335,11 @@ export class History {
       if (f.events) f.events = f.events.map((e) => ({ ...e, id: ++n }));
     });
     return { v: 1, from, to, step, now, base, frames };
+  }
+
+  /** Whether `seg` says nothing about time `t`: while recording, the next one starts within a sample of its full length. */
+  private endedBefore(seg: Segment, t: number): boolean {
+    return t - seg.t0 > this.segmentMs + 2 * this.sampleMs; // 2: a timer may run late
   }
 
   private lastTime(): number {
