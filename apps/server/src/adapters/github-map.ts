@@ -15,6 +15,8 @@ export interface GhRun {
   run_attempt?: number;
   name?: string | null;
   head_branch?: string | null;
+  /** where that branch lives: another repo for a fork's PR, null when the fork is gone */
+  head_repository?: { full_name?: string } | null;
   status?: string | null;
   conclusion?: string | null;
   workflow_id?: number;
@@ -66,13 +68,19 @@ export function parseRepos(list: string): string[] {
 const FAILED = new Set(['failure', 'timed_out', 'startup_failure']);
 const DONE_BAD = new Set(['cancelled', 'skipped', 'neutral', 'stale', 'action_required']);
 
-/** Latest completed run per workflow on the default branch. */
-function latestPerWorkflow(runs: GhRun[], branch: string | undefined): GhRun[] {
+/** The run is for a fork's PR. Its `head_branch` is the fork's own, often also called `main`. */
+const fromFork = (r: GhRun, repo: GhRepo): boolean =>
+  r.head_repository === null ||
+  (r.head_repository?.full_name ?? repo.full_name).toLowerCase() !== repo.full_name.toLowerCase();
+
+/** Latest completed run per workflow on the repo's own default branch. */
+function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
+  const branch = repo.default_branch;
   const seen = new Set<number | string>();
   const out: GhRun[] = [];
   for (const r of runs) {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
-    if (branch && r.head_branch !== branch) continue;
+    if ((branch && r.head_branch !== branch) || fromFork(r, repo)) continue;
     const k = r.workflow_id ?? r.name ?? r.id;
     if (seen.has(k)) continue; // runs arrive newest first
     seen.add(k);
@@ -89,7 +97,7 @@ export interface MapOpts {
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
-  const latest = latestPerWorkflow(d.runs ?? [], d.repo.default_branch);
+  const latest = latestPerWorkflow(d.runs ?? [], d.repo);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
@@ -138,7 +146,7 @@ export function repoCandidates(d: RepoData, opts: MapOpts = {}): Candidate[] {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     const ok = r.conclusion === 'success';
     const wf = hide ? 'workflow' : (r.name ?? 'workflow');
-    const on = hide ? '' : ` on ${clip(r.head_branch ?? '?', 24)}`;
+    const on = hide ? '' : fromFork(r, d.repo) ? ' on a fork' : ` on ${clip(r.head_branch ?? '?', 24)}`;
     add(
       `run:${r.id}:${r.run_attempt ?? 1}`,
       ms(r.updated_at),

@@ -636,3 +636,32 @@ test('github: hanging requests end before the poller cuts the poll off, so old a
     globalThis.fetch = real;
   }
 });
+
+test("github: a fork's PR from its own main is not this repo's main", () => {
+  const run = (id: number, conclusion: string, head: { full_name: string } | null) => ({
+    id,
+    name: 'CI',
+    workflow_id: 1,
+    head_branch: 'main',
+    status: 'completed',
+    conclusion,
+    updated_at: `2026-12-13T20:00:0${id}Z`,
+    head_repository: head,
+  });
+  const own = { full_name: 'Example-Owner/Widget' }; // names are case-insensitive
+  for (const fork of [{ full_name: 'someone/widget' }, null]) {
+    // null: the fork was deleted
+    const green = { ...data(), runs: [run(2, 'failure', fork), run(1, 'success', own)] };
+    assert.equal(mapRepo(green).status, 'ok');
+    assert.equal(mapRepo(green).detail, 'CI passing · 1 open PR');
+    const broken = { ...data(), runs: [run(2, 'success', fork), run(1, 'failure', own)] };
+    assert.equal(mapRepo(broken).status, 'warn');
+    assert.deepEqual(
+      repoCandidates(broken)
+        .filter((c) => c.key.includes(':run:'))
+        .map((c) => c.ev.text),
+      ['widget CI: CI passed on a fork', 'widget CI: CI failed on main'],
+    );
+    assert.equal(mapRepo({ ...data(), runs: [run(2, 'failure', fork)] }).metrics?.failingRuns, 0);
+  }
+});
