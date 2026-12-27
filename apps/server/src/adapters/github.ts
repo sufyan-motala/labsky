@@ -26,6 +26,8 @@ const API = 'https://api.github.com';
 const LOW_WATER = 5;
 /** Runs asked for per request. */
 const RUNS_PAGE = 50;
+/** How long all repos wait for the extra requests for runs, which only a crowded one needs. */
+const EXTRA_MS = 2000;
 /** How old an answer may get and still be shown: access may be gone, and "CI passing" untrue. */
 const MAX_STALE_MS = 60 * 60_000;
 
@@ -212,8 +214,9 @@ export function githubAdapter(cfg: Config['github'], apiBase: string = API): Ada
         throw new Error('github: rate limited (set LABSKY_GITHUB_TOKEN for a higher limit)');
       }
       // after every repo has its own answers, so these extra requests cannot use up the limit those need
+      const brief = AbortSignal.any([bounded, AbortSignal.timeout(EXTRA_MS)]);
       await Promise.all(
-        results.map((r, i) => (r.status === 'fulfilled' ? addBranchRuns(r.value, repos[i], bounded, signal) : null)),
+        results.map((r, i) => (r.status === 'fulfilled' ? addBranchRuns(r.value, repos[i], brief, signal) : null)),
       );
       const entities: Entity[] = [];
       const cands: Candidate[] = [];

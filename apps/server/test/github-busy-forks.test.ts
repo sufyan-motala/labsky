@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { githubAdapter } from '../src/adapters/github.ts';
-import type { GhRun } from '../src/adapters/github-map.ts';
+import { type GhRun, mapRepo } from '../src/adapters/github-map.ts';
 import type { NewEvent } from '../src/store.ts';
 
 const REPO = { id: 1, name: 'widget', full_name: 'example-owner/widget', default_branch: 'main' };
@@ -34,12 +34,17 @@ interface ServerOpts {
   left?: number;
   /** status of every answer to a request for one branch's runs */
   branchStatus?: number;
+  /** never answers a request for one branch's runs */
+  branchHangs?: boolean;
   /** delays each repo's answers by its place in the list, so the first is done long before the last */
   stagger?: boolean;
 }
 
 /** Polls once against a server that filters and pages runs as GitHub does. `runs` is newest first. */
-async function poll(runs: GhRun[], { repos = ['widget'], left = 5000, branchStatus = 200, stagger }: ServerOpts = {}) {
+async function poll(
+  runs: GhRun[],
+  { repos = ['widget'], left = 5000, branchStatus = 200, branchHangs, stagger }: ServerOpts = {},
+) {
   const asked: string[] = [];
   const srv = createServer(async (req, res) => {
     const url = new URL(req.url ?? '', 'http://x');
@@ -53,6 +58,7 @@ async function poll(runs: GhRun[], { repos = ['widget'], left = 5000, branchStat
     if (url.pathname.endsWith('/actions/runs')) {
       asked.push(url.search);
       const branch = url.searchParams.get('branch');
+      if (branch !== null && branchHangs) return;
       if (branch !== null) res.statusCode = branchStatus;
       const all = branch === null ? runs : runs.filter((r) => r.head_branch === branch);
       body = { workflow_runs: all.slice(0, Number(url.searchParams.get('per_page'))) };
@@ -139,4 +145,53 @@ test("github: forks' own main filling the default branch's page too reads as unk
   const { entity } = await poll([...forksMain, run(1, 'failure', 'main', OWN)]);
   assert.equal(entity.detail, 'CI unknown · 0 open PRs');
   assert.equal(entity.metrics?.failingRuns, undefined);
+});
+
+// one fork run among the default branch's own: the page is full, but the last run is on it
+const mixed = (last: string) => [
+  run(200, 'success', 'topic', FORK),
+  run(199, last, 'main', OWN),
+  ...Array.from({ length: 49 }, (_, i) => run(198 - i, 'success', 'main', OWN)),
+];
+
+for (const [what, opts] of [
+  ['fails', { branchStatus: 500 }],
+  ['is rate limited', { branchStatus: 429 }],
+  ['is not made', { left: 5 + 5 }],
+] as const) {
+  test(`github: when the extra request for runs ${what}, a default-branch run on the page still counts`, async (ctx) => {
+    ctx.mock.method(console, 'warn', () => {});
+    const passing = (await poll(mixed('success'), opts)).entity;
+    assert.equal(passing.detail, 'CI passing · 0 open PRs');
+    assert.equal(passing.metrics?.failingRuns, 0);
+    const failing = (await poll(mixed('failure'), opts)).entity;
+    assert.equal(failing.detail, '1 failing run · 0 open PRs');
+    assert.equal(failing.metrics?.failingRuns, 1);
+  });
+}
+
+test('github: without room for extra requests, repos with a default-branch run on the page keep their CI', async () => {
+  const repos = Array.from({ length: 11 }, (_, i) => `r${i}`);
+  const { entities, asked } = await poll(mixed('success'), { repos, left: 60, stagger: true });
+  assert.equal(entities.length, 11);
+  assert.ok(entities.every((e) => e.detail === 'CI passing · 0 open PRs' && e.metrics?.failingRuns === 0));
+  assert.equal(asked.length, 11);
+});
+
+test('github: the newest run counts, whichever list of runs has it', () => {
+  const base = { repo: REPO, openPrs: 0, pulls: [], releases: [] };
+  const [pass, fail] = [run(1, 'success', 'main', OWN), run(2, 'failure', 'main', OWN)];
+  assert.equal(mapRepo({ ...base, runs: [pass], branchRuns: [fail, pass] }).metrics?.failingRuns, 1);
+  assert.equal(mapRepo({ ...base, runs: [fail, pass], branchRuns: [pass] }).metrics?.failingRuns, 1);
+  // a re-run keeps the id
+  const rerun = { ...fail, conclusion: 'success', run_attempt: 2 };
+  assert.equal(mapRepo({ ...base, runs: [fail], branchRuns: [rerun] }).metrics?.failingRuns, 0);
+});
+
+test('github: a hanging extra request for runs holds the poll up only briefly', async (ctx) => {
+  ctx.mock.method(console, 'warn', () => {});
+  const t0 = performance.now();
+  const { entity } = await poll(mixed('success'), { branchHangs: true });
+  assert.ok(performance.now() - t0 < 6000); // the poll's own deadline is 14.5 s
+  assert.equal(entity.detail, 'CI passing · 0 open PRs');
 });

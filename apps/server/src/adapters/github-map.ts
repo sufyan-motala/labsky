@@ -47,7 +47,7 @@ export interface RepoData {
   runs?: GhRun[];
   /** older runs of the default branch, when `runs` may have lost its last one; they count for status, not for lines */
   branchRuns?: GhRun[];
-  /** the default branch's last runs may be in neither list: nothing failing there proves nothing */
+  /** `branchRuns` was needed but has none of its own: with no default-branch run in `runs` either, CI is unknown */
   runsCut?: boolean;
   openPrs?: number;
   pulls: GhPull[];
@@ -91,7 +91,7 @@ function latestPerWorkflow(runs: GhRun[], repo: GhRepo): GhRun[] {
     if (r.status !== 'completed' || !r.conclusion || DONE_BAD.has(r.conclusion)) continue;
     if ((branch && r.head_branch !== branch) || fromFork(r, repo)) continue;
     const k = r.workflow_id ?? r.name ?? r.id;
-    if (seen.has(k)) continue; // runs arrive newest first
+    if (seen.has(k)) continue; // runs are newest first
     seen.add(k);
     out.push(r);
   }
@@ -106,9 +106,12 @@ export interface MapOpts {
 export const repoId = (full: string) => `github:${full}`;
 
 export function mapRepo(d: RepoData): Entity {
-  const latest = latestPerWorkflow([...(d.runs ?? []), ...(d.branchRuns ?? [])], d.repo);
+  // either list may be an older, kept answer, so neither can simply go first
+  const runs = [...(d.runs ?? []), ...(d.branchRuns ?? [])];
+  runs.sort((a, b) => b.id - a.id || (b.run_attempt ?? 1) - (a.run_attempt ?? 1));
+  const latest = latestPerWorkflow(runs, d.repo);
   const failing = latest.filter((r) => FAILED.has(r.conclusion ?? '')).length;
-  const known = d.runs && !d.runsCut;
+  const known = d.runs && (!d.runsCut || latest.length > 0);
   const parts: string[] = [];
   if (failing) parts.push(`${failing} failing run${failing === 1 ? '' : 's'}`);
   else if (!known) parts.push('CI unknown');
