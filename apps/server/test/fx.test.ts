@@ -68,7 +68,7 @@ test('komodo: procedures print, the poll-* plumbing does not, first poll seeds t
   assert.equal(live[0].text, 'docker-cleanup: started');
 });
 
-test('komodo: a completion says when it was seen, and keeps the start as its time so a seeded copy matches', () => {
+test('komodo: a live line says when it was news, and keeps the start as its time so a seeded copy matches', () => {
   const T = 1_800_000_000_000;
   const MIN = 60_000;
   const names = new Map([['s1', 'ops']]);
@@ -89,16 +89,18 @@ test('komodo: a completion says when it was seen, and keeps the start as its tim
     const running = upd({ id: 'u1', start_ts: T, status: 'InProgress', success: undefined });
     const failed = upd({ id: 'u1', start_ts: T, success: false });
     const a = poll(new Map(), running, T + 1000);
-    assert.equal(a.events[0].seenTs, undefined, 'a start is news at its own time');
+    assert.equal(a.events[0].seenTs, T + 1000, 'a start is news when it is seen');
     const live = poll(a.seen, failed, T + 5 * MIN).events[0];
     assert.match(live.text, /failed$/);
     assert.deepEqual([live.ts, live.seenTs], [T, T + 5 * MIN]);
     const seeded = poll(undefined, failed, T + 6 * MIN).events[0];
     assert.deepEqual([seeded.text, seeded.ts, seeded.seenTs], [live.text, live.ts, undefined]);
     assert.equal(poll(new Map(), failed, T + 10_000).events[0].seenTs, T + 10_000, 'ran between two polls');
-    const gap = T + 10 * MIN;
+    const gap = T + 1.5 * MIN;
     assert.equal(poll(new Map(), failed, gap).events[0].seenTs, gap, 'ran while a few polls failed');
-    assert.equal(poll(new Map(), failed, T + 120 * MIN).events[0].seenTs, undefined, 'first met after an outage');
+    // First met long after its start: dated by the start, so it cannot hide what happened since.
+    assert.equal(poll(new Map(), failed, T + 13 * MIN).events[0].seenTs, T + 2 * MIN);
+    assert.equal(poll(new Map(), running, T + 13 * MIN).events[0].seenTs, T + 2 * MIN);
   }
 });
 

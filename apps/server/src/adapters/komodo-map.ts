@@ -189,21 +189,30 @@ const PAST: Record<string, string> = {
 };
 
 /**
- * A run that was never seen running still counts as just finished when it started this recently: it began and ended
- * between two answers, which are far apart when requests fail or the poll interval is long. As long as the spotlight
- * card shows a line (hud.ts).
+ * How long after its start a run first met now still counts as news now. Covers the wait for the next answer (a failed
+ * request or two, a long poll interval) without letting an old run pass for the latest thing that happened.
  */
-const QUICK_RUN_MS = 15 * 60_000;
+const FIRST_SEEN_MS = 2 * 60_000;
 
 /**
- * `seenTs` for a run that just completed. Komodo lists only when a run started, and `ts` must stay that: a restarted
- * server seeds the same line from the same list, and open pages recognise it by its time. A completion first met long
- * after its start (Komodo was unreachable) is history: nobody knows when it finished.
+ * When a live line was news. Komodo lists only when a run started, and `ts` must stay that: a restarted server seeds
+ * the same line from the same list, and open pages recognise it by its time. A run seen running that is now complete
+ * finished just now; one met for the first time is dated by its start, since nobody knows when it finished.
  */
-const justDone = (u: KomodoUpdateItem, seen: SeenUpdates | undefined, now: number): { seenTs?: number } =>
-  seen && u.status === 'Complete' && (seen.get(u.id) === 'running' || now - u.start_ts < QUICK_RUN_MS)
-    ? { seenTs: now }
-    : {};
+const newsAt = (u: KomodoUpdateItem, seen: SeenUpdates, now: number): number =>
+  seen.get(u.id) === 'running' ? now : Math.min(now, u.start_ts + FIRST_SEEN_MS);
+
+/** Oldest start first. A run is never older news than one on the same body that started before it. */
+function inOrder<T extends NewEvent>(events: T[]): T[] {
+  events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
+  const newest = new Map<string | undefined, number>();
+  for (const e of events) {
+    if (e.seenTs === undefined) continue; // seeded history
+    e.seenTs = Math.max(e.seenTs, newest.get(e.target) ?? 0);
+    newest.set(e.target, e.seenTs);
+  }
+  return events;
+}
 
 function lineFor(u: KomodoUpdateItem, name: string, phase: 'started' | 'done'): UpdateLine | undefined {
   const verb = opVerb(u.operation);
@@ -245,7 +254,7 @@ export function procedureEvents(
     const prev = seen?.get(u.id);
     next.set(u.id, complete ? 'done' : 'running');
     if (prev === 'done' || (prev === 'running' && !complete)) continue;
-    const base = { source: 'komodo', target: '~komodo', ts: u.start_ts, ...justDone(u, seen, now) };
+    const base = { source: 'komodo', target: '~komodo', ts: u.start_ts, ...(seen && { seenTs: newsAt(u, seen, now) }) };
     if (!complete) events.push({ ...base, level: 'info', text: `${name}: started` });
     else
       events.push(
@@ -255,8 +264,7 @@ export function procedureEvents(
       );
   }
   if (!seen) events.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).splice(seed);
-  events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
-  return { events, seen: next };
+  return { events: inOrder(events), seen: next };
 }
 
 export type SeenUpdates = Map<string, 'running' | 'done'>;
@@ -283,11 +291,10 @@ export function updateEvents(
     next.set(u.id, complete ? 'done' : 'running');
     if (prev === 'done' || (prev === 'running' && !complete)) continue;
     const l = lineFor(u, name, complete ? 'done' : 'started');
-    if (l) events.push({ ...l, ...justDone(u, seen, now) });
+    if (l) events.push({ ...l, ...(seen && { seenTs: newsAt(u, seen, now) }) });
   }
   if (!seen) events.sort((a, b) => (b.ts ?? 0) - (a.ts ?? 0)).splice(seed);
-  events.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
-  return { events, seen: next };
+  return { events: inOrder(events), seen: next };
 }
 
 /** Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. */

@@ -27,7 +27,7 @@ export interface NewEvent {
   tool?: Tool;
   /** ms epoch when it really happened (seeded history). Default: now. Older than MAX_EVENT_AGE_MS is dropped. */
   ts?: number;
-  /** ms epoch when it was observed, for a live line whose `ts` is earlier (a run's start). Never set on seeded history. */
+  /** ms epoch when it was observed, for a live line whose `ts` (a run's start) may be earlier. Never set on seeded history. */
   seenTs?: number;
 }
 

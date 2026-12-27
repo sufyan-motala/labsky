@@ -1,7 +1,7 @@
 /// <reference types="node" />
 // The spotlight card says why a body is lit up: the newest event about it. Sources that recover or start late (also
 // after a server restart) report older lines after newer live ones; those must not replace the reason on the card.
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LabEvent, Snapshot } from '@labsky/model';
 
@@ -150,4 +150,96 @@ test('a long run that just finished is fresh, and stays up for as long as any ot
   now += MIN;
   hud.refreshCard();
   assert.equal(reason(), '');
+});
+
+/** Real Komodo adapter and server store in front of the card; only Komodo's answers and the clock are made up. */
+async function komodoLab(t: TestContext) {
+  const clock = { now: 1_800_000_000_000 };
+  t.mock.method(Date, 'now', () => clock.now);
+  let runs: object[] | undefined = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { type, params } = JSON.parse(init.body as string);
+    const kind = params.query?.['target.type'];
+    const body = {
+      ListStacks: [{ id: 's1', name: 'app', info: { state: 'running', services: [] } }],
+      ListServers: [],
+      ListProcedures: [{ id: 'p1', name: 'backup' }],
+      ListAlerts: { alerts: [] },
+      ListUpdates: runs && { updates: runs.filter((r) => (r as { target: { type: string } }).target.type === kind) },
+    }[type as string];
+    return body ? new Response(JSON.stringify(body)) : new Response('no', { status: 500 });
+  });
+  const { komodoAdapter } = await import('../../server/src/adapters/komodo.ts');
+  const { Store: ServerStore } = await import('../../server/src/store.ts');
+  const { store, hud } = await makeHud();
+  const server = new ServerStore('lab', ['komodo']);
+  const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 15_000 });
+  a.start?.((e) => server.addEvent(e));
+  const poll = async (answer: object[] | undefined) => {
+    runs = answer;
+    server.applyResult('komodo', (await a.poll(new AbortController().signal)).entities);
+    server.flush();
+  };
+  server.applyResult('docker', [{ id: 'komodo', kind: 'service', label: 'komodo', status: 'ok', source: 'docker' }]);
+  await poll([]);
+  store.applySnapshot(server.snapshot());
+  server.subscribe((f) => store.applyDelta(f.delta));
+  const card = (id: string) => {
+    hud.spotlight(id);
+    hud.refreshCard();
+    return reason();
+  };
+  return { clock, server, poll, card };
+}
+
+const stackRun = (id: string, operation: string, start_ts: number, status: string) => ({
+  id,
+  operation,
+  start_ts,
+  status,
+  success: status === 'Complete' ? true : undefined,
+  target: { type: 'Stack', id: 's1' },
+});
+const procRun = (id: string, start_ts: number, status: string) => ({
+  ...stackRun(id, 'RunProcedure', start_ts, status),
+  target: { type: 'Procedure', id: 'p1' },
+});
+
+test('komodo: a run that starts right after another one ended takes over the card', async (t) => {
+  const { clock, poll, card } = await komodoLab(t);
+  const T = clock.now;
+  clock.now = T + 15_000;
+  await poll([stackRun('a', 'PullStack', T + 5000, 'InProgress'), procRun('c', T + 5000, 'InProgress')]);
+  assert.match(card('komodo:stack/app'), /pull started$/);
+  clock.now = T + 30_000;
+  const next = [
+    stackRun('b', 'DeployStack', T + 25_000, 'InProgress'),
+    stackRun('a', 'PullStack', T + 5000, 'Complete'),
+    procRun('d', T + 25_000, 'InProgress'),
+    procRun('c', T + 5000, 'Complete'),
+  ];
+  await poll(next);
+  assert.match(card('komodo:stack/app'), /deploy started$/);
+  assert.match(card('komodo'), /backup: started$/);
+});
+
+test('komodo: after a gap, the later of two runs is still the one on the card', async (t) => {
+  const { clock, poll, card } = await komodoLab(t);
+  const T = clock.now;
+  await poll([stackRun('a', 'PullStack', T, 'InProgress')]);
+  await poll(undefined);
+  clock.now = T + 10 * 60_000;
+  await poll([stackRun('b', 'DeployStack', T + 60_000, 'InProgress'), stackRun('a', 'PullStack', T, 'Complete')]);
+  assert.match(card('komodo:stack/app'), /deploy started$/);
+});
+
+test('komodo: an old deploy first met after a gap does not hide what happened since', async (t) => {
+  const { clock, server, poll, card } = await komodoLab(t);
+  const T = clock.now;
+  await poll(undefined);
+  clock.now = T + 12 * 60_000;
+  server.addEvent({ source: 'docker', level: 'warn', text: 'app is unhealthy', target: 'komodo:stack/app' });
+  clock.now = T + 13 * 60_000;
+  await poll([stackRun('a', 'DeployStack', T, 'Complete')]);
+  assert.match(card('komodo:stack/app'), /app is unhealthy$/);
 });
