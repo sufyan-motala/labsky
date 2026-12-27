@@ -73,8 +73,10 @@ export interface UnraidExtras {
   } | null;
 }
 
+/** The list is a window on the newest unread notifications: reading one lets an older one move up into it. */
+const NOTIFICATION_ROWS = 10;
 const EXTRAS_QUERY = `{ vars { shareMoverActive } shares { name free used }
-  notifications { overview { unread { info warning alert total } } list(filter: { type: UNREAD, offset: 0, limit: 10 }) { id title subject importance timestamp } } }`;
+  notifications { overview { unread { info warning alert total } } list(filter: { type: UNREAD, offset: 0, limit: ${NOTIFICATION_ROWS} }) { id title subject importance timestamp } } }`;
 
 const KIB = 1024;
 const HDD_WARN_C = 50;
@@ -296,10 +298,10 @@ const PARITY_HISTORY_QUERY = '{ parityHistory { date duration speed status error
 /** The latest check. Unlike in the history, `date` is its start and `duration` runs to its end, pauses included. */
 const PARITY_SPAN_QUERY = '{ array { parityCheckStatus { date duration } } }';
 
-const hm = (sec: number) =>
-  sec >= 3600
-    ? `${Math.floor(sec / 3600)}h ${Math.round((sec % 3600) / 60)}m`
-    : `${Math.max(1, Math.round(sec / 60))}m`;
+const hm = (sec: number) => {
+  const mins = Math.max(1, Math.round(sec / 60)); // rounded before splitting, or 1:59:50 reads "1h 60m"
+  return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+};
 
 function parityText(
   status: string | undefined,
@@ -344,7 +346,8 @@ export interface UnraidState {
   disks: Map<string, { status: string; hot: boolean }>;
   moverActive?: boolean;
   moverSince?: number;
-  notifications?: Set<string>; // unread ids already shown
+  notifications?: Set<string>; // ids already listed, kept until the list shows all unread ones again
+  notificationsFrom?: number; // unread ones up to this time were already waiting behind the list on the first poll
   fullPools?: Map<string, number>; // share group -> 90 or 95 once flagged (hysteresis)
 }
 
@@ -386,6 +389,7 @@ export function unraidEvents(
     moverActive: extras?.vars ? Boolean(extras.vars.shareMoverActive) : prev?.moverActive,
     moverSince: prev?.moverSince,
     notifications: prev?.notifications ? new Set(prev.notifications) : undefined,
+    notificationsFrom: prev?.notificationsFrom,
     fullPools: new Map(prev?.fullPools ?? []),
   };
   const out: NewEvent[] = [];
@@ -441,17 +445,27 @@ export function unraidEvents(
   // Unraid's own notifications: whatever Fix Common Problems, the array or the flash drive raise. ALERT is critical.
   const list = extras?.notifications?.list;
   if (list) {
-    const ids = new Set<string>();
+    // The count also has the ones Unraid could not read and left out of the list.
+    const unread = extras.notifications?.overview?.unread?.total ?? 0;
+    const full = list.length >= NOTIFICATION_ROWS || unread >= NOTIFICATION_ROWS;
+    // While others may be waiting behind the list, one pushed out of it can come back: remember it was shown.
+    const ids = new Set(full ? prev?.notifications : undefined);
     for (const n of list) {
       if (!n.id) continue;
       ids.add(n.id);
       if (!prev?.notifications || prev.notifications.has(n.id)) continue;
+      const ts = toMs(n.timestamp);
+      // From before the first poll: it moved up because newer ones were read. (One that came in a burst too big for the
+      // list is newer than that, and prints when it gets in.)
+      if (ts && prev.notificationsFrom && ts <= prev.notificationsFrom) continue;
       const level = n.importance === 'ALERT' ? 'crit' : n.importance === 'WARNING' ? 'warn' : 'info';
       const text = [n.title, n.subject].filter(Boolean).join(': ').replace(/\s+/g, ' ').slice(0, 160) || 'notification';
-      const ts = toMs(n.timestamp);
       out.push({ source: 'unraid', level, text, target: hostId, ...(ts ? { ts } : {}) });
     }
     state.notifications = ids;
+    const times = list.map((n) => toMs(n.timestamp)).filter((t) => t !== undefined);
+    if (!full) state.notificationsFrom = undefined;
+    else if (!prev?.notifications && times.length) state.notificationsFrom = Math.min(...times);
   }
 
   // Pools filling up: 90% warns, 95% is critical, and it takes two points of slack to clear (no flapping).
