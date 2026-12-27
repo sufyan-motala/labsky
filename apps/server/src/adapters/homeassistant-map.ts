@@ -60,6 +60,8 @@ const EVENT_SKIP = new Set([
 /** Numeric sensors only speak on a real move (10%, at least 1 unit... or 0.5 for small values) and at most every 5 min. */
 export const NUMERIC_COOLDOWN_MS = 5 * 60_000;
 export const MAX_LINES_PER_POLL = 8;
+/** How long an entity that is no longer listed is remembered: longer than a restart, so its return is not "new". */
+export const FORGET_MS = 60 * 60_000;
 const CONTACT_CLASSES = new Set(['door', 'window', 'opening', 'garage_door']);
 
 export const domainOf = (id: string): string => id.slice(0, id.indexOf('.'));
@@ -242,6 +244,8 @@ interface Seen {
   state: string;
   /** '' = has never run; undefined = not known (only ever seen unavailable) */
   triggered: string | undefined;
+  /** when it was last listed */
+  at: number;
 }
 
 /**
@@ -303,10 +307,12 @@ export class HaTracker {
       // coming back is not a run and a newer one is.
       const at = String(s.attributes?.last_triggered ?? '');
       const triggered = at || usable(s.state) ? at : prev?.get(s.entity_id)?.triggered;
-      cur.set(s.entity_id, { state: s.state, triggered });
+      cur.set(s.entity_id, { state: s.state, triggered, at: now });
       states.set(s.entity_id, s);
     }
-    this.prev = cur;
+    // While Home Assistant starts it lists few or no entities: remember the missing ones as they were.
+    this.prev = new Map(cur);
+    for (const [id, old] of prev ?? []) if (!cur.has(id) && now - old.at < FORGET_MS) this.prev.set(id, old);
     if (!prev) return [];
 
     const out: NewEvent[] = [];
