@@ -130,6 +130,23 @@ test('docker: create then start is a recreate (a deploy comet); a plain start is
   assert.equal(t.event(dev('start', 'radarr'), 'orion', 500_000)!.text, 'radarr started', 'too long after the create');
 });
 
+test('docker: a compose recreate is a recreate, though the new container is created under a temporary name', () => {
+  // compose creates `<old id>_<name>`, stops and removes the old container, renames the new one, then starts it
+  const of = (id: string, e: ReturnType<typeof dev>) => ({ ...e, Actor: { ...e.Actor, ID: id } });
+  const t = new LifecycleTracker();
+  const attrs = { 'com.docker.compose.service': 'sonarr' };
+  assert.equal(t.event(of('new', dev('create', '0123456789ab_media-sonarr-1', attrs)), 'orion', 0), null);
+  assert.equal(t.event(of('old', dev('die', 'media-sonarr-1', attrs)), 'orion', 3000)!.text, 'sonarr stopped');
+  const re = t.event(of('new', dev('start', 'media-sonarr-1', attrs)), 'orion', 5000)!;
+  assert.equal(re.text, 'sonarr recreated');
+  assert.equal(re.fx, 'deploy');
+  assert.equal(re.target, 'docker:orion/media-sonarr-1');
+  assert.equal(t.event(of('new', dev('start', 'media-sonarr-1', attrs)), 'orion', 9000)!.text, 'sonarr started');
+  // another container's start is not taken for it
+  t.event(of('new2', dev('create', 'web')), 'orion', 10_000);
+  assert.equal(t.event(of('other', dev('start', 'web')), 'orion', 11_000)!.text, 'web started');
+});
+
 test('docker: three failures in ten minutes is a restart loop; slow trickles are not', () => {
   const t = new LifecycleTracker();
   const die = (at: number) => t.event(dev('die', 'flaky', { exitCode: '1' }), 'orion', at)!;

@@ -357,7 +357,7 @@ export function dockerEventToLab(ev: DockerEvent, host: string): NewEvent | null
  * `dockerEventToLab`. Goes by when things happened, so that replayed history reads the same as it did live.
  */
 export class LifecycleTracker {
-  private created = new Map<string, number>(); // container name -> when it was created
+  private created = new Map<string, number>(); // container id -> when it was created
   private bad = new Map<string, number[]>(); // container name -> recent restarts / non-zero exits
   private counted = new Map<string, number>(); // container name -> when its latest exit went into `bad`
 
@@ -368,15 +368,17 @@ export class LifecycleTracker {
   event(ev: DockerEvent, host: string, now = eventMs(ev) ?? Date.now()): NewEvent | null {
     const name = ev.Actor?.Attributes?.name;
     if (ev.Type === 'container' && name) {
+      // By id: compose creates the new container under a temporary name and renames it before the start.
+      const id = ev.Actor?.ID || name;
       if (ev.Action === 'create') {
         if (this.created.size > 500) this.created.clear();
-        this.created.set(name, now);
+        this.created.set(id, now);
         return null;
       }
       const base = dockerEventToLab(ev, host);
       if (ev.Action === 'start') {
-        const at = this.created.get(name);
-        this.created.delete(name);
+        const at = this.created.get(id);
+        this.created.delete(id);
         if (base && at !== undefined && now - at <= LifecycleTracker.RECREATE_WINDOW_MS) {
           const who = ev.Actor?.Attributes?.[SERVICE] ?? name;
           return { ...base, text: `${who} recreated`, actor: '~komodo', fx: 'deploy' };
