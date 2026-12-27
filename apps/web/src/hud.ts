@@ -119,6 +119,8 @@ export class Hud {
   private evCls = '';
   private title = '';
   private linkUp: boolean | null = null;
+  /** Replay time, ms epoch; null when live. */
+  private replayAt: number | null = null;
 
   constructor(store: Store) {
     this.store = store;
@@ -280,6 +282,15 @@ export class Hud {
     el.title = 'timelapse replay of recorded history (remove ?replay for live)';
   }
 
+  /** A replay's lines are hours old by the wall clock: what counts as recent goes by its own time instead. */
+  setClock(at: number): void {
+    this.replayAt = at;
+  }
+
+  private now(): number {
+    return this.replayAt ?? Date.now();
+  }
+
   /** Top bar numbers; cheap enough to run on every delta. */
   counts(): void {
     const s = this.store;
@@ -390,7 +401,7 @@ export class Hud {
     const el = $('st-agent');
     el.classList.toggle('hide', !agent);
     if (!agent) return;
-    const now = Date.now();
+    const now = this.now();
     const acts = this.agentActs;
     let drop = 0;
     while (drop < acts.length && acts[drop] < now - 3600_000) drop++;
@@ -519,7 +530,7 @@ export class Hud {
     }
     const ev = this.lastEvent.get(e.id);
     const evEl = kids[4] as HTMLElement;
-    const fresh = ev && Date.now() - (ev.seenTs ?? ev.ts) < 15 * 60_000;
+    const fresh = ev && this.now() - (ev.seenTs ?? ev.ts) < 15 * 60_000;
     formats(this.store.tz);
     setText(evEl, fresh ? hms(ev.ts) + '  ' + ev.text : '');
     const evCls = 'e ' + (fresh ? ev.level : '');
