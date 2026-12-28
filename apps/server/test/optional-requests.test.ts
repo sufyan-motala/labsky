@@ -332,11 +332,20 @@ test('docker: containers that recover are asked again although others stay stuck
 
 test('docker: a slow answer without running containers is not a stats failure', async (t) => {
   serve(t, (req) => (req.includes('/info') ? { Name: 'orion' } : []));
+  // No clock: the soft limit runs out while /info is being answered, however long that takes on this machine.
+  const soft = new AbortController();
+  const limits: number[] = [];
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    limits.push(ms);
+    return soft.signal;
+  });
   const answer = globalThis.fetch;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    if (url.toString().includes('/info')) await new Promise((r) => setTimeout(r, 600)); // soft limit: 500 ms
+    if (url.toString().includes('/info')) soft.abort(new DOMException('soft limit', 'TimeoutError'));
     return answer(url, init);
   });
   const a = dockerAdapter({ url: 'http://docker.test', socket: '', enabled: true, intervalMs: INTERVAL });
-  assert.deepEqual(byId(await poll(a)), { 'docker:orion': 'ok' });
+  const { entities } = await a.poll(new AbortController().signal); // nothing hangs here: no cut-off to race
+  assert.deepEqual(limits, [500], 'precondition: the soft limit was set, and has run out');
+  assert.deepEqual(byId(entities), { 'docker:orion': 'ok' });
 });

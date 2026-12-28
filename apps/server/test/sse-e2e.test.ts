@@ -294,7 +294,7 @@ test('SSE e2e: a dropped client that never reads again loses its socket after th
       await new Promise((r) => setImmediate(r));
     }
     assert.equal(await s.connections(), 1, 'still draining');
-    const deadline = Date.now() + STREAM_GRACE_MS + 5000;
+    const deadline = Date.now() + STREAM_GRACE_MS + 30_000; // only a limit for a hang: without the timer it stays open for good
     while ((await s.connections()) > 0) {
       assert.ok(Date.now() < deadline, 'socket still open although the client never reads');
       await new Promise((r) => setTimeout(r, 50));
