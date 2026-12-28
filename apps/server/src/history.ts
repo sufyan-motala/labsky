@@ -6,6 +6,7 @@
 // exact, the cap is enforceable, and V8 stores ASCII JSON at ~1 byte/char. Whole segments are evicted from the
 // oldest end, when they are older than the window or when the byte cap is hit.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import type { Delta, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
 import { diffEntity } from './store.ts';
@@ -18,6 +19,8 @@ export interface HistoryOptions {
   /** Default `step` of a query (the recording interval). */
   sampleMs?: number;
   now?: () => number;
+  /** Time that really passed, in ms: unlike `now`, setting the clock does not change it. Default: the host's uptime. */
+  uptime?: () => number;
 }
 
 export type Frame = Delta & { t: number };
@@ -169,6 +172,7 @@ export class History {
   private segmentMs: number;
   private sampleMs: number;
   private now: () => number;
+  private uptime: () => number;
   private segments: Segment[] = [];
   /** What was stamped later than a step back that was believed: put back if the clock turns out to have been slow. */
   private aside: Segment[] = [];
@@ -177,6 +181,7 @@ export class History {
   private meta: { site: string; tz: string; display?: Snapshot['display'] } = { site: '', tz: '' };
   private bytes = 0;
   private behind = 0; // samples in a row at which the clock read earlier than the last recorded one
+  private lastUp = NaN; // uptime at the last recorded sample; NaN: not known
 
   constructor(o: HistoryOptions) {
     this.windowMs = o.hours * 3600_000;
@@ -184,6 +189,7 @@ export class History {
     this.segmentMs = Math.max(60_000, Math.min(o.segmentMs ?? SEGMENT_MS, this.windowMs / 4 || SEGMENT_MS));
     this.sampleMs = o.sampleMs ?? 30_000;
     this.now = o.now ?? Date.now;
+    this.uptime = o.uptime ?? (() => uptime() * 1000); // goes on while the host is suspended; performance.now() may not
   }
 
   get enabled(): boolean {
@@ -229,14 +235,16 @@ export class History {
     } else if (seg && this.aside.length && this.aside[0].end <= t) {
       const past = this.aside.filter((s) => s.end <= t);
       this.aside = this.aside.slice(past.length);
-      // A jump past it: the clock was slow and has recovered. Reached at the normal pace: it did run ahead, forget it.
-      if (this.endedBefore(seg, t)) {
+      // The clock was set forward past it: it was slow and has recovered. Reached just by time passing, recorded or not
+      // (suspended, down): it did run ahead, forget it.
+      if (this.clockJumped(seg, t)) {
         this.segments = rejoin(this.segments, past);
         stepped = true;
       }
       this.bytes = this.countBytes();
     }
     this.behind = 0;
+    this.lastUp = this.uptime();
     this.meta = { site: snap.site, tz: snap.tz ?? '', ...(snap.display ? { display: snap.display } : {}) };
     const events = this.pendingEvents.splice(0).slice(-FRAME_EVENTS);
     const next: State = {
@@ -415,16 +423,24 @@ export class History {
     return t - seg.end > 2 * this.sampleMs; // 2: a timer may run late
   }
 
+  /** Whether the clock moved on from the last sample (in `seg`) to `t` by more than the time that passed. */
+  private clockJumped(seg: Segment, t: number): boolean {
+    const passed = this.uptime() - this.lastUp;
+    // Negative: the host was restarted, so how long it took is not known (nor when NaN). Then keep the ring as it is.
+    return passed >= 0 && t - seg.end - passed > 2 * this.sampleMs;
+  }
+
   /** Persist (atomic rename) / restore. Same bounded content as memory; a load drops what is out of the window. */
   save(dir: string): void {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'history.json');
-    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta: this.meta, segments: this.segments, aside: this.aside }));
+    const { meta, segments, aside, lastUp } = this;
+    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta, segments, aside, lastUp }));
     renameSync(file + '.tmp', file);
   }
 
   load(dir: string): number {
-    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[] };
+    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[]; lastUp?: unknown };
     try {
       data = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     } catch {
@@ -454,6 +470,7 @@ export class History {
       next = Math.min(next, s.t0);
     }
     this.aside = Array.isArray(data.aside) ? read(data.aside) : [];
+    this.lastUp = typeof data.lastUp === 'number' ? data.lastUp : NaN;
     this.bytes = this.countBytes();
     if (data.meta) this.meta = data.meta;
     this.cur = null; // the next record() starts a fresh segment: no chain across a restart
