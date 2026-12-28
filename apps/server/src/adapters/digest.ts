@@ -140,6 +140,28 @@ export function digestText(label: string, parts: [number, string][]): string | n
   return shown.length ? `${label}: ${shown.join(', ')} in the last hour` : null;
 }
 
+/**
+ * The rows of the last hour, gathered over the polls: more can happen in an hour than one page lists. The digests count
+ * these; nothing is missing, as the first digest comes an hour after the start.
+ */
+export class LastHour<T> {
+  private kept = new Map<unknown, T>();
+  private key: (row: T) => unknown;
+  private at: (row: T) => number | undefined;
+
+  constructor(key: (row: T) => unknown, at: (row: T) => number | undefined) {
+    this.key = key;
+    this.at = at;
+  }
+
+  /** Takes in the rows a poll read (the latest version of a row wins) and returns all of the last hour's. */
+  add(rows: T[], now = Date.now()): T[] {
+    for (const r of rows) this.kept.set(this.key(r), r);
+    for (const [k, r] of this.kept) if (!((this.at(r) ?? 0) > now - HOUR_MS)) this.kept.delete(k);
+    return [...this.kept.values()];
+  }
+}
+
 /** Fires at most once per hour, the first time one hour after it was created (the seeded lines cover the first hour). */
 export class HourlyGate {
   private next: number;

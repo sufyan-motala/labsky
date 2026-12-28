@@ -515,6 +515,32 @@ for (const [name, digest] of [
   });
 }
 
+for (const [name, digest] of [
+  ['sabnzbd', 'sabnzbd: 45 downloaded in the last hour'],
+  ['radarr', 'radarr: 45 grabbed in the last hour'],
+]) {
+  test(`${name}: the hourly digest counts the whole hour, not just the newest page`, async (t) => {
+    const w = setup(t, SOURCES[name]);
+    await w.poll(0);
+    const said: string[] = [];
+    // One a minute, each printed as it lands: no poll ever needs more than the short page.
+    for (let m = 1; m <= 65; m++) {
+      if (m > 10 && m <= 55) w.add(1, m * MIN, MIN);
+      await w.poll(m * MIN);
+      said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+    }
+    assert.deepEqual(said, [digest]);
+    // Next hour: what the first digest counted is over an hour old by now.
+    said.length = 0;
+    w.add(2, 118 * MIN, MIN);
+    for (let m = 118; m <= 125; m++) {
+      await w.poll(m * MIN);
+      said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+    }
+    assert.deepEqual(said, [digest.replace('45', '2')]);
+  });
+}
+
 test('sabnzbd: a long page that hangs does not take the poll with it', async (t) => {
   const s = SOURCES.sabnzbd;
   const w = setup(t, s);

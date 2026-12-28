@@ -8,6 +8,7 @@ import { baseUrl, fmtBytes, getJson, softSignal } from './util.ts';
 import {
   CATCH_UP_ROWS,
   HourlyGate,
+  LastHour,
   NewestRows,
   digestEvent,
   digestText,
@@ -115,6 +116,10 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let read: number | undefined; // newest completion time read so far
   const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
   const gate = new HourlyGate();
+  const hour = new LastHour<SabHistorySlot>(
+    (s) => s.nzo_id,
+    (s) => toMs(s.completed, 's'),
+  );
   // SABnzbd answers a bad key with HTTP 200 and {status:false, error:"API Key Incorrect"}
   const check = <T extends object>(r: T & SabError): T => {
     if (r.status === false || r.error) throw new Error(`sabnzbd: ${(r.error ?? 'error').slice(0, 80)}`);
@@ -161,8 +166,9 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
         );
       }
       for (const e of oldestFirst(r.events)) emit?.(e);
-      if (slots && gate.due()) {
-        const text = digestText('sabnzbd', [[completedLastHour(slots), 'downloaded']]);
+      const lastHour = slots && hour.add(slots);
+      if (lastHour && gate.due()) {
+        const text = digestText('sabnzbd', [[completedLastHour(lastHour), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
       }
       seen = r.seen;

@@ -5,7 +5,17 @@ import type { Config } from '../config.ts';
 import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { baseUrl, getJson, softSignal } from './util.ts';
-import { HourlyGate, NewestRows, digestEvent, digestText, newestTime, notAfter, oldestFirst } from './digest.ts';
+import {
+  HourlyGate,
+  LastHour,
+  NewestRows,
+  digestEvent,
+  digestText,
+  newestTime,
+  notAfter,
+  oldestFirst,
+  toMs,
+} from './digest.ts';
 import {
   type ArrApp,
   type BazarrHistoryRow,
@@ -59,6 +69,16 @@ export function createArrAdapter(c: Cfg): Adapter {
     sonarr: new NewestRows<HistoryRecord>((r) => r.id),
     seerr: new NewestRows<SeerrRequest>((r) => r.id),
   };
+  const hours = {
+    radarr: new LastHour<HistoryRecord>(
+      (r) => r.id,
+      (r) => toMs(r.date),
+    ),
+    sonarr: new LastHour<HistoryRecord>(
+      (r) => r.id,
+      (r) => toMs(r.date),
+    ),
+  };
   const bazarrLists = { movies: new NewestRows(bazarrKey), episodes: new NewestRows(bazarrKey) };
   const last = new Map<ArrApp, Entity>();
   const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
@@ -98,9 +118,10 @@ export function createArrAdapter(c: Cfg): Adapter {
         const rows = hist?.rows ?? [];
         const events = historyEvents(app, from, rows, c.showTitles);
         since[app] = Math.max(from ?? 0, maxId(rows));
+        const lastHour = hours[app].add(rows);
         const gate = gates.get(app) ?? gates.set(app, new HourlyGate()).get(app)!;
         if (hist && gate.due()) {
-          const n = historyCounts(rows, Date.now());
+          const n = historyCounts(lastHour, Date.now());
           const text = digestText(app, [
             [n.imported, 'imported'],
             [n.grabbed, 'grabbed'],
