@@ -305,17 +305,17 @@ test("tautulli: adapter fetches activity, today's plays and recent items; extras
       showTitles: false,
       container: 'binhex-plex',
       host: 'orion',
-      intervalMs: 1,
+      intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
     });
     const lines: string[] = [];
     a.start?.((e) => lines.push(e.text));
-    const first = await a.poll(AbortSignal.timeout(2000));
+    const first = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(first.entities[0].metrics?.playsToday, 4);
     assert.ok(first.entities[0].keys?.includes('svc:binhex-plex'));
     assert.ok(seen.includes('get_recently_added'));
     assert.deepEqual(lines, []);
     extrasFail = true;
-    const second = await a.poll(AbortSignal.timeout(2000));
+    const second = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(second.entities[0].id, 'tautulli:plex');
   } finally {
     srv.close();
@@ -421,14 +421,14 @@ test('tautulli: the polling adapter beams the GPU event at the normalised TAUTUL
       showTitles: false,
       container: 'binhex-plex',
       host: ' Orion.Example.LAN ',
-      intervalMs: 1,
+      intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
     });
     const events: { text: string; target?: string }[] = [];
     a.start?.((e) => events.push(e));
-    const first = await a.poll(AbortSignal.timeout(2000));
+    const first = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(first.entities[0].parent, 'key:host:orion');
     act = hwAct(hwOn);
-    const second = await a.poll(AbortSignal.timeout(2000));
+    const second = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(second.entities[0].parent, 'key:host:orion');
     assert.equal(second.edges?.find((e) => e.id === 'tautulli:gpu')?.to, 'key:host:orion');
     const gpu = events.filter((e) => e.text === 'hardware transcode on the GPU');

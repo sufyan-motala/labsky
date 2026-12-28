@@ -20,10 +20,10 @@ async function poll(status: number, body: unknown, creds: boolean) {
       certSha256: '',
       caFile: '',
       showNames: false,
-      intervalMs: 1000,
+      intervalMs: 15_000,
       ...auth,
     });
-    return await adapter.poll(AbortSignal.timeout(2000));
+    return await adapter.poll(AbortSignal.timeout(30_000));
   } finally {
     server.close();
   }

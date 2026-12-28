@@ -20,7 +20,7 @@ const cfg = (url: string, extra = {}) => ({
   certSha256: '',
   caFile: '',
   showNames: false,
-  intervalMs: 1,
+  intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
   ...extra,
 });
 
@@ -55,14 +55,14 @@ test('scrypted: plain http server, anon GET and credentialed POST; tokens never 
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   try {
-    const anon = await scryptedAdapter(cfg(url)).poll(AbortSignal.timeout(2000));
+    const anon = await scryptedAdapter(cfg(url)).poll(AbortSignal.timeout(30_000));
     assert.equal(seen[0], 'GET /login ');
     assert.equal(anon.entities.length, 1);
-    const ok = await scryptedAdapter(cfg(url, { user: 'u', password: 'pw' })).poll(AbortSignal.timeout(2000));
+    const ok = await scryptedAdapter(cfg(url, { user: 'u', password: 'pw' })).poll(AbortSignal.timeout(30_000));
     assert.ok(!JSON.stringify(ok).includes('example-token'));
     assert.equal(ok.entities[0].detail, 'up · login ok');
     await assert.rejects(
-      scryptedAdapter(cfg(url, { user: 'u', token: 'nope' })).poll(AbortSignal.timeout(2000)),
+      scryptedAdapter(cfg(url, { user: 'u', token: 'nope' })).poll(AbortSignal.timeout(30_000)),
       (e: Error) => /login failed/.test(e.message) && !/nope|127\.0\.0\.1/.test(e.message),
     );
   } finally {
@@ -104,10 +104,10 @@ test('scrypted: self-signed https works (verification off for this adapter only)
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const url = `https://127.0.0.1:${(srv.address() as AddressInfo).port}`;
   try {
-    const r = await scryptedAdapter(cfg(url)).poll(AbortSignal.timeout(3000));
+    const r = await scryptedAdapter(cfg(url)).poll(AbortSignal.timeout(30_000));
     assert.equal(r.entities[0].status, 'ok');
     // the global fetch stays strict: no process-wide TLS relaxation leaked from the adapter
-    await assert.rejects(fetch(`${url}/login`, { signal: AbortSignal.timeout(3000) }));
+    await assert.rejects(fetch(`${url}/login`, { signal: AbortSignal.timeout(30_000) }));
   } finally {
     srv.close();
   }
@@ -151,7 +151,7 @@ async function tlsServer(t: TestContext, c: { key: Buffer; cert: Buffer }) {
 }
 
 const LOGIN = { user: 'u', password: 'hunter2-fixture' };
-const poll = (url: string, extra: object) => scryptedAdapter(cfg(url, extra)).poll(AbortSignal.timeout(3000));
+const poll = (url: string, extra: object) => scryptedAdapter(cfg(url, extra)).poll(AbortSignal.timeout(30_000));
 
 test('scrypted: parseFingerprint takes what openssl and browsers print, and nothing else', () => {
   const hex = 'ab'.repeat(32);

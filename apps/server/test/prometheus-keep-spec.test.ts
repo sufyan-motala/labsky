@@ -53,6 +53,8 @@ async function fakeProm(
       res.end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result: answer(expr) } }));
     });
   });
+  // A stalled run must not find the server closing the idle keep-alive socket just as fetch reuses it (ECONNRESET).
+  server.keepAliveTimeout = 0;
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const close = () =>
     new Promise<void>((r) => {
@@ -78,9 +80,9 @@ async function setup(t: TestContext) {
     (q) => s.data[nameOf.get(q)!] ?? [],
     (q) => s.fail[nameOf.get(q)!],
   );
-  const a = createPrometheusAdapter({ url: prom.url, intervalMs: 1000, clientNames: true, now: () => s.clock });
+  const a = createPrometheusAdapter({ url: prom.url, intervalMs: 15_000, clientNames: true, now: () => s.clock });
   a.start?.((e) => s.lines.push(e.text));
-  const poll = async () => (await a.poll(AbortSignal.timeout(5000))).entities;
+  const poll = async () => (await a.poll(AbortSignal.timeout(30_000))).entities;
   return { ...prom, s, poll };
 }
 
@@ -517,8 +519,9 @@ test('prometheus-queries: a failing rule keeps its last bodies, the others carry
     ]),
   );
   let clock = 1_000_000;
-  const a = createQueriesAdapter({ url, intervalMs: 1000, rules, now: () => clock });
-  const poll = async () => (await a.poll(AbortSignal.timeout(5000))).entities.map((e) => `${e.id}=${e.metrics?.value}`);
+  const a = createQueriesAdapter({ url, intervalMs: 15_000, rules, now: () => clock });
+  const poll = async () =>
+    (await a.poll(AbortSignal.timeout(30_000))).entities.map((e) => `${e.id}=${e.metrics?.value}`);
   assert.deepEqual(await poll(), ['promq:a/qa=1', 'promq:b/qb=1']);
   let n = 1;
   for (const f of [400, 422, 429, 503]) {

@@ -323,10 +323,8 @@ test('poller: stop() cancels timers and a poll finishing afterwards schedules no
 
 test('poller: each poll gets an abort signal; a poll that outlives it fails as a timeout and keeps last-good data', async () => {
   const warn = mock.method(console, 'warn', () => {});
-  // AbortSignal.timeout is a runtime timer that node's mock clock cannot fake, so use a tiny real interval.
-  const store = new Store('lab', ['a']);
-  const { adapter, state } = scripted(25);
-  const poller = new Poller([adapter], store, 1);
+  // The poller's cut-off is its own setTimeout, so the mock clock drives it: no real 25 ms to miss.
+  const { store, state, poller, done } = rig(25, 1);
   try {
     poller.start();
     await settle();
@@ -338,12 +336,13 @@ test('poller: each poll gets an abort signal; a poll that outlives it fails as a
         const sig = state.signals.at(-1)!; // pushed by poll() just before next()
         sig.addEventListener('abort', () => reject(new Error('a: timed out')), { once: true });
       });
-    // the second poll starts after ~25 ms; wait for its signal to fire at 25 ms more
-    await new Promise<void>((resolve) => {
-      const t = setInterval(() => {
-        if (store.getSource('a')!.ok === false) clearInterval(t), resolve();
-      }, 5);
-    });
+    mock.timers.tick(25); // the second poll starts
+    await settle();
+    assert.equal(state.calls, 2);
+    assert.equal(state.signals[1].aborted, false);
+    mock.timers.tick(25); // and reaches its cut-off
+    await settle();
+    assert.equal(store.getSource('a')!.ok, false);
     assert.equal(store.getSource('a')!.error, 'a: timed out');
     assert.deepEqual(
       store.snapshot().entities.map((e) => e.id),
@@ -351,7 +350,7 @@ test('poller: each poll gets an abort signal; a poll that outlives it fails as a
     );
     assert.ok(state.signals[1].aborted, 'the signal that was handed out did fire');
   } finally {
-    poller.stop();
+    done();
     warn.mock.restore();
   }
 });
