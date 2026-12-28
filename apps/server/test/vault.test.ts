@@ -94,6 +94,19 @@ test('vault: an excluded name stays hidden however its accent is spelled', () =>
   }
 });
 
+test('vault: matching both spellings never shows what the pattern as written hid', () => {
+  for (const [pattern, path] of [
+    ['Prive\u0301?', 'Knowledge/Prive.md'],
+    ['Secr[e\u0301]t', 'Knowledge/Secret.md'],
+    ['Re\u0301*sume', 'Knowledge/Resume.md'],
+    ['a(?=\u0338)', 'Knowledge/a\u0338.md'],
+    ['Prive\\u0301', 'Knowledge/Priv\u00e9.md'],
+    ['\u1e96', 'Knowledge/H\u0331.md'],
+  ]) {
+    assert.ok(parseExclude(pattern)?.test(path), `${escape(pattern)} hides ${escape(path)}`);
+  }
+});
+
 test('vault: an accent links however the file system spells it', () => {
   const r = mapVault(
     [

@@ -16,10 +16,12 @@ export interface NoteFile {
   text: string;
 }
 
+type Exclude = { test(path: string): boolean };
+
 export interface VaultOpts {
   folders: string[];
   /** case-insensitive regex tested against the note path */
-  exclude: RegExp | null;
+  exclude: Exclude | null;
   maxNotes: number;
   maxEdges: number;
 }
@@ -86,8 +88,7 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   const allowed = new Set(o.folders.map((f) => f.toLowerCase()));
   const kept = files.filter((f) => {
     const top = f.path.split('/')[0].toLowerCase();
-    const hidden = o.exclude?.test(f.path) || o.exclude?.test(f.path.normalize('NFC'));
-    return f.path.includes('/') && allowed.has(top) && !hidden;
+    return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
   });
 
   kept.sort((a, b) => a.path.localeCompare(b.path));
@@ -197,14 +198,28 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
   return true;
 }
 
-export function parseExclude(src: string): RegExp | null {
+/**
+ * macOS stores accented names decomposed, and a pattern may be typed either way. This only ever adds matches to the
+ * pattern as written: rewriting it could change its meaning and show a note that was hidden.
+ */
+export function parseExclude(src: string): Exclude | null {
   const s = src.trim();
   if (!s) return null;
+  let patterns: RegExp[];
   try {
-    return new RegExp(s.normalize('NFC'), 'i');
+    patterns = [new RegExp(s, 'i')];
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }
+  try {
+    patterns.push(new RegExp(s.normalize('NFC'), 'i'));
+  } catch {
+    // Composing can break a contrived pattern; the one as written still applies.
+  }
+  return {
+    test: (path) =>
+      [path, path.normalize('NFC'), path.normalize('NFD'), fold(path)].some((p) => patterns.some((re) => re.test(p))),
+  };
 }
 
 export function vaultAdapter(c: Config['vault']): Adapter {
