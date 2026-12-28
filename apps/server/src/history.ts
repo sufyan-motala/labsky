@@ -51,6 +51,28 @@ const STEP_BACK_MS = 300_000;
 /** When a stored frame takes effect. record() writes `t` first, so the frame need not be parsed (NaN: not one of ours). */
 const frameTime = (f: string): number => Number(/^\{"t":(\d+)/.exec(f)?.[1]);
 
+const sizeOf = (key: string, frames: string[]): number => frames.reduce((n, f) => n + f.length, key.length);
+
+/** `segs` without what is stamped later than `t`. */
+function cutAfter(segs: Segment[], t: number): Segment[] {
+  return segs
+    .filter((s) => s.t0 <= t)
+    .map((s) => {
+      if (s.end <= t) return s;
+      const cut = s.frames.findIndex((f) => frameTime(f) > t);
+      const frames = s.frames.slice(0, cut < 0 ? undefined : cut); // the rest too: a frame builds on those before it
+      return { ...s, end: t, frames, bytes: sizeOf(s.key, frames) };
+    });
+}
+
+/** `ring` with `aside` put back in place of what overlaps it, unless that costs more frames than it returns. */
+function rejoin(ring: Segment[], aside: Segment[]): Segment[] {
+  if (!aside.length) return ring;
+  const joined = [...cutAfter(ring, aside[0].t0 - 1), ...aside];
+  const count = (segs: Segment[]) => segs.reduce((n, s) => n + s.frames.length, 0);
+  return count(joined) >= count(ring) ? joined : ring;
+}
+
 /** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
 function patchEntity(prev: Entity, p: EntityPatch): Entity {
   const { id: _id, metrics, dropMetrics, unset, ...fields } = p;
@@ -148,6 +170,8 @@ export class History {
   private sampleMs: number;
   private now: () => number;
   private segments: Segment[] = [];
+  /** What was stamped later than a step back that was believed: put back if the clock turns out to have been slow. */
+  private aside: Segment[] = [];
   private cur: State | null = null; // what a replay client holds right now (after the last recorded frame)
   private pendingEvents: LabEvent[] = [];
   private meta: { site: string; tz: string; display?: Snapshot['display'] } = { site: '', tz: '' };
@@ -199,9 +223,18 @@ export class History {
       // Either the clock is wrong now, or it ran ahead before and has been corrected. Touch nothing until it is clear
       // which (events wait): a glitch must not cost the ring, but what is stamped in the future would stall a replay.
       if (++this.behind < Math.max(3, STEP_BACK_MS / this.sampleMs)) return;
-      this.dropAfter(t);
+      this.setAside(t);
       seg = this.segments.at(-1);
       stepped = true;
+    } else if (seg && this.aside.length && this.aside[0].end <= t) {
+      const past = this.aside.filter((s) => s.end <= t);
+      this.aside = this.aside.slice(past.length);
+      // A jump past it: the clock was slow and has recovered. Reached at the normal pace: it did run ahead, forget it.
+      if (this.endedBefore(seg, t)) {
+        this.segments = rejoin(this.segments, past);
+        stepped = true;
+      }
+      this.bytes = this.countBytes();
     }
     this.behind = 0;
     this.meta = { site: snap.site, tz: snap.tz ?? '', ...(snap.display ? { display: snap.display } : {}) };
@@ -253,22 +286,21 @@ export class History {
   }
 
   /**
-   * Forget what is stamped later than `t`: it was recorded while the clock ran ahead. Or the clock is slow now, and this
-   * is lost for good: the two look the same from here (see docs/history.md).
+   * Believe a step back to `t`: take what is stamped later out of the ring. Either it was recorded while the clock ran
+   * ahead, or the clock is slow now; the two look the same until the clock moves on, so keep it (see docs/history.md).
    */
-  private dropAfter(t: number): void {
-    this.segments = this.segments.filter((s) => s.t0 <= t);
-    for (const s of this.segments) {
-      if (s.end <= t) continue;
-      s.end = t;
-      const cut = s.frames.findIndex((f) => frameTime(f) > t);
-      if (cut >= 0) s.frames.length = cut; // the rest too: a frame only makes sense after the ones before it
-      s.bytes = s.frames.reduce((n, f) => n + f.length, s.key.length);
-    }
-    this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
+  private setAside(t: number): void {
+    this.aside = rejoin(this.segments, this.aside).filter((s) => s.end > t);
+    this.segments = cutAfter(this.segments, t);
+    this.bytes = this.countBytes();
+  }
+
+  private countBytes(): number {
+    return [...this.segments, ...this.aside].reduce((n, s) => n + s.bytes, 0);
   }
 
   private evict(t: number): void {
+    while (this.aside.length && this.bytes > this.maxBytes) this.bytes -= this.aside.shift()!.bytes;
     while (this.segments.length > 1) {
       const second = this.segments[1];
       // A segment may go once the NEXT one already starts inside the window (so the window stays fully covered).
@@ -387,12 +419,12 @@ export class History {
   save(dir: string): void {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'history.json');
-    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta: this.meta, segments: this.segments }));
+    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta: this.meta, segments: this.segments, aside: this.aside }));
     renameSync(file + '.tmp', file);
   }
 
   load(dir: string): number {
-    let data: { v?: number; meta?: { site: string; tz: string; display?: Snapshot['display'] }; segments?: Segment[] };
+    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[] };
     try {
       data = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     } catch {
@@ -401,19 +433,28 @@ export class History {
     if (data.v !== 1 || !Array.isArray(data.segments)) return 0;
     const t = this.now();
     // Segments from the future stay for now: at boot the clock may not be set yet. record() decides.
-    const ok = data.segments.filter(
-      (s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames),
-    );
-    this.segments = ok.map((s) => {
-      const frames = s.frames.filter((f) => typeof f === 'string');
-      // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
-      // (Up to now, unless anything in it is later: then the clock ran ahead, and record() must see that. Not just the
-      // last frame: such a file may go on in the same segment after the clock was corrected.)
-      const last = frames.reduce((m, f) => Math.max(m, frameTime(f) || 0), s.t0);
-      const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
-      return { t0: s.t0, end, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
-    });
-    this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
+    const read = (segs: Segment[]): Segment[] =>
+      segs
+        .filter((s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames))
+        .map((s) => {
+          const frames = s.frames.filter((f) => typeof f === 'string');
+          // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
+          // (Up to now, unless anything in it is later: then the clock ran ahead, and record() must see that. Not just the
+          // last frame: such a file may go on in the same segment after the clock was corrected.)
+          const last = frames.reduce((m, f) => Math.max(m, frameTime(f) || 0), s.t0);
+          const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
+          return { t0: s.t0, end, key: s.key, frames, bytes: sizeOf(s.key, frames) };
+        });
+    // record() only looks at the last segment. An older file may hold future frames before that one: a later segment
+    // that starts earlier shows the clock was corrected, so they can go right away.
+    let next = Infinity;
+    this.segments = [];
+    for (const s of read(data.segments).reverse()) {
+      this.segments.unshift(...(s.end > t && s.end > next ? cutAfter([s], next) : [s]));
+      next = Math.min(next, s.t0);
+    }
+    this.aside = Array.isArray(data.aside) ? read(data.aside) : [];
+    this.bytes = this.countBytes();
     if (data.meta) this.meta = data.meta;
     this.cur = null; // the next record() starts a fresh segment: no chain across a restart
     this.evict(t);

@@ -73,16 +73,24 @@ Nothing is recorded while labsky is down: a replay window that opens during down
 (the response's `from` says when).
 
 If the clock steps back, recording pauses until it has caught up, or until it has stayed back for 5 minutes (at least
-3 samples). Then the new time is believed and everything stamped later than it is dropped. So a clock that is slow for
-less than that erases nothing (also right after a restart); one that ran ahead and is corrected costs the samples it
-stamped in the future plus the pause. Of the log lines that arrive during a pause at most the newest 50 are kept (30 if
-a new segment starts after it, as it does when the new time is believed). A clock that jumps far ahead, however
-briefly, still pushes old segments out of the window.
+3 samples). Then the new time is believed and everything stamped later than it is set aside: out of the replay, but
+still held (and saved). From the samples alone, a clock that ran ahead and was corrected looks the same as one that is
+slow now. What the clock does next decides:
 
-Two costs of that rule:
+- It jumps forward past what was set aside: it was slow and has recovered. The history is put back, and replaces what
+  was recorded meanwhile with overlapping (wrong) times, unless that holds more frames.
+- It reaches those times at the normal pace: it had run ahead. What was set aside is forgotten.
 
-- A clock that runs slow for 5 minutes or longer while labsky is recording, and then recovers, loses for good what was
-  recorded after the time it showed: two hours slow costs the last two hours, slower than the window costs the whole
-  ring. A saved `history.json` does not bring it back once it has been written again. From the samples alone this looks
-  the same as a clock that ran ahead and was corrected.
+So a clock that is slow for less than 5 minutes erases nothing (also right after a restart); one that ran ahead and is
+corrected costs the samples it stamped in the future plus the pause. Of the log lines that arrive during a pause at most
+the newest 50 are kept (30 if a new segment starts after it, as it does when the new time is believed).
+
+Limits:
+
+- What is set aside counts towards `LABSKY_HISTORY_MAX_MB` and is the first to go, oldest first. With the ring at its
+  cap, a slow clock therefore still costs some history, more the longer it lasts.
+- A slow clock that is not corrected before it reaches the old times loses the history set aside for them.
+- A jump forward for another reason (the host was suspended, labsky was down) also puts back what was set aside, so
+  samples stamped by a clock that ran ahead can show up in the replay at those times.
+- A clock that jumps far ahead, however briefly, still pushes old segments out of the window.
 - After a restart on a file that was saved with the clock ahead, recording starts after the 5 minute pause, not at once.

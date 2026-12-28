@@ -469,29 +469,95 @@ for (const back of [31_000, 60_000, 300_000, 2 * H, 365 * 24 * H])
     );
   });
 
-// The accepted cost of believing a step back (docs/history.md): a slow clock looks like one that was corrected.
-for (const slow of [2 * H, 25 * H])
-  test(`a clock ${slow / H} h slow for 5 minutes costs what was recorded after the time it showed, no more`, () => {
-    for (const samples of [9, 10]) {
+for (const slow of [H / 3, 2 * H, 25 * H])
+  for (const samples of [9, 10, 30])
+    test(`a clock ${slow / 60_000} min slow for ${samples} samples gives the history back when it recovers`, () => {
       const r = busy();
-      const start = r.at();
       r.run(1000);
-      const end = r.at();
+      const before = r.replayed().frames.map((f) => f.t);
       r.tick(-slow);
       r.run(samples);
-      const believed = r.at();
+      if (samples >= 10) assert.ok(r.h.query({ from: r.at() - 60_000 }), 'replay goes on while the clock is slow');
       r.tick(slow);
       r.run(5);
-      const q = r.h.query()!;
-      const times = q.frames.map((f) => f.t);
-      const lost = times.filter((t) => t > believed && t <= end).length === 0;
-      assert.equal(lost, samples === 10, `${samples} samples`);
-      // What is older than the time it showed stays; recording goes on once the clock is right again.
-      if (lost && believed > start) assert.ok(times.filter((t) => t <= believed).length >= 700);
+      const q = r.h.query({ from: before[0] - 30_000 })!;
+      const times = new Set(q.frames.map((f) => f.t));
+      const lost = before.filter((t) => !times.has(t));
+      assert.ok(lost.length <= 1, `${lost.length} of ${before.length} frames lost`);
       assert.equal(q.to, r.at());
       assert.equal(q.frames.at(-1)!.patch![0].metrics!.cpu, r.lastCpu());
+    });
+
+test('a clock that goes slow twice, or recovers in two steps, still gives the history back', () => {
+  for (const steps of [
+    [-2 * H, 2 * H, -2 * H, 2 * H],
+    [-2 * H, -2 * H, 4 * H],
+    [-4 * H, 2 * H, 2 * H],
+  ]) {
+    const r = busy();
+    r.run(1000);
+    const before = r.h.frameCount;
+    for (const step of steps) {
+      r.tick(step);
+      r.run(12);
     }
-  });
+    assert.ok(r.h.frameCount >= before - 2, `${steps.map((s) => s / H)}: ${r.h.frameCount} of ${before} frames`);
+    assert.equal(r.replayed().frames.at(-1)!.patch![0].metrics!.cpu, r.lastCpu());
+  }
+});
+
+test('what a slow clock put aside survives a restart', (t) => {
+  const r = busy();
+  r.run(1000);
+  const before = r.h.frameCount;
+  r.tick(-2 * H);
+  r.run(12);
+  const dir = saved(t, r.h);
+  r.tick(2 * H);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  h.record(snap([ent('a', 0.2)]));
+  assert.ok(h.frameCount >= before, `${h.frameCount} of ${before} frames`);
+});
+
+test('what was recorded with the clock ahead does not come back once time has passed it', () => {
+  const r = busy();
+  r.run(20);
+  r.tick(2 * H);
+  r.run(10);
+  r.tick(-2 * H);
+  r.run(300); // past the wrong stamps, at the normal pace
+  const frames = r.h.frameCount;
+  r.tick(H);
+  r.run(1);
+  assert.equal(r.h.frameCount, frames); // the jump opened a segment; nothing came back
+});
+
+test('a jump forward does not trade more frames for fewer', () => {
+  const r = busy();
+  r.run(20);
+  r.tick(H / 3);
+  r.run(10);
+  r.tick(-H / 3);
+  r.run(40); // 10 to confirm, 30 recorded: more than the 10 stamped ahead
+  const good = r.replayed().frames.map((f) => f.t);
+  r.tick(H);
+  r.run(2);
+  const times = new Set(r.h.query({ from: 0 })!.frames.map((f) => f.t));
+  assert.ok(good.every((t) => times.has(t)));
+});
+
+test('what is put aside counts towards the byte cap', () => {
+  for (const slow of [2 * H, 365 * 24 * H]) {
+    const r = busy({ maxBytes: 60_000, segmentMs: 600_000 });
+    r.run(1000);
+    r.tick(-slow);
+    for (let k = 0; k < 1000; k++) {
+      r.run(1);
+      assert.ok(r.h.byteSize <= 60_000, `bytes ${r.h.byteSize}`);
+    }
+  }
+});
 
 test('repeated short glitches do not add up to a confirmed step back', () => {
   const r = busy();
@@ -522,9 +588,10 @@ test('correcting the clock inside a segment keeps the state and the byte count r
   const q = r.h.query({ from: r.at() })!;
   assert.deepEqual(q.base.entities.map((e) => e.id).sort(), ['a', 'appeared-ahead']);
   const dir = saved(t, r.h);
-  const { segments } = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8')) as {
-    segments: { key: string; frames: string[]; bytes: number }[];
-  };
+  type Seg = { key: string; frames: string[]; bytes: number };
+  const file = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8')) as { segments: Seg[]; aside: Seg[] };
+  assert.equal(file.aside.length, 1);
+  const segments = [...file.segments, ...file.aside]; // what is put aside takes memory too
   const sizes = segments.map((s) => s.key.length + s.frames.join('').length);
   assert.deepEqual(
     segments.map((s) => s.bytes),
@@ -590,6 +657,27 @@ for (const [name, shift] of [
     assert.equal(q?.to, r.at());
     assert.equal(q.frames.at(-1)?.patch?.[0].metrics?.cpu, 11 / 20);
   });
+
+test('a file with a future frame in an earlier segment does not stall the replay', (t) => {
+  const r = busy();
+  r.run(200); // two segments
+  const dir = saved(t, r.h);
+  const file = join(dir, 'history.json');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(data.segments.length, 2);
+  const first = data.segments[0];
+  first.frames[60] = first.frames[60].replace(/\d+/, (n: string) => String(+n + 5 * H));
+  first.end += 5 * H;
+  writeFileSync(file, JSON.stringify(data));
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  r.tick(30_000);
+  h.record(snap([ent('new', 0.7)]));
+  const q = h.query({ from: 0 })!;
+  assert.equal(q.to, r.at());
+  assert.deepEqual(q.frames.at(-1)!.remove, ['a']);
+  assert.ok(q.frames.length > 130, `${q.frames.length} frames`);
+});
 
 test('while everything recorded is in the future there is no replay, so the page shows the live lab', (t) => {
   const r = busy();
