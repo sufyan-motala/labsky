@@ -387,3 +387,21 @@ test('an entity that stops reporting metrics has no metrics field in a replay ba
   assert.ok(a, 'a is in the base');
   assert.equal('metrics' in a, false);
 });
+
+test('one sample with a wrong early clock does not cost the recorded history', () => {
+  for (const back of [60_000, 2 * H, 365 * 24 * H]) {
+    const r = rig({ hours: 24 });
+    const sample = () => r.h.record(snap([ent('a', ((r.at() / 30_000) % 20) / 20)]));
+    for (let i = 0; i < 480; i++) {
+      r.tick(30_000);
+      sample();
+    }
+    const frames = () => r.h.query({ from: r.at() - 5 * H, step: 0 })!.frames.length;
+    const before = frames();
+    r.tick(-back);
+    sample();
+    r.tick(back + 30_000);
+    sample();
+    assert.ok(frames() >= before - 1, `${back} ms back: ${frames()} of ${before} frames left`);
+  }
+});

@@ -381,7 +381,7 @@ const RECENT_EVERY_MS = 60_000; // new library items are rare: ask once a minute
 const PLAYS_EVERY_MS = 300_000;
 const ENDED_ROWS = 25; // history rows to look for ended streams in
 const RETRY_EVERY_MS = 60_000; // after a failed history request
-const localDay = (d = new Date()) =>
+const localDay = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
@@ -395,6 +395,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   const recent = new NewestRows<RecentItem>((r) => String(r.rating_key));
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
+  let playsDay = ''; // the local day `plays` counts
   let seeded = false;
   let seedDue = 0;
   let baselineAt: number | undefined; // when `prev` was first set: from then on, ends are for endedEvents() to print
@@ -425,6 +426,13 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
       // First successful poll: replay the latest finished streams, asked for again later if it fails. Printed at the end,
       // with the baseline: a poll that is cut off below runs this again.
       const wantSeed = !seeded && (!prev || now >= seedDue);
+      const day = localDay(new Date(now));
+      if (day !== playsDay) {
+        // Midnight: the old count is not today's, not even until the next answer.
+        playsDay = day;
+        plays = undefined;
+        playsDue = 0;
+      }
       const wantPlays = now >= playsDue;
       const wantRecent = now - recentAt >= RECENT_EVERY_MS;
       if (wantRecent) recentAt = now;
@@ -440,7 +448,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
           : undefined,
         wantPlays
           ? optional<{ response?: { data?: { recordsFiltered?: number } } }>(
-              api('get_history', `&length=1&after=${localDay()}`),
+              api('get_history', `&length=1&after=${day}`),
             )
           : undefined,
         wantRecent

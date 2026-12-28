@@ -92,6 +92,9 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
         read<KomodoStackItem[]>('ListStacks', {}, signal),
         read<KomodoServerItem[]>('ListServers', {}, signal),
       ]);
+      // Before anything is marked as seen: a poll that fails on a bad row later would repeat old news when it recovers.
+      if ([...stacks, ...servers].some((r) => typeof r?.name !== 'string'))
+        throw new Error('komodo: unexpected response shape');
       // The rest is garnish: if it fails or hangs the bodies still show, and the next poll catches up. Open alerts keep
       // their last answer meanwhile: one failed request must not turn an alerting server green.
       const [updates, alerts, [procs, procUpdates]] = await Promise.all([

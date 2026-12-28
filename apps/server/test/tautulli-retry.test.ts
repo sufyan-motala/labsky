@@ -230,6 +230,30 @@ test('tautulli retry: plays today is asked once a minute for as long as it keeps
   }
 });
 
+const MIDNIGHT = 12 * 60 * MIN; // after T0
+
+test('tautulli retry: plays today starts over at midnight, without waiting for the 5 minutes', async (t) => {
+  const s = await setup(t);
+  assert.equal((await s.pollAt(MIDNIGHT - MIN)).plays, 4);
+  s.data.plays = 0;
+  assert.equal((await s.pollAt(MIDNIGHT + 5 * SEC)).plays, 0);
+  assert.equal(s.hits.plays, 2);
+  await s.pollAt(MIDNIGHT + 4 * MIN);
+  assert.equal(s.hits.plays, 2, 'back to the 5 minute rhythm');
+});
+
+test("tautulli retry: yesterday's plays are not kept as today's while the request fails", async (t) => {
+  const s = await setup(t);
+  await s.pollAt(MIDNIGHT - MIN);
+  s.mode.plays = '500';
+  assert.equal((await s.pollAt(MIDNIGHT + 5 * SEC)).plays, undefined);
+  await s.pollAt(MIDNIGHT + 35 * SEC);
+  assert.equal(s.hits.plays, 2, 'still asked only once a minute');
+  s.mode.plays = 'ok';
+  s.data.plays = 1;
+  assert.equal((await s.pollAt(MIDNIGHT + 70 * SEC)).plays, 1);
+});
+
 // 2. history seed
 
 test('tautulli retry: the seed prints on the first poll with real stop times, then is never asked again', async (t) => {
