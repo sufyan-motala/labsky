@@ -12,7 +12,7 @@ import type { Labels } from './labels.ts';
 import { U } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
-import { carryEmbers } from './universe/afterglow.ts';
+import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
 import { carryOrbits } from './universe/carry.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
@@ -56,6 +56,12 @@ export class FrameLoop {
     this.measure = (p.rig.choice.auto && p.fps === 0) || p.dbg.level === 'verbose';
     this.replay = p.store.recent.filter((e) => e.target || e.actor).slice(-REPLAY);
     p.store.on((c) => {
+      if (c.reset && p.store.replaying) {
+        // Only a replay's rewind resets while replaying. Work not drawn yet is as much in the future as its glow.
+        dropEmbers(p.ctx.uni);
+        this.queued.length = 0;
+        this.replay.length = 0;
+      }
       if (c.topo) this.topoDirty = true;
       if (c.metrics || c.sources || c.edges) this.refreshDirty = true;
       if (!c.reset) for (const e of c.events) if (e.target || e.actor) this.queued.push(e);
