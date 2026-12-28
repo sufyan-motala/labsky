@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
-import { CATCH_UP_ROWS, NewestRows } from '../src/adapters/digest.ts';
+import { CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
 import { RECENT_SEEN_MAX, recentEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
@@ -540,6 +540,30 @@ for (const [name, digest] of [
     assert.deepEqual(said, [digest.replace('45', '2')]);
   });
 }
+
+test('sabnzbd: the first digest comes an hour after the first good poll', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  w.failOther(true);
+  for (let m = 0; m < 90; m += 5) await assert.rejects(w.poll(m * MIN));
+  w.failOther(false);
+  const said: string[] = [];
+  for (let m = 90; m <= 155; m++) {
+    if (m > 100 && m <= 130) w.add(1, m * MIN, MIN);
+    await w.poll(m * MIN);
+    said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+  }
+  assert.deepEqual(said, ['sabnzbd: 30 downloaded in the last hour']);
+});
+
+test('LastHour: rows dated in the future are not counted hour after hour', () => {
+  const hour = new LastHour<{ id: number; t?: number }>(
+    (r) => r.id,
+    (r) => r.t,
+  );
+  const rows = [{ id: 1, t: T0 }, { id: 2, t: T0 + 180 * MIN }, { id: 3 }, { id: 4, t: T0 - 60 * MIN }];
+  assert.deepEqual(hour.add(rows, T0), [rows[0]]);
+  assert.deepEqual(hour.add([], T0 + 60 * MIN), []);
+});
 
 test('sabnzbd: a long page that hangs does not take the poll with it', async (t) => {
   const s = SOURCES.sabnzbd;

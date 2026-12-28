@@ -141,8 +141,8 @@ export function digestText(label: string, parts: [number, string][]): string | n
 }
 
 /**
- * The rows of the last hour, gathered over the polls: more can happen in an hour than one page lists. The digests count
- * these; nothing is missing, as the first digest comes an hour after the start.
+ * The rows of the last hour, gathered over the polls: more can happen in an hour than one page lists. Rows dated in the
+ * future (a clock that runs ahead) are left out, or every digest would count them again until that time has passed.
  */
 export class LastHour<T> {
   private kept = new Map<unknown, T>();
@@ -157,7 +157,10 @@ export class LastHour<T> {
   /** Takes in the rows a poll read (the latest version of a row wins) and returns all of the last hour's. */
   add(rows: T[], now = Date.now()): T[] {
     for (const r of rows) this.kept.set(this.key(r), r);
-    for (const [k, r] of this.kept) if (!((this.at(r) ?? 0) > now - HOUR_MS)) this.kept.delete(k);
+    for (const [k, r] of this.kept) {
+      const t = this.at(r);
+      if (t === undefined || t <= now - HOUR_MS || t > now + 60_000) this.kept.delete(k);
+    }
     return [...this.kept.values()];
   }
 }

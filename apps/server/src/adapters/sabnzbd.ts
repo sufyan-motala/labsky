@@ -115,7 +115,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let seen: Set<string> | undefined;
   let read: number | undefined; // newest completion time read so far
   const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
-  const gate = new HourlyGate();
+  let gate: HourlyGate | undefined; // from the first good poll: the digest needs an hour of them
   const hour = new LastHour<SabHistorySlot>(
     (s) => s.nzo_id,
     (s) => toMs(s.completed, 's'),
@@ -167,6 +167,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
       }
       for (const e of oldestFirst(r.events)) emit?.(e);
       const lastHour = slots && hour.add(slots);
+      gate ??= new HourlyGate();
       if (lastHour && gate.due()) {
         const text = digestText('sabnzbd', [[completedLastHour(lastHour), 'downloaded']]);
         if (text) emit?.(digestEvent('sabnzbd', text, SAB_ID));
