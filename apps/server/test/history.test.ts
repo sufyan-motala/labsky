@@ -469,6 +469,30 @@ for (const back of [31_000, 60_000, 300_000, 2 * H, 365 * 24 * H])
     );
   });
 
+// The accepted cost of believing a step back (docs/history.md): a slow clock looks like one that was corrected.
+for (const slow of [2 * H, 25 * H])
+  test(`a clock ${slow / H} h slow for 5 minutes costs what was recorded after the time it showed, no more`, () => {
+    for (const samples of [9, 10]) {
+      const r = busy();
+      const start = r.at();
+      r.run(1000);
+      const end = r.at();
+      r.tick(-slow);
+      r.run(samples);
+      const believed = r.at();
+      r.tick(slow);
+      r.run(5);
+      const q = r.h.query()!;
+      const times = q.frames.map((f) => f.t);
+      const lost = times.filter((t) => t > believed && t <= end).length === 0;
+      assert.equal(lost, samples === 10, `${samples} samples`);
+      // What is older than the time it showed stays; recording goes on once the clock is right again.
+      if (lost && believed > start) assert.ok(times.filter((t) => t <= believed).length >= 700);
+      assert.equal(q.to, r.at());
+      assert.equal(q.frames.at(-1)!.patch![0].metrics!.cpu, r.lastCpu());
+    }
+  });
+
 test('repeated short glitches do not add up to a confirmed step back', () => {
   const r = busy();
   r.run(500);

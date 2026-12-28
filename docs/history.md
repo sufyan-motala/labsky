@@ -78,3 +78,11 @@ less than that erases nothing (also right after a restart); one that ran ahead a
 stamped in the future plus the pause. Of the log lines that arrive during a pause at most the newest 50 are kept (30 if
 a new segment starts after it, as it does when the new time is believed). A clock that jumps far ahead, however
 briefly, still pushes old segments out of the window.
+
+Two costs of that rule:
+
+- A clock that runs slow for 5 minutes or longer while labsky is recording, and then recovers, loses for good what was
+  recorded after the time it showed: two hours slow costs the last two hours, slower than the window costs the whole
+  ring. A saved `history.json` does not bring it back once it has been written again. From the samples alone this looks
+  the same as a clock that ran ahead and was corrected.
+- After a restart on a file that was saved with the clock ahead, recording starts after the 5 minute pause, not at once.

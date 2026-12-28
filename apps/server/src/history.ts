@@ -252,7 +252,10 @@ export class History {
     this.evict(t);
   }
 
-  /** Forget what is stamped later than `t`: it was recorded while the clock ran ahead. */
+  /**
+   * Forget what is stamped later than `t`: it was recorded while the clock ran ahead. Or the clock is slow now, and this
+   * is lost for good: the two look the same from here (see docs/history.md).
+   */
   private dropAfter(t: number): void {
     this.segments = this.segments.filter((s) => s.t0 <= t);
     for (const s of this.segments) {
