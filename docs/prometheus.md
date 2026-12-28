@@ -198,19 +198,23 @@ interval). Code: `apps/server/src/adapters/prometheus-queries.ts`.
 | `bodies` | `true` | `false` = event-only: nothing is drawn, the rule only prints lines, and its beams and flares land on the `parent` body instead. Use it to make the activity log livelier without adding bodies to the sky. |
 | `step` | none | Print an info line each time the scaled value has moved this far since the last line, at most one a minute per series. Counts and rates (`step: 1`, `step: 25` for a CPU percentage) turn into a running commentary. |
 | `eventText` | `<label>: <prev><unit> → <value><unit>` | Template for step lines. `{prev}`, `{value}`, `{label}`, `{unit}` and the series labels. |
-| `max` | `25` | Series kept per rule, highest value first. Hard cap 100. |
+| `max` | `25` | Series kept per rule: `crit` first, then `warn`, then the rest, highest value first within each. The cap limits what is drawn; a series already seen still reports status changes outside it, and its `step` lines count from the poll it enters. Hard cap 100. |
 | `warnAbove`, `critAbove`, `warnBelow`, `critBelow` | none | Thresholds on the scaled value (inclusive). `crit` beats `warn`. Otherwise the body is `ok`. |
 
 Behaviour:
 
 - **Full picture each poll.** A series that disappears from the result disappears from the sky.
 - **Series identity** is the sorted values of its labels, so a body keeps its place across polls and reloads.
+  Series whose ids would come out the same (cut at 60 characters) get a short hash of all their labels appended.
+  If only labels after the cut change (a new version or pod), the body and its status carry over, provided the old and
+  the new series swap in the same poll and the labels they still share fit no other series; otherwise it is a new body.
 - **A bad rule never blanks the sky.** Invalid rules are skipped at startup with a warning (at most 20 rules). If
   Prometheus rejects one expression at run time, that rule keeps its last bodies and the others carry on. If Prometheus
   is unreachable, the poll fails and the last good picture stays, like every other source.
 - **Events.** Entering `warn` or `crit` prints the detail line at that level, with a flare on the target; returning to
   `ok` prints "<label> back to normal"; `step` adds info lines for real movement. The first poll is only a baseline,
-  so a restart never replays the wall. At most 6 lines per poll, most severe first.
+  so a restart never replays the wall. At most 6 lines per poll, most severe
+  first; series outside a rule's `max` only get the lines that drawn series leave over.
 - **Privacy.** Nothing is hidden for you: label templates print whatever the series labels contain. Keep sensitive
   labels out of `label` and `detail` if the wall is public.
 

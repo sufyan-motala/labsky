@@ -3,6 +3,7 @@
 // /metrics). Each rule is one instant query; every series it returns becomes one entity.
 // Rules come from LABSKY_PROMETHEUS_QUERIES (inline JSON) or LABSKY_PROMETHEUS_QUERIES_FILE (a JSON file). See
 // docs/prometheus.md ("Custom queries"). Read-only like the rest: POST /api/v1/query only.
+import { createHash } from 'node:crypto';
 import type { Category, Entity, Kind, Status } from '@labsky/model';
 import type { NewEvent } from '../store.ts';
 import { QueryError, instantQuery } from './prometheus.ts';
@@ -145,6 +146,8 @@ export function statusFor(rule: QueryRule, v: number): Status {
   return 'ok';
 }
 
+const SEVERITY: Record<Status, number> = { crit: 0, warn: 1, down: 2, unknown: 2, ok: 2 };
+
 /** One rule's series -> entities. Non-numeric values are skipped; ids come from the series' own labels so they are stable. */
 /** An entity plus the labels of the series it came from (templates for event lines need them). */
 export interface Mapped {
@@ -152,25 +155,77 @@ export interface Mapped {
   labels: Record<string, string>;
 }
 
-export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
+/** The id a series gets when no other series slugs alike. */
+function baseId(rule: QueryRule, labels: Record<string, string>): string {
+  const identity = Object.keys(labels)
+    .filter((k) => k !== '__name__')
+    .sort()
+    .map((k) => labels[k])
+    .join('/');
+  return `promq:${rule.name}/${slug(identity)}`;
+}
+
+const labelsOf = (key: string): Record<string, string> => Object.fromEntries(JSON.parse(key));
+
+/**
+ * Of series (label keys) that slug alike, which new one is which vanished one relabelled (a new version or pod)? Labels
+ * whose values all changed say nothing; a pair must agree on every other one, share a real label, and be the only such
+ * pair. Linear, so thousands relabelled at once do not stall the poll.
+ */
+function relabelled(gone: string[], fresh: string[]): [was: string, is: string][] {
+  const values = (keys: string[]) =>
+    new Set(keys.flatMap((k) => Object.entries(labelsOf(k)).map((e) => JSON.stringify(e))));
+  const before = values(gone);
+  const kept = new Set([...values(fresh)].filter((e) => before.has(e)).map((e) => JSON.parse(e)[0] as string));
+  const byKept = (keys: string[]) =>
+    Map.groupBy(keys, (k) => JSON.stringify(Object.entries(labelsOf(k)).filter(([name]) => kept.has(name))));
+  const old = byKept(gone);
+  return [...byKept(fresh)].flatMap(([same, is]): [string, string][] => {
+    const was = old.get(same);
+    const shared = JSON.parse(same).some(([name]: [string]) => name !== '__name__');
+    return shared && was?.length === 1 && is.length === 1 ? [[was[0], is[0]]] : [];
+  });
+}
+
+/**
+ * All of a rule's series, the ones to draw first (see `drawnOf`). `ids` remembers which series (full labels) held which
+ * id last poll; pass the same map every poll. Updated in place.
+ */
+export function mapRuleSeries(rule: QueryRule, series: PromSeries[], ids = new Map<string, string>()): Mapped[] {
   const out: Mapped[] = [];
-  const used = new Set<string>();
-  const rows = series
-    .map((s) => ({ s, v: Number(s.value?.[1]) * rule.scale }))
+  const byKey = new Map(series.map((s) => [JSON.stringify(Object.entries(s.metric ?? {}).sort()), s]));
+  // A series keeps its id while it exists, whoever that slugs alike comes or goes. Ids of series that just vanished stay
+  // taken for this poll, so a newcomer cannot inherit their status. Newcomers go in label order: same result every start.
+  // Exception: a newcomer that is a vanished series relabelled takes over its id.
+  const byBase = (keys: string[]) => Map.groupBy(keys, (k) => baseId(rule, labelsOf(k)));
+  const used = new Set(ids.values());
+  const gone = byBase([...ids.keys()].filter((k) => !byKey.has(k)));
+  const fresh = byBase([...byKey.keys()].filter((k) => !ids.has(k)).sort());
+  for (const [base, keys] of fresh)
+    for (const [was, is] of relabelled(gone.get(base) ?? [], keys)) ids.set(is, ids.get(was) as string);
+  for (const [base, key] of [...fresh].flatMap(([b, keys]) => keys.map((k) => [b, k]))) {
+    if (ids.has(key)) continue;
+    let id = base.replace(/\/$/, '');
+    for (let n = 0; used.has(id); n++) {
+      const hash = createHash('sha256').update(n ? `${key}${n}` : key); // n > 0: another series' own label spells the hash
+      id = `${base}-${hash.digest('hex').slice(0, 10)}`;
+    }
+    used.add(id);
+    ids.set(key, id);
+  }
+  for (const key of ids.keys()) if (!byKey.has(key)) ids.delete(key);
+  const rows = [...byKey]
+    .map(([key, s]) => ({ key, s, v: Number(s.value?.[1]) * rule.scale, id: ids.get(key) as string }))
     .filter((r) => Number.isFinite(r.v))
-    .sort((a, b) => b.v - a.v)
-    .slice(0, rule.max);
-  for (const { s, v } of rows) {
+    // Alerting series first: by value alone, the cap drops exactly the ones a `warnBelow`/`critBelow` rule watches for.
+    // Ties go by labels, never by the order Prometheus answered in.
+    .sort(
+      (a, b) =>
+        SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v || (a.key < b.key ? -1 : 1),
+    );
+  for (const { s, v, id } of rows) {
     const labels = s.metric ?? {};
     const text = fmtValue(v);
-    const identity = Object.keys(labels)
-      .filter((k) => k !== '__name__')
-      .sort()
-      .map((k) => labels[k])
-      .join('/');
-    let id = `promq:${rule.name}/${slug(identity)}`.replace(/\/$/, '');
-    for (let n = 2; used.has(id); n++) id = `promq:${rule.name}/${slug(identity)}-${n}`; // two series that slug alike
-    used.add(id);
     const label = fill(rule.label, labels, text) ?? rule.name;
     const e: Entity = {
       id,
@@ -192,8 +247,17 @@ export function mapRuleSeries(rule: QueryRule, series: PromSeries[]): Mapped[] {
   return out;
 }
 
+/**
+ * The series a rule draws: the first `max`, back in order of value. The order matters: of entities that share a key, the
+ * first one names the merged body, so it must not change because another one starts alerting.
+ */
+function drawnOf(rule: QueryRule, all: Mapped[]): Mapped[] {
+  const value = (m: Mapped) => m.entity.metrics?.[rule.metric] ?? 0;
+  return all.slice(0, rule.max).sort((a, b) => value(b) - value(a));
+}
+
 export const mapRule = (rule: QueryRule, series: PromSeries[]): Entity[] =>
-  mapRuleSeries(rule, series).map((m) => m.entity);
+  drawnOf(rule, mapRuleSeries(rule, series)).map((m) => m.entity);
 
 /** What the adapter remembers per entity between polls, to word transitions and judge "moved far enough". */
 export interface SeriesState {
@@ -261,6 +325,7 @@ export function createQueriesAdapter(opts: {
   const now = opts.now ?? Date.now;
   const lastGood = new Map<string, Mapped[]>(); // per rule: a rejected query keeps its previous bodies
   const state = new Map<string, Map<string, SeriesState>>(); // per rule, per entity
+  const ids = new Map(opts.rules.map((r) => [r.name, new Map<string, string>()])); // per rule, per series
   let primed = false; // the first poll is a baseline: no lines
   let emit: ((e: NewEvent) => void) | null = null;
 
@@ -269,16 +334,35 @@ export function createQueriesAdapter(opts: {
     let rejected = 0;
     const entities: Entity[] = [];
     const lines: NewEvent[] = [];
+    const behind: NewEvent[] = []; // lines of series the cap keeps out of the sky
     for (let i = 0; i < settled.length; i++) {
       const rule = opts.rules[i];
       const r = settled[i];
       if (r.status === 'fulfilled') {
-        const items = mapRuleSeries(rule, r.value);
-        lastGood.set(rule.name, items);
+        const all = mapRuleSeries(rule, r.value, ids.get(rule.name));
+        const items = drawnOf(rule, all);
         const st = state.get(rule.name) ?? new Map<string, SeriesState>();
         state.set(rule.name, st);
+        // Entering the cap is a new baseline for `step`: how far the value moved while out of sight is old news.
+        const drawn = new Set(lastGood.get(rule.name)?.map((m) => m.entity.id));
+        for (const { entity: e } of items) {
+          const prev = st.get(e.id);
+          if (prev && !drawn.has(e.id)) Object.assign(prev, { emitted: e.metrics?.[rule.metric] ?? 0, at: now() });
+        }
+        lastGood.set(rule.name, items);
+        // The cap limits what is drawn, not what is remembered: forgetting a series the cap swapped out would report it
+        // again each time it came back. Outside the cap only a change of status is news.
+        const heard = all
+          .slice(rule.max)
+          .filter(
+            (m) =>
+              !primed ||
+              (st.get(m.entity.id)?.status !== m.entity.status && (st.has(m.entity.id) || m.entity.status === 'ok')),
+          );
         lines.push(...ruleEvents(rule, st, items, now(), primed));
-        for (const id of st.keys()) if (!items.some((m) => m.entity.id === id)) st.delete(id); // series that vanished
+        behind.push(...ruleEvents(rule, st, heard, now(), primed));
+        const present = new Set(all.map((m) => m.entity.id));
+        for (const id of st.keys()) if (!present.has(id)) st.delete(id); // series that vanished
       } else if (r.reason instanceof QueryError)
         rejected++; // this rule sits the poll out; its last bodies stay
       else throw r.reason; // unreachable / timed out: the poller keeps the last good picture
@@ -286,10 +370,11 @@ export function createQueriesAdapter(opts: {
     }
     if (rejected === opts.rules.length) throw new Error('prometheus-queries: every query was rejected');
     primed = true;
-    // Most severe first; at most MAX_LINES per poll so one bad moment cannot flood the terminal.
+    // At most MAX_LINES per poll so one bad moment cannot flood the terminal. Drawn bodies go first, most severe first;
+    // undrawn series only fill what is left: a crowd behind one rule's cap must not use up another rule's line.
     const rank = { crit: 0, warn: 1, info: 2 } as const;
-    lines.sort((a, b) => rank[a.level ?? 'info'] - rank[b.level ?? 'info']);
-    for (const e of lines.slice(0, MAX_LINES)) emit?.(e);
+    const bySeverity = (a: NewEvent, b: NewEvent) => rank[a.level ?? 'info'] - rank[b.level ?? 'info'];
+    for (const e of [...lines.sort(bySeverity), ...behind.sort(bySeverity)].slice(0, MAX_LINES)) emit?.(e);
     return { entities };
   }
 

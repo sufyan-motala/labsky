@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+  STEP_GAP_MS,
   type SeriesState,
   createQueriesAdapter,
   fmtValue,
@@ -243,4 +244,325 @@ test('adapter: event-only rules draw nothing but print lines; first poll is sile
   } finally {
     srv.close();
   }
+});
+
+test('mapRule: the max cap never drops a series that breaches a threshold', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'batt', query: 'q', max: 3, warnBelow: 30, critBelow: 10 }]), quiet);
+  const series = ['90', '80', '70', '20', '3'].map((v, i) => ser({ sensor: `s${i}` }, v));
+  assert.deepEqual(
+    mapRule(r, series).map((e) => [e.id, e.status]),
+    [
+      ['promq:batt/s0', 'ok'],
+      ['promq:batt/s3', 'warn'],
+      ['promq:batt/s4', 'crit'],
+    ],
+  );
+});
+
+/** Poll a one-rule adapter over scripted results (one `[sensor, value]` list per poll); returns each poll's ids and lines. */
+const pollScript = (rule: object, polls: [string, string][][], now?: () => number) =>
+  pollRules(
+    [{ name: 'batt', query: 'q', ...rule }],
+    polls.map((p) => ({ q: p.map(([sensor, v]) => ser({ sensor }, v)) })),
+    now,
+  );
+
+/** The same for several rules: each poll maps a rule's query to the series it answers with. */
+async function pollRules(rules: object[], polls: Record<string, ReturnType<typeof ser>[]>[], now?: () => number) {
+  let at = 0;
+  const srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const result = polls[at][new URLSearchParams(body).get('query') ?? ''];
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const a = createQueriesAdapter({
+      url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
+      intervalMs: 1,
+      rules: parseRules(JSON.stringify(rules), quiet),
+      now,
+    });
+    let lines: string[] = [];
+    a.start?.((e) => lines.push(e.text));
+    const out: { ids: string[]; lines: string[] }[] = [];
+    for (; at < polls.length; at++) {
+      lines = [];
+      const { entities } = await a.poll(AbortSignal.timeout(2000));
+      out.push({ ids: entities.map((e) => e.id), lines });
+    }
+    return out;
+  } finally {
+    srv.close();
+  }
+}
+
+test('adapter: alerting series trading places at the cap are not reported again', async () => {
+  const a: [string, string][] = [
+    ['a', '21'],
+    ['b', '20'],
+  ];
+  const b: [string, string][] = [
+    ['a', '20'],
+    ['b', '21'],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30 }, [a, b, a, b]);
+  // Both were already low at the baseline: neither is news, however often the cap swaps them.
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], [], []],
+  );
+});
+
+test('adapter: a series that starts breaching behind the cap is reported once', async () => {
+  const before: [string, string][] = [
+    ['a', '21'],
+    ['b', '90'],
+  ];
+  const a: [string, string][] = [
+    ['a', '21'],
+    ['b', '20'],
+  ];
+  const b: [string, string][] = [
+    ['a', '20'],
+    ['b', '21'],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30 }, [before, a, b, a, b]);
+  assert.deepEqual(
+    out.flatMap((p) => p.lines),
+    ['batt: 20'],
+  );
+});
+
+test('adapter: a reported series that recovers and falls outside the cap still says so', async () => {
+  const out = await pollScript({ max: 1, warnBelow: 30, label: '{sensor}' }, [
+    [
+      ['a', '90'],
+      ['b', '80'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '20'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '80'],
+    ],
+    [
+      ['a', '90'],
+      ['b', '20'],
+    ],
+  ]);
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], ['b: 20'], ['b back to normal'], ['b: 20']],
+  );
+});
+
+test('adapter: a series first seen behind the cap after the baseline reports its breach and recovery', async () => {
+  const at = (b: string): [string, string][] => [
+    ['a', '29'],
+    ['b', b],
+  ];
+  const out = await pollScript({ max: 1, warnBelow: 30, label: '{sensor}' }, [
+    [['a', '29']],
+    at('90'),
+    at('20'),
+    at('90'),
+    at('20'),
+  ]);
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], ['b: 20'], ['b back to normal'], ['b: 20']],
+  );
+});
+
+test('mapRule: equal values at the cap do not depend on the order Prometheus returns them in', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'batt', query: 'q', max: 2, warnBelow: 30 }]), quiet);
+  const series = ['a', 'b', 'c'].map((sensor) => ser({ sensor }, '0'));
+  assert.deepEqual(mapRule(r, series), mapRule(r, [...series].reverse()));
+});
+
+const LONG = 'x'.repeat(60); // ids keep 60 characters of the labels, so everything after this is cut off
+
+test('adapter: series that slug alike keep their ids and names when one starts and stops alerting', async () => {
+  const at = (b: string): [string, string][] => [
+    [`${LONG}a`, '90'],
+    [`${LONG}b`, b],
+  ];
+  const out = await pollScript({ warnBelow: 30, label: '{sensor}' }, [at('80'), at('20'), at('80')]);
+  const [a, b] = out[0].ids;
+  assert.equal(a, `promq:batt/${LONG}`);
+  assert.match(b, new RegExp(`^promq:batt/${LONG}-[0-9a-f]{10}$`));
+  assert.deepEqual(out, [
+    { ids: [a, b], lines: [] },
+    { ids: [a, b], lines: [`${LONG}b: 20`] },
+    { ids: [a, b], lines: [`${LONG}b back to normal`] },
+  ]);
+});
+
+test('adapter: a series keeps its id and stays quiet when one that slugs alike vanishes and returns', async () => {
+  const a: [string, string] = [`${LONG}a`, '10'];
+  const b: [string, string] = [`${LONG}b`, '90'];
+  const out = await pollScript({ warnAbove: 80, label: '{sensor}' }, [[a, b], [b], [a, b], [b, a]]);
+  const [idB, idA] = out[0].ids;
+  assert.notEqual(idA, idB);
+  assert.deepEqual(out, [
+    { ids: [idB, idA], lines: [] },
+    { ids: [idB], lines: [] },
+    { ids: [idB, idA], lines: [] },
+    { ids: [idB, idA], lines: [] },
+  ]);
+});
+
+test('adapter: a newcomer that slugs like a series that just vanished does not inherit its status', async () => {
+  const out = await pollScript({ warnAbove: 80, label: '{sensor}' }, [[[`${LONG}a`, '90']], [[`${LONG}b`, '10']]]);
+  assert.deepEqual(out[1].lines, []);
+  assert.notEqual(out[1].ids[0], out[0].ids[0]);
+});
+
+test('adapter: a series relabelled past the cut keeps its id and does not repeat its warning', async () => {
+  const at = (version: string, v = '90') => ({ q: [ser({ instance: LONG, version }, v)] });
+  const out = await pollRules(
+    [{ name: 'r', query: 'q', warnAbove: 80, label: '{version}' }],
+    [at('1', '10'), at('1'), at('2'), at('3'), at('4', '10')],
+  );
+  const ids = [`promq:r/${LONG}`];
+  assert.deepEqual(out, [
+    { ids, lines: [] },
+    { ids, lines: ['1: 90'] },
+    { ids, lines: [] },
+    { ids, lines: [] },
+    { ids, lines: ['4 back to normal'] },
+  ]);
+});
+
+test('adapter: relabelling one of two that slug alike leaves both ids alone; two at once are newcomers', async () => {
+  const at = (...pods: string[]) => ({ q: pods.map((pod, i) => ser({ instance: LONG, pod }, String(90 - i))) });
+  const out = await pollRules([{ name: 'r', query: 'q' }], [at('a', 'b'), at('a', 'c'), at('d', 'e')]);
+  assert.deepEqual(out[1].ids, out[0].ids);
+  assert.equal(new Set([...out[0].ids, ...out[2].ids]).size, 4);
+});
+
+test('adapter: several series relabelled in one poll keep their ids when their other labels tell them apart', async () => {
+  // Values swap order between polls, so pairing by position would swap the two.
+  const at = (version: string, a: string, b: string) => ({
+    q: [
+      ser({ instance: LONG, volume: 'a', version, tag: `v${version}` }, a),
+      ser({ instance: LONG, volume: 'b', version, tag: `v${version}` }, b),
+    ],
+  });
+  const out = await pollRules(
+    [{ name: 'r', query: 'q', warnAbove: 80, label: '{volume}' }],
+    [at('1', '10', '20'), at('1', '90', '95'), at('2', '95', '90'), at('3', '10', '90')],
+  );
+  const [b, a] = out[0].ids;
+  assert.deepEqual(out, [
+    { ids: [b, a], lines: [] },
+    { ids: [b, a], lines: ['b: 95', 'a: 90'] },
+    { ids: [a, b], lines: [] },
+    { ids: [b, a], lines: ['a back to normal'] },
+  ]);
+});
+
+test('adapter: a series that starts alerting does not take over the body it shares a key with', async () => {
+  const at = (b: string) => ({ q: [ser({ host: 'h1', s: 'a' }, '90'), ser({ host: 'h1', s: 'b' }, b)] });
+  for (const max of [2, 25]) {
+    const out = await pollRules(
+      [{ name: 'k', query: 'q', keys: ['host:{host}'], warnBelow: 30, max }],
+      [at('80'), at('20'), at('80')],
+    );
+    // The first entity is the one stitching keeps as the primary.
+    for (const p of out) assert.deepEqual(p.ids, ['promq:k/h1-a', 'promq:k/h1-b']);
+  }
+});
+
+test('adapter: undrawn series of one rule do not use up the line of a drawn series of another', async () => {
+  const at = (v: string) => ({
+    a: Array.from({ length: 40 }, (_, i) => ser({ i: String(i) }, v)),
+    z: [ser({ i: 'z' }, v)],
+  });
+  const out = await pollRules(
+    [
+      { name: 'a', query: 'a', max: 3, critAbove: 90, label: 'a{i}' },
+      { name: 'z', query: 'z', critAbove: 90 },
+    ],
+    [at('1'), at('95')],
+  );
+  assert.equal(out[1].lines.length, 6);
+  assert.equal(out[1].lines[3], 'z: 95');
+});
+
+test('adapter: drawn lines of any level go before more severe undrawn ones', async () => {
+  let t = 0;
+  const now = () => (t += STEP_GAP_MS);
+  const at = (a: string, warn: string, step: string) => ({
+    a: Array.from({ length: 40 }, (_, i) => ser({ i: String(i) }, a)),
+    w: [ser({ i: 'w' }, warn)],
+    s: [ser({ i: 's' }, step)],
+  });
+  const out = await pollRules(
+    [
+      { name: 'a', query: 'a', max: 3, critAbove: 90, label: 'a{i}' },
+      { name: 'w', query: 'w', warnAbove: 50 },
+      { name: 's', query: 's', step: 5 },
+    ],
+    [at('1', '10', '10'), at('95', '60', '20'), at('1', '60', '20'), at('95', '10', '20')],
+    now,
+  );
+  // Three drawn crit lines, then the other rules' drawn lines; undrawn crit series get only the lines left over.
+  assert.equal(out[1].lines.length, 6);
+  assert.deepEqual(out[1].lines.slice(3, 5), ['w: 60', 's: 10 → 20']);
+  assert.match(out[1].lines[5], /^a\d+: 95$/);
+  assert.equal(out[3].lines.length, 6);
+  assert.equal(out[3].lines[3], 'w back to normal');
+});
+
+test('adapter: a series entering the cap starts a new step baseline', async () => {
+  let t = 0;
+  const now = () => (t += STEP_GAP_MS);
+  const at = (a: string, b: string): [string, string][] => [
+    ['a', a],
+    ['b', b],
+  ];
+  const out = await pollScript(
+    { max: 1, step: 5, label: '{sensor}' },
+    [at('50', '1'), at('50', '60'), at('50', '70')],
+    now,
+  );
+  // b's move from 1 to 60 happened behind the cap; from then on it is drawn and its moves are news.
+  assert.deepEqual(
+    out.map((p) => p.lines),
+    [[], [], ['b: 60 → 70']],
+  );
+});
+
+test('mapRule: a suffix never collides with a series whose own label ends in it', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
+  const es = mapRule(
+    r,
+    ['A B', 'a b', 'a-b', 'a-b-2'].map((i) => ser({ i }, '1')),
+  );
+  assert.equal(new Set(es.map((e) => e.id)).size, 4);
+});
+
+test('mapRuleSeries: thousands of series that slug alike map without stalling the server', () => {
+  const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
+  const series = Array.from({ length: 6000 }, (_, i) => ser({ i: `${LONG}${i}` }, String(i)));
+  const t0 = performance.now();
+  const held = new Map<string, string>();
+  const ids = new Set(mapRuleSeries(r, series, held).map((m) => m.entity.id));
+  mapRuleSeries(
+    r,
+    series.map((s) => ser({ ...s.metric, version: '2' }, '1')),
+    held,
+  ); // and all relabelled at once
+  const ms = performance.now() - t0;
+  assert.equal(ids.size, 6000);
+  assert.ok(ms < 2000, `took ${Math.round(ms)} ms`); // tens of ms; probing every suffix from 2 took many seconds
 });
