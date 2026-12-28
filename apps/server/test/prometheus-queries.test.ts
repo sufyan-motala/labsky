@@ -196,16 +196,16 @@ test('adapter: queries each rule, a rejected rule keeps its last bodies, unreach
     );
     const a = createQueriesAdapter({
       url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
-      intervalMs: 1,
+      intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
       rules,
     });
-    const first = await a.poll(AbortSignal.timeout(2000));
+    const first = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(first.entities.length, 2);
     mode = 'reject';
-    const second = await a.poll(AbortSignal.timeout(2000));
+    const second = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(second.entities.length, 2); // bad rule's last bodies kept
     mode = 'down';
-    await assert.rejects(a.poll(AbortSignal.timeout(2000)), /prometheus/);
+    await assert.rejects(a.poll(AbortSignal.timeout(30_000)), /prometheus/);
   } finally {
     srv.close();
   }
@@ -228,18 +228,18 @@ test('adapter: event-only rules draw nothing but print lines; first poll is sile
     let clock = 0;
     const a = createQueriesAdapter({
       url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
-      intervalMs: 1,
+      intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
       rules,
       now: () => clock,
     });
     const lines: string[] = [];
     a.start?.((e) => lines.push(e.text));
-    const first = await a.poll(AbortSignal.timeout(2000));
+    const first = await a.poll(AbortSignal.timeout(30_000));
     assert.deepEqual(first.entities, []); // event-only: no bodies
     assert.equal(lines.length, 0); // baseline
     val = '50';
     clock = 120_000;
-    await a.poll(AbortSignal.timeout(2000));
+    await a.poll(AbortSignal.timeout(30_000));
     assert.equal(lines.length, 6); // 10 series moved, capped at 6 lines
   } finally {
     srv.close();
@@ -284,7 +284,7 @@ async function pollRules(rules: object[], polls: Record<string, ReturnType<typeo
   try {
     const a = createQueriesAdapter({
       url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
-      intervalMs: 1,
+      intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
       rules: parseRules(JSON.stringify(rules), quiet),
       now,
     });
@@ -293,7 +293,7 @@ async function pollRules(rules: object[], polls: Record<string, ReturnType<typeo
     const out: { ids: string[]; lines: string[] }[] = [];
     for (; at < polls.length; at++) {
       lines = [];
-      const { entities } = await a.poll(AbortSignal.timeout(2000));
+      const { entities } = await a.poll(AbortSignal.timeout(30_000));
       out.push({ ids: entities.map((e) => e.id), lines });
     }
     return out;
@@ -554,7 +554,7 @@ test('mapRule: a suffix never collides with a series whose own label ends in it'
 test('mapRuleSeries: thousands of series that slug alike map without stalling the server', () => {
   const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
   const series = Array.from({ length: 6000 }, (_, i) => ser({ i: `${LONG}${i}` }, String(i)));
-  const t0 = performance.now();
+  const t0 = process.threadCpuUsage(); // CPU time: waiting for a core is not a stall of ours
   const held = new Map<string, string>();
   const ids = new Set(mapRuleSeries(r, series, held).map((m) => m.entity.id));
   mapRuleSeries(
@@ -562,7 +562,8 @@ test('mapRuleSeries: thousands of series that slug alike map without stalling th
     series.map((s) => ser({ ...s.metric, version: '2' }, '1')),
     held,
   ); // and all relabelled at once
-  const ms = performance.now() - t0;
+  const used = process.threadCpuUsage(t0);
+  const ms = (used.user + used.system) / 1000;
   assert.equal(ids.size, 6000);
   assert.ok(ms < 2000, `took ${Math.round(ms)} ms`); // tens of ms; probing every suffix from 2 took many seconds
 });

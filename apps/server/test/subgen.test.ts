@@ -36,12 +36,12 @@ test('subgen: adapter polls /status; HTTP failure throws without the URL', async
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
   try {
-    const a = subgenAdapter({ url, showNames: false, intervalMs: 1 });
-    const r = await a.poll(AbortSignal.timeout(2000));
+    const a = subgenAdapter({ url, showNames: false, intervalMs: 15_000 });
+    const r = await a.poll(AbortSignal.timeout(30_000));
     assert.equal(r.entities[0].id, 'subgen:subgen');
     code = 503;
     await assert.rejects(
-      a.poll(AbortSignal.timeout(2000)),
+      a.poll(AbortSignal.timeout(30_000)),
       (e: Error) => /503/.test(e.message) && !e.message.includes('127.0.0.1'),
     );
   } finally {

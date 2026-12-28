@@ -37,12 +37,12 @@ async function setup(t: { after(fn: () => void): void; mock: { method: typeof te
   let now = 1_000_000;
   const adapter = createPrometheusAdapter({
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    intervalMs: 1000,
+    intervalMs: 15_000,
     now: () => now,
   });
   const lines: string[] = [];
   adapter.start?.((e) => lines.push(e.text));
-  const poll = async () => (await adapter.poll(AbortSignal.timeout(5000))).entities;
+  const poll = async () => (await adapter.poll(AbortSignal.timeout(30_000))).entities;
   const kinds = async () => new Set((await poll()).map((e) => e.kind));
   return { failing, kinds, poll, lines, warn, advance: (ms: number) => (now += ms) };
 }

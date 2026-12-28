@@ -39,7 +39,7 @@ async function fakeProm(): Promise<{
   return { port: (server.address() as AddressInfo).port, seen, server };
 }
 
-const signal = () => AbortSignal.timeout(2000);
+const signal = () => AbortSignal.timeout(30_000);
 
 test('prometheus: user:pass@ in the URL becomes basic auth (percent-escapes decoded)', async () => {
   const { port, seen, server } = await fakeProm();

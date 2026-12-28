@@ -78,7 +78,7 @@ const cfg = (url: string, extra = {}) => ({
   password: '',
   apiKey: '',
   showNames: false,
-  intervalMs: 1,
+  intervalMs: 15_000, // no hang here: keep a slow machine inside the optional deadline
   ...extra,
 });
 
@@ -94,12 +94,12 @@ test('wireguard: adapter uses Basic on /api/client, never leaks creds in errors'
   });
   try {
     const ok = wireguardAdapter(cfg(s.url, { user: 'u', password: 'p' }));
-    const r = await ok.poll(AbortSignal.timeout(2000));
+    const r = await ok.poll(AbortSignal.timeout(30_000));
     assert.equal(r.entities[0].metrics?.peers, 3);
     assert.match(seen[0], /^\/api\/client Basic /);
     const bad = wireguardAdapter(cfg(s.url, { user: 'u', password: 'wrong-secret' }));
     await assert.rejects(
-      bad.poll(AbortSignal.timeout(2000)),
+      bad.poll(AbortSignal.timeout(30_000)),
       (e: Error) => /401/.test(e.message) && !/wrong-secret|127\.0\.0\.1/.test(e.message),
     );
   } finally {
@@ -118,11 +118,11 @@ test('wireguard: adapter without user falls back to /metrics/json with optional 
     const events: NewEvent[] = [];
     const a = wireguardAdapter(cfg(s.url, { apiKey: 'k', showNames: true }));
     a.start?.((e) => events.push(e));
-    await a.poll(AbortSignal.timeout(2000));
+    await a.poll(AbortSignal.timeout(30_000));
     assert.equal(seen[0], '/metrics/json Bearer k');
     body = { ...body, clients: [body.clients[0], { ...body.clients[1], latestHandshakeAt: new Date().toISOString() }] };
     body.clients[0].latestHandshakeAt = new Date().toISOString();
-    await a.poll(AbortSignal.timeout(2000));
+    await a.poll(AbortSignal.timeout(30_000));
     // phone: old handshake (2026-01-01) -> now: connected; laptop: never -> connected
     assert.deepEqual(events.map((e) => e.text).sort(), ['example-laptop connected', 'example-phone connected']);
   } finally {

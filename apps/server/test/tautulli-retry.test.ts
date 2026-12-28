@@ -1,6 +1,7 @@
 // Retry rules of the Tautulli adapter's optional requests (history seed, plays today, recently added).
-// Only Date is mocked: the "ask again in a minute / in five minutes" clock is moved by hand, while real timers keep
-// driving the local http server and the short (500 ms at intervalMs 1) deadline that ends a hanging request.
+// Date is mocked: the "ask again in a minute / in five minutes" clock is moved by hand. The local http server is real.
+// The short (500 ms at intervalMs 1) deadline that ends a hanging request is gated (see gateDeadline), except in the
+// one test that times it.
 import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
@@ -44,7 +45,61 @@ const session = (key: string, title: string) => ({
   friendly_name: 'Viewer',
 });
 
-async function setup(t: TestContext, intervalMs = 1) {
+/**
+ * Replaces the 500 ms optional deadline (intervalMs 1) with one that fires on a condition, not on a clock: every
+ * answered request has been read to the end and every hanging one has reached the server. A loaded machine can then
+ * never cut off a healthy answer, or a hanging request before the server counted it.
+ */
+function gateDeadline(t: TestContext, hangs: (url: string) => boolean) {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+  const realFetch = globalThis.fetch;
+  const deadlines: AbortController[] = [];
+  let reading = 0;
+  let sent = 0;
+  let received = 0;
+  const check = () =>
+    setImmediate(() => {
+      if (reading || !sent || received < sent) return;
+      sent = received = 0;
+      for (const d of deadlines.splice(0)) d.abort(new DOMException('optional deadline', 'TimeoutError'));
+    });
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    if (ms !== 500) return realTimeout(ms);
+    const c = new AbortController();
+    deadlines.push(c);
+    return c.signal;
+  });
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (hangs(url)) {
+      sent++;
+      return realFetch(url, init);
+    }
+    reading++;
+    try {
+      const res = await realFetch(url, init);
+      return new Response(await res.arrayBuffer(), res);
+    } finally {
+      reading--;
+      check();
+    }
+  });
+  return {
+    hungArrived() {
+      received++;
+      check();
+    },
+  };
+}
+
+const kindOf = (q: URLSearchParams): Kind | undefined => {
+  const cmd = q.get('cmd');
+  if (cmd === 'get_activity') return 'activity';
+  if (cmd === 'get_recently_added') return 'recent';
+  if (cmd === 'get_history') return q.has('after') ? 'plays' : 'seed';
+  return undefined;
+};
+
+async function setup(t: TestContext, intervalMs = 1, realDeadline = false) {
   t.mock.timers.enable({ apis: ['Date'], now: T0 });
   const mode: Record<Kind, Mode> = { activity: 'ok', seed: 'ok', plays: 'ok', recent: 'ok' };
   const hits: Record<Kind, number> = { activity: 0, seed: 0, plays: 0, recent: 0 };
@@ -55,18 +110,22 @@ async function setup(t: TestContext, intervalMs = 1) {
     recent: [{ rating_key: '1', media_type: 'movie', title: 'Item 1' }] as object[],
   };
   const arrived = new EventEmitter();
+  // Tests with a long deadline, and the one that times the real 500 ms, keep the runtime's timer.
+  const gate =
+    intervalMs === 1 && !realDeadline
+      ? gateDeadline(t, (url) => {
+          const kind = kindOf(new URL(url).searchParams);
+          return kind !== undefined && mode[kind] === 'hang';
+        })
+      : undefined;
   const srv = http.createServer((req, res) => {
     const q = new URL(req.url ?? '', 'http://x').searchParams;
-    const cmd = q.get('cmd');
-    let kind: Kind;
-    if (cmd === 'get_activity') kind = 'activity';
-    else if (cmd === 'get_recently_added') kind = 'recent';
-    else if (cmd === 'get_history') kind = q.has('after') ? 'plays' : 'seed';
-    else return res.writeHead(404).end();
+    const kind = kindOf(q);
+    if (!kind) return res.writeHead(404).end();
     hits[kind]++;
     arrived.emit(kind);
     const m = mode[kind];
-    if (m === 'hang') return; // never answered; closed with the server
+    if (m === 'hang') return gate?.hungArrived(); // never answered; closed with the server
     if (m === '500') return res.writeHead(500).end('{}');
     const body =
       typeof m === 'object'
@@ -341,7 +400,7 @@ for (const [name, failure] of FAILURES) {
 }
 
 test('tautulli retry: all three optional requests hanging still returns activity at the optional deadline', async (t) => {
-  const s = await setup(t);
+  const s = await setup(t, 1, true);
   s.data.sessions = [session('1', 'Title Live')];
   Object.assign(s.mode, { seed: 'hang', plays: 'hang', recent: 'hang' });
   const started = performance.now(); // not mocked
