@@ -90,13 +90,19 @@ test('a replay that falls back to the live stream still saves embers', async () 
   assert.match(saved.get(EMBER_KEY) ?? '', /svc/);
 });
 
+/** What a frame does with the store's changes, late enough for a pending rebuild and the first-snapshot beams. */
+function frame(loop: InstanceType<typeof FrameLoop>): void {
+  loop.clock = 10;
+  (loop as unknown as { syncData(now: number): void }).syncData(performance.now() + 10_000);
+}
+
 /** A frame loop over a replay whose agent has just worked on `svc`. */
 async function rig() {
   saved.clear();
   const store = new Store();
   const clock = { now: 0, tick: () => {} };
   await replaying(store, true, clock);
-  const ctx = { uni: show(store) };
+  const ctx = { uni: show(store), backdrop: { setWan() {} } };
   const loop = new FrameLoop({
     store,
     ctx,
@@ -184,5 +190,38 @@ test('a scene that loaded before the replay history arrived drops the live ember
     fps: 0,
   } as unknown as LoopParts);
   await replaying(store, true);
+  assert.equal(ctx.uni.bodies[ctx.uni.byId.get('svc')!].ember, 0);
+});
+
+test('work of the last pass still waiting to be drawn (hidden tab) is not drawn in the next one', async () => {
+  const { store, loop, ember, nextPass } = await rig();
+  frame(loop); // the first-snapshot beams are out of the way
+  assert.equal(loop.replay.length, 0);
+  store.applyDelta({ rev: 0, events: [{ ...work, id: 2 }] });
+  nextPass();
+  frame(loop);
+  assert.equal(ember(), 0);
+  store.applyDelta({ rev: 0, events: [{ ...work, id: 3 }] });
+  frame(loop);
+  assert.ok(ember()! > 0, 'the work of this pass does glow');
+});
+
+test('live events waiting to open the scene are not drawn once the replay starts', async () => {
+  saved.clear();
+  const store = new Store();
+  store.applySnapshot(snapshot([work]));
+  const ctx = { uni: new Universe(store, QUALITY), backdrop: { setWan() {} } };
+  const loop = new FrameLoop({
+    store,
+    ctx,
+    scene: new Scene(),
+    rig: { tier: 0, choice: { auto: false }, applyDust() {} },
+    dir: { rebind() {} },
+    dbg: { level: 'off' },
+    fps: 0,
+  } as unknown as LoopParts);
+  assert.equal(loop.replay.length, 1);
+  await replaying(store, true);
+  frame(loop);
   assert.equal(ctx.uni.bodies[ctx.uni.byId.get('svc')!].ember, 0);
 });

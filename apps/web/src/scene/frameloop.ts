@@ -56,7 +56,12 @@ export class FrameLoop {
     this.measure = (p.rig.choice.auto && p.fps === 0) || p.dbg.level === 'verbose';
     this.replay = p.store.recent.filter((e) => e.target || e.actor).slice(-REPLAY);
     p.store.on((c) => {
-      if (c.reset && p.store.replaying) dropEmbers(p.ctx.uni); // only a replay's rewind resets while replaying
+      if (c.reset && p.store.replaying) {
+        // Only a replay's rewind resets while replaying. Work not drawn yet is as much in the future as its glow.
+        dropEmbers(p.ctx.uni);
+        this.queued.length = 0;
+        this.replay.length = 0;
+      }
       if (c.topo) this.topoDirty = true;
       if (c.metrics || c.sources || c.edges) this.refreshDirty = true;
       if (!c.reset) for (const e of c.events) if (e.target || e.actor) this.queued.push(e);
