@@ -597,6 +597,24 @@ test('log lines from before a clock went slow are kept when more was recorded wh
   assert.deepEqual(lines(r.h).sort(), ['before', ...during].sort());
 });
 
+test('one change on a slow clock does not cost a quiet lab its hours of history', () => {
+  const r = rig({ hours: 24, segmentMs: H });
+  const sample = (samples: number, cpu = 0.1) => {
+    for (let k = 0; k < samples; k++) {
+      r.tick(30_000);
+      r.h.record(snap([ent('a', cpu)]));
+    }
+  };
+  sample(960); // 8 h in which nothing changes: hardly any frames, but all of it recorded
+  const t0 = r.at();
+  r.step(-2 * H);
+  sample(29);
+  sample(1, 0.9);
+  r.step(2 * H);
+  sample(1, 0.9);
+  assert.equal(r.h.query({ from: t0 - H / 2 })!.from, t0 - H / 2);
+});
+
 test('what a slow clock put aside survives a restart', (t) => {
   const r = busy();
   r.run(1000);
@@ -657,6 +675,20 @@ test('a jump forward does not trade more frames for fewer', () => {
   r.run(10);
   r.step(-H / 3);
   r.run(40); // 10 to confirm, 30 recorded: more than the 10 stamped ahead
+  const good = r.replayed().frames.map((f) => f.t);
+  r.step(H);
+  r.run(2);
+  const times = new Set(r.h.query({ from: 0 })!.frames.map((f) => f.t));
+  assert.ok(good.every((t) => times.has(t)));
+});
+
+test('time a clock jumped over does not count as recorded', () => {
+  const r = busy();
+  r.run(20);
+  r.step(H / 2);
+  r.run(10); // same segment as the 20 before: it now spans half an hour in which nothing was recorded
+  r.step(-H / 2);
+  r.run(40); // ends short of the times set aside
   const good = r.replayed().frames.map((f) => f.t);
   r.step(H);
   r.run(2);

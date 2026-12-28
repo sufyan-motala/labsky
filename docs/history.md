@@ -78,8 +78,8 @@ still held (and saved). From the samples alone, a clock that ran ahead and was c
 slow now. What the clock does next decides, compared with the host's uptime (which setting the clock does not change):
 
 - It is set forward past what was set aside: it was slow and has recovered. The history is put back, and replaces what
-  was recorded meanwhile with overlapping (wrong) times, unless that holds more frames. Either way the log lines of the
-  part that goes are kept: they all show at the end of the part that stays.
+  was recorded meanwhile with overlapping (wrong) times, unless that covers more recorded time (quiet time counts like
+  busy time). Either way the log lines of the part that goes are kept: they all show at the end of the part that stays.
 - It gets there because that much time passed, also if nothing was recorded for a while (the host was suspended, labsky
   was down): it had run ahead. What was set aside is forgotten. The same goes if the host was restarted in between, as
   the uptime then starts over.
@@ -98,8 +98,8 @@ Limits:
   was slow by more than the window, that is out of the replay.
 - After a clock that ran ahead was corrected, setting it forward (by over a minute at the default interval) past the
   times set aside looks like a slow clock recovering. The samples stamped ahead then replace the good ones recorded at
-  those times since, unless there are fewer of them. So does a second step back of 5 minutes before those times are
-  reached, a virtual machine that was paused (if its uptime stood still), and a restarted host that by the time labsky
+  those times since, unless they cover less time than those do. So does a second step back of 5 minutes before
+  those times are reached, a virtual machine that was paused (if its uptime stood still), and a restarted host that by the time labsky
   is back has been up longer than it was at the last save.
 - A clock that jumps far ahead, however briefly, still pushes old segments out of the window.
 - After a restart on a file that was saved with the clock ahead, recording starts after the 5 minute pause, not at once.
