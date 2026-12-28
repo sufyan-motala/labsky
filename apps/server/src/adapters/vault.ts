@@ -86,7 +86,8 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   const allowed = new Set(o.folders.map((f) => f.toLowerCase()));
   const kept = files.filter((f) => {
     const top = f.path.split('/')[0].toLowerCase();
-    return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
+    const hidden = o.exclude?.test(f.path) || o.exclude?.test(f.path.normalize('NFC'));
+    return f.path.includes('/') && allowed.has(top) && !hidden;
   });
 
   kept.sort((a, b) => a.path.localeCompare(b.path));
@@ -200,7 +201,7 @@ export function parseExclude(src: string): RegExp | null {
   const s = src.trim();
   if (!s) return null;
   try {
-    return new RegExp(s, 'i');
+    return new RegExp(s.normalize('NFC'), 'i');
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }

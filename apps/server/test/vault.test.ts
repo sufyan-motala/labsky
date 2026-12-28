@@ -80,6 +80,20 @@ test('vault: an accent that only composes in lower case still links', () => {
   }
 });
 
+test('vault: an excluded name stays hidden however its accent is spelled', () => {
+  const nfc = 'Priv\u00e9';
+  const nfd = 'Prive\u0301';
+  for (const [pattern, name] of [
+    [nfc, nfd],
+    [nfd, nfc],
+    [nfc, nfc],
+    [nfd, nfd],
+  ]) {
+    const r = mapVault([{ path: `Knowledge/${name}.md`, text: '' }], { ...o, exclude: parseExclude(pattern) });
+    assert.ok(!JSON.stringify(r).includes('Priv'), `${escape(pattern)} hides ${escape(name)}`);
+  }
+});
+
 test('vault: an accent links however the file system spells it', () => {
   const r = mapVault(
     [
