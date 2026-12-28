@@ -208,10 +208,18 @@ const compose = (s: string) =>
     return lower.length < m.length ? lower : m;
   });
 
+/** `\u0301` as the character itself, so it composes with the letter before it. ASCII stays escaped: it may be syntax. */
+const unescapeAccents = (s: string) =>
+  s.replace(/\\(?:u([\da-f]{4})|.)/gi, (m, hex?: string) => {
+    const code = hex ? Number.parseInt(hex, 16) : 0;
+    return code > 0x7f ? String.fromCharCode(code) : m;
+  });
+
 /**
  * macOS stores accented names decomposed, and a pattern may be typed either way. So the pattern is tried as written on
  * the path as stored, then with both composed. Never mix the two: a composed exemption, `^Notes/(?!Café/)`, does not
- * recognise a decomposed path and would hide what it exempts.
+ * recognise a decomposed path and would hide what it exempts. A pattern without accents is only tried as written: it has
+ * no second spelling, and `^Notes/(?!Cafe)` exempts a decomposed Café only while its accent is a separate character.
  */
 export function parseExclude(src: string): Exclude | null {
   const s = src.trim();
@@ -222,9 +230,11 @@ export function parseExclude(src: string): Exclude | null {
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }
+  const c = compose(unescapeAccents(s));
+  if (c === c.normalize('NFD')) return written;
   let composed: RegExp | null = null;
   try {
-    composed = new RegExp(compose(s), 'i');
+    composed = new RegExp(c, 'i');
   } catch {
     // Composing can break a contrived pattern; the one as written still applies.
   }

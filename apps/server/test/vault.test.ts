@@ -114,6 +114,25 @@ test('vault: a folder exempted from the exclude stays visible when both spell it
   }
 });
 
+test('vault: an exemption typed without a literal accent still covers a decomposed folder', () => {
+  for (const pattern of ['^Notes/(?!Cafe)', '^Notes/(?!Cafe\\u0301/)']) {
+    const exclude = parseExclude(pattern);
+    assert.equal(exclude?.test('Notes/Cafe\u0301/a.md'), false, pattern);
+    assert.equal(exclude?.test('Notes/Other/a.md'), true, pattern);
+  }
+});
+
+test('vault: an escaped accent in the exclude hides both spellings', () => {
+  for (const pattern of ['Priv\\u00e9', 'Prive\\u0301', 'PRIV\\u00C9']) {
+    for (const name of ['Priv\u00e9', 'Prive\u0301']) {
+      assert.ok(parseExclude(pattern)?.test(`Knowledge/${name}.md`), `${pattern} hides ${escape(name)}`);
+    }
+  }
+  // Not accents: an escaped backslash before "u0301", and escaped regex syntax.
+  assert.equal(parseExclude('e\\\\u0301')?.test('e\u0301'), false);
+  assert.equal(parseExclude('\u00e9\\u002e')?.test('\u00e9x'), false);
+});
+
 test('vault: an accent links however the file system spells it', () => {
   const r = mapVault(
     [
