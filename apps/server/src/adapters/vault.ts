@@ -198,28 +198,48 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
   return true;
 }
 
-/**
- * One spelling for accents, letter case kept: lower-casing a whole pattern would turn `\S` into `\s`. A few letters
- * only have a composed form in lower case (H + U+0331), so just those are lower-cased.
- */
-const compose = (s: string) =>
-  s.normalize('NFC').replace(/\p{L}\p{M}+/gu, (m) => {
-    const lower = fold(m);
-    return lower.length < m.length ? lower : m;
-  });
-
-/** `\u0301` as the character itself, so it composes with the letter before it. ASCII stays escaped: it may be syntax. */
+/** `\u0301` as the character itself, so it is seen as part of the letter before it. ASCII stays escaped: it may be syntax. */
 const unescapeAccents = (s: string) =>
-  s.replace(/\\(?:u([\da-f]{4})|.)/gi, (m, hex?: string) => {
+  s.replace(/\\(?:u([\da-fA-F]{4})|.)/gs, (m, hex?: string) => {
     const code = hex ? Number.parseInt(hex, 16) : 0;
     return code > 0x7f ? String.fromCharCode(code) : m;
   });
 
+/** A class matches one character, so `[eé]` also needs the two-character spelling of the accented letters in it. */
+function bothInClass(cls: string): string {
+  if (cls.startsWith('[^') || !/[^\0-\x7f]/.test(cls)) return cls;
+  const re = new RegExp(cls, 'i');
+  const spelled = new Set<string>();
+  // Latin, Greek and Cyrillic up to Greek Extended: every accented letter outside Korean.
+  for (let code = 0xc0; code < 0x2000; code++) {
+    const c = String.fromCharCode(code);
+    const nfd = c.normalize('NFD');
+    if (nfd.length > 1 && re.test(c)) spelled.add(nfd.toLowerCase());
+  }
+  return spelled.size ? `(?:${[cls, ...spelled].join('|')})` : cls;
+}
+
+// What to step over whole (an escape), a class, or a letter with its marks (Korean: with its vowel and final). A mark
+// after an escape, a class or regex syntax is left alone: it does not belong to a known letter.
+const ATOM =
+  /\\(?:u[\da-fA-F]{4}|x[\da-fA-F]{2}|c[A-Za-z]|.)|(\[(?:\\.|[^\]\\])*\])|([\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[^\\[\](){}|^$.*+?=!<>:\p{M}]\p{M}*)(?=([?*+{])?)/gsu;
+
+/** The pattern with every accented letter matching both of its spellings: `é` becomes `(?:é|e\u0301)`. */
+const bothSpellings = (src: string) =>
+  unescapeAccents(src).replace(ATOM, (m, cls?: string, letter?: string, quantifier?: string) => {
+    if (cls) return bothInClass(cls);
+    const nfd = m.normalize('NFD');
+    // In a decomposed `e\u0301?` only the mark is optional, not the letter.
+    if (!letter || nfd.length === 1 || (quantifier && m.length > 1)) return m;
+    // fold: a few letters only have a composed form in lower case (H + U+0331).
+    const forms = new Set([m, m.normalize('NFC'), nfd, fold(m)]);
+    return forms.size > 1 ? `(?:${[...forms].join('|')})` : m;
+  });
+
 /**
- * macOS stores accented names decomposed, and a pattern may be typed either way. So the pattern is tried as written on
- * the path as stored, then with both composed. Never mix the two: a composed exemption, `^Notes/(?!Café/)`, does not
- * recognise a decomposed path and would hide what it exempts. A pattern without accents is only tried as written: it has
- * no second spelling, and `^Notes/(?!Cafe)` exempts a decomposed Café only while its accent is a separate character.
+ * macOS stores accented names decomposed, and a pattern may be typed either way, so an accented letter in the pattern
+ * matches both spellings. The path is tested as stored: composing it would make `^Notes/(?!Cafe)` stop recognising a
+ * decomposed Café and hide what it exempts. The pattern as written applies too, so this never shows what it hides.
  */
 export function parseExclude(src: string): Exclude | null {
   const s = src.trim();
@@ -230,15 +250,13 @@ export function parseExclude(src: string): Exclude | null {
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }
-  const c = compose(unescapeAccents(s));
-  if (c === c.normalize('NFD')) return written;
-  let composed: RegExp | null = null;
+  let both: RegExp;
   try {
-    composed = new RegExp(c, 'i');
+    both = new RegExp(bothSpellings(s), 'i');
   } catch {
-    // Composing can break a contrived pattern; the one as written still applies.
+    return written; // An accent in a group name cannot have two spellings.
   }
-  return { test: (path) => written.test(path) || (composed?.test(compose(path)) ?? false) };
+  return { test: (path) => written.test(path) || both.test(path) };
 }
 
 export function vaultAdapter(c: Config['vault']): Adapter {

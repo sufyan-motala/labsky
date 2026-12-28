@@ -122,6 +122,39 @@ test('vault: an exemption typed without a literal accent still covers a decompos
   }
 });
 
+test('vault: matching both spellings hides nothing that only the regex syntax around an accent allows', () => {
+  for (const [pattern, path] of [
+    // The mark is optional, repeated or in a class: a plain Cafe is exempt too.
+    ['^Notes/(?!Cafe\u0301?/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\\u0301?/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\u0301*/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\u0301{0,1}/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Caf[e\u0301]+/)', 'Notes/Cafe/a.md'],
+    // The mark follows an escape: `w` is not the letter it sits on.
+    ['^Notes/[^\\w\u0301]', 'Notes/Other.md'],
+    ['^Notes/(?!\\w\u0301)', 'Notes/e\u0301.md'],
+    ['^Notes/(?!\\u006e\u0303)', 'Notes/n\u0303.md'],
+    // Another accent in the pattern does not change what the plain name exempts.
+    ['^Notes/(?!Cafe|Priv\u00e9)', 'Notes/Cafe\u0301/a.md'],
+    ['^Notes/(?!Cafe|Prive\u0301)', 'Notes/Cafe\u0301/a.md'],
+  ]) {
+    assert.equal(new RegExp(pattern, 'i').test(path), false, 'shown by the pattern as written');
+    assert.equal(parseExclude(pattern)?.test(path), false, `${escape(pattern)} shows ${escape(path)}`);
+  }
+});
+
+test('vault: an accent in a class, quantified or in Korean hides both spellings', () => {
+  for (const [pattern, name] of [
+    ['Priv[e\u00e9]/', 'Prive\u0301'],
+    ['Priv[\u00e0-\u00ff]+/', 'Prive\u0301'],
+    ['Priv\u00e9+/', 'Prive\u0301'],
+    ['\uac00\uac01/', '\uac00\uac01'.normalize('NFD')],
+    ['\uac00\uac01/'.normalize('NFD'), '\uac00\uac01'],
+  ]) {
+    assert.ok(parseExclude(pattern)?.test(`Notes/${name}/a.md`), `${escape(pattern)} hides ${escape(name)}`);
+  }
+});
+
 test('vault: an escaped accent in the exclude hides both spellings', () => {
   for (const pattern of ['Priv\\u00e9', 'Prive\\u0301', 'PRIV\\u00C9']) {
     for (const name of ['Priv\u00e9', 'Prive\u0301']) {
