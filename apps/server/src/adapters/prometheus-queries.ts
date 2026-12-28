@@ -165,29 +165,44 @@ function baseId(rule: QueryRule, labels: Record<string, string>): string {
   return `promq:${rule.name}/${slug(identity)}`;
 }
 
-/** `ids` remembers which series (full labels) held which id last poll; pass the same map every poll. Updated in place. */
-export function mapRuleSeries(
-  rule: QueryRule,
-  series: PromSeries[],
-  cap = rule.max,
-  ids = new Map<string, string>(),
-): Mapped[] {
+const labelsOf = (key: string): Record<string, string> => Object.fromEntries(JSON.parse(key));
+
+/**
+ * Of series (label keys) that slug alike, which new one is which vanished one relabelled (a new version or pod)? Labels
+ * whose values all changed say nothing; a pair must agree on every other one, share a real label, and be the only such
+ * pair. Linear, so thousands relabelled at once do not stall the poll.
+ */
+function relabelled(gone: string[], fresh: string[]): [was: string, is: string][] {
+  const values = (keys: string[]) =>
+    new Set(keys.flatMap((k) => Object.entries(labelsOf(k)).map((e) => JSON.stringify(e))));
+  const before = values(gone);
+  const kept = new Set([...values(fresh)].filter((e) => before.has(e)).map((e) => JSON.parse(e)[0] as string));
+  const byKept = (keys: string[]) =>
+    Map.groupBy(keys, (k) => JSON.stringify(Object.entries(labelsOf(k)).filter(([name]) => kept.has(name))));
+  const old = byKept(gone);
+  return [...byKept(fresh)].flatMap(([same, is]): [string, string][] => {
+    const was = old.get(same);
+    const shared = JSON.parse(same).some(([name]: [string]) => name !== '__name__');
+    return shared && was?.length === 1 && is.length === 1 ? [[was[0], is[0]]] : [];
+  });
+}
+
+/**
+ * All of a rule's series, the ones to draw first (see `drawnOf`). `ids` remembers which series (full labels) held which
+ * id last poll; pass the same map every poll. Updated in place.
+ */
+export function mapRuleSeries(rule: QueryRule, series: PromSeries[], ids = new Map<string, string>()): Mapped[] {
   const out: Mapped[] = [];
   const byKey = new Map(series.map((s) => [JSON.stringify(Object.entries(s.metric ?? {}).sort()), s]));
   // A series keeps its id while it exists, whoever that slugs alike comes or goes. Ids of series that just vanished stay
   // taken for this poll, so a newcomer cannot inherit their status. Newcomers go in label order: same result every start.
-  // Exception: one gone, one new, alike and with a label in common is the same thing relabelled (a new version or pod).
-  const labelsOf = (key: string): Record<string, string> => Object.fromEntries(JSON.parse(key));
+  // Exception: a newcomer that is a vanished series relabelled takes over its id.
   const byBase = (keys: string[]) => Map.groupBy(keys, (k) => baseId(rule, labelsOf(k)));
   const used = new Set(ids.values());
   const gone = byBase([...ids.keys()].filter((k) => !byKey.has(k)));
   const fresh = byBase([...byKey.keys()].filter((k) => !ids.has(k)).sort());
-  for (const [base, keys] of fresh) {
-    const old = gone.get(base);
-    if (old?.length !== 1 || keys.length !== 1) continue;
-    const [was, is] = [labelsOf(old[0]), labelsOf(keys[0])];
-    if (Object.keys(is).some((k) => k !== '__name__' && is[k] === was[k])) ids.set(keys[0], ids.get(old[0]) as string);
-  }
+  for (const [base, keys] of fresh)
+    for (const [was, is] of relabelled(gone.get(base) ?? [], keys)) ids.set(is, ids.get(was) as string);
   for (const [base, key] of [...fresh].flatMap(([b, keys]) => keys.map((k) => [b, k]))) {
     if (ids.has(key)) continue;
     let id = base.replace(/\/$/, '');
@@ -207,8 +222,7 @@ export function mapRuleSeries(
     .sort(
       (a, b) =>
         SEVERITY[statusFor(rule, a.v)] - SEVERITY[statusFor(rule, b.v)] || b.v - a.v || (a.key < b.key ? -1 : 1),
-    )
-    .slice(0, cap);
+    );
   for (const { s, v, id } of rows) {
     const labels = s.metric ?? {};
     const text = fmtValue(v);
@@ -233,8 +247,17 @@ export function mapRuleSeries(
   return out;
 }
 
+/**
+ * The series a rule draws: the first `max`, back in order of value. The order matters: of entities that share a key, the
+ * first one names the merged body, so it must not change because another one starts alerting.
+ */
+function drawnOf(rule: QueryRule, all: Mapped[]): Mapped[] {
+  const value = (m: Mapped) => m.entity.metrics?.[rule.metric] ?? 0;
+  return all.slice(0, rule.max).sort((a, b) => value(b) - value(a));
+}
+
 export const mapRule = (rule: QueryRule, series: PromSeries[]): Entity[] =>
-  mapRuleSeries(rule, series).map((m) => m.entity);
+  drawnOf(rule, mapRuleSeries(rule, series)).map((m) => m.entity);
 
 /** What the adapter remembers per entity between polls, to word transitions and judge "moved far enough". */
 export interface SeriesState {
@@ -316,8 +339,8 @@ export function createQueriesAdapter(opts: {
       const rule = opts.rules[i];
       const r = settled[i];
       if (r.status === 'fulfilled') {
-        const all = mapRuleSeries(rule, r.value, Infinity, ids.get(rule.name));
-        const items = all.slice(0, rule.max);
+        const all = mapRuleSeries(rule, r.value, ids.get(rule.name));
+        const items = drawnOf(rule, all);
         const st = state.get(rule.name) ?? new Map<string, SeriesState>();
         state.set(rule.name, st);
         // Entering the cap is a new baseline for `step`: how far the value moved while out of sight is old news.

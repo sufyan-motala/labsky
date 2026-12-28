@@ -252,9 +252,9 @@ test('mapRule: the max cap never drops a series that breaches a threshold', () =
   assert.deepEqual(
     mapRule(r, series).map((e) => [e.id, e.status]),
     [
-      ['promq:batt/s4', 'crit'],
-      ['promq:batt/s3', 'warn'],
       ['promq:batt/s0', 'ok'],
+      ['promq:batt/s3', 'warn'],
+      ['promq:batt/s4', 'crit'],
     ],
   );
 });
@@ -401,7 +401,7 @@ test('adapter: series that slug alike keep their ids and names when one starts a
   assert.match(b, new RegExp(`^promq:batt/${LONG}-[0-9a-f]{10}$`));
   assert.deepEqual(out, [
     { ids: [a, b], lines: [] },
-    { ids: [b, a], lines: [`${LONG}b: 20`] },
+    { ids: [a, b], lines: [`${LONG}b: 20`] },
     { ids: [a, b], lines: [`${LONG}b back to normal`] },
   ]);
 });
@@ -447,6 +447,39 @@ test('adapter: relabelling one of two that slug alike leaves both ids alone; two
   const out = await pollRules([{ name: 'r', query: 'q' }], [at('a', 'b'), at('a', 'c'), at('d', 'e')]);
   assert.deepEqual(out[1].ids, out[0].ids);
   assert.equal(new Set([...out[0].ids, ...out[2].ids]).size, 4);
+});
+
+test('adapter: several series relabelled in one poll keep their ids when their other labels tell them apart', async () => {
+  // Values swap order between polls, so pairing by position would swap the two.
+  const at = (version: string, a: string, b: string) => ({
+    q: [
+      ser({ instance: LONG, volume: 'a', version, tag: `v${version}` }, a),
+      ser({ instance: LONG, volume: 'b', version, tag: `v${version}` }, b),
+    ],
+  });
+  const out = await pollRules(
+    [{ name: 'r', query: 'q', warnAbove: 80, label: '{volume}' }],
+    [at('1', '10', '20'), at('1', '90', '95'), at('2', '95', '90'), at('3', '10', '90')],
+  );
+  const [b, a] = out[0].ids;
+  assert.deepEqual(out, [
+    { ids: [b, a], lines: [] },
+    { ids: [b, a], lines: ['b: 95', 'a: 90'] },
+    { ids: [a, b], lines: [] },
+    { ids: [b, a], lines: ['a back to normal'] },
+  ]);
+});
+
+test('adapter: a series that starts alerting does not take over the body it shares a key with', async () => {
+  const at = (b: string) => ({ q: [ser({ host: 'h1', s: 'a' }, '90'), ser({ host: 'h1', s: 'b' }, b)] });
+  for (const max of [2, 25]) {
+    const out = await pollRules(
+      [{ name: 'k', query: 'q', keys: ['host:{host}'], warnBelow: 30, max }],
+      [at('80'), at('20'), at('80')],
+    );
+    // The first entity is the one stitching keeps as the primary.
+    for (const p of out) assert.deepEqual(p.ids, ['promq:k/h1-a', 'promq:k/h1-b']);
+  }
 });
 
 test('adapter: undrawn series of one rule do not use up the line of a drawn series of another', async () => {
@@ -522,7 +555,13 @@ test('mapRuleSeries: thousands of series that slug alike map without stalling th
   const [r] = parseRules(JSON.stringify([{ name: 'a', query: 'q' }]), quiet);
   const series = Array.from({ length: 6000 }, (_, i) => ser({ i: `${LONG}${i}` }, String(i)));
   const t0 = performance.now();
-  const ids = new Set(mapRuleSeries(r, series, Infinity).map((m) => m.entity.id));
+  const held = new Map<string, string>();
+  const ids = new Set(mapRuleSeries(r, series, held).map((m) => m.entity.id));
+  mapRuleSeries(
+    r,
+    series.map((s) => ser({ ...s.metric, version: '2' }, '1')),
+    held,
+  ); // and all relabelled at once
   const ms = performance.now() - t0;
   assert.equal(ids.size, 6000);
   assert.ok(ms < 2000, `took ${Math.round(ms)} ms`); // tens of ms; probing every suffix from 2 took many seconds
