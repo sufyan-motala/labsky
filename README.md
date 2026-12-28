@@ -227,7 +227,8 @@ throws off sparks as it answers, and its blocked queries fall from the internet 
 before reaching it: the busier the ad-blocker, the heavier the shower.
 
 A body that an agent has touched keeps a warm ember (its galaxy warms a little too) that halves every ~2 h, so a single
-touch lingers for hours; it is saved in the browser so it survives a reload. `?afterglow=<hours>` sets the half-life;
+touch lingers for hours; it is saved in the browser so it survives a reload. A `?replay=` neither uses nor changes that
+saved copy: each pass starts cold and glows only with the work it replays. `?afterglow=<hours>` sets the half-life;
 `0` turns it off.
 
 An agent event that carries a `tool` class (`read`, `write`, `shell`, `net`, `agent` or `other`, the kind of call and never

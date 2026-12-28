@@ -81,7 +81,7 @@ function storage(): Storage | undefined {
 /** At build: restore embers persisted by an earlier page load (localStorage outlives kiosk restarts). */
 export function loadEmbers(uni: UniverseState, nowMs: number): void {
   const st = storage();
-  if (!st || uni.emberHl <= 0) return;
+  if (!st || uni.emberHl <= 0 || uni.store.replaying) return; // saved from live: in a replay it has not happened yet
   let raw: string | null = null;
   try {
     raw = st.getItem(EMBER_KEY);
@@ -93,6 +93,12 @@ export function loadEmbers(uni: UniverseState, nowMs: number): void {
     const i = uni.byId.get(id);
     if (i !== undefined && i !== 0) uni.bodies[i].ember = lv[id];
   }
+}
+
+/** A replay (re)starts in the past: none of the glow so far, live or from the last pass, has happened yet. */
+export function dropEmbers(uni: UniverseState): void {
+  uni.store.replayEmbers.clear();
+  for (const b of uni.bodies) b.ember = 0;
 }
 
 /**
