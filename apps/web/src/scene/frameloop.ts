@@ -14,6 +14,8 @@ import { createLossGuard, readLastReload, writeLastReload, type LossAction } fro
 import { Universe } from './universe.ts';
 import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
 import { carryOrbits } from './universe/carry.ts';
+import { dropRuns } from './universe/constellation.ts';
+import { dropMoons } from './universe/pulses.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
 const REBUILD_GAP_MS = 1500; // topology changes rebuild the universe at most this often
@@ -59,6 +61,8 @@ export class FrameLoop {
       if (c.reset && p.store.replaying) {
         // Only a replay's rewind resets while replaying. Work not drawn yet is as much in the future as its glow.
         dropEmbers(p.ctx.uni);
+        dropRuns(p.ctx.uni.cn.tr);
+        dropMoons(p.ctx.uni);
         this.queued.length = 0;
         this.replay.length = 0;
       }

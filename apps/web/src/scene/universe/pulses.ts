@@ -82,6 +82,22 @@ function parentAgent(uni: UniverseState, b: Body): number {
   return pi !== undefined && uni.bodies[pi].kind === 'agent' && uni.bodies[pi] !== b ? pi : -1;
 }
 
+/**
+ * A replay (re)starts in the past, with the store already there: the subagents it has now are out at their orbit, any
+ * other is yet to split off. The bodies of those stay until the next rebuild, with a state that `memo` does not know.
+ */
+export function dropMoons(uni: UniverseState): void {
+  const { entities } = uni.store;
+  memo.clear();
+  for (const e of entities.values()) {
+    if (e.kind === 'agent' && e.parent && entities.get(e.parent)?.kind === 'agent')
+      memo.set(e.id, Float64Array.of(1, 1));
+  }
+  for (const b of uni.bodies) {
+    if (parentAgent(uni, b) >= 0) b.moon = memo.get(b.id) ?? b.moon ?? Float64Array.of(0, 1);
+  }
+}
+
 /** After the body's own orbit position is set: pulls a splitting subagent toward its parent agent. */
 export function stepMoon(uni: UniverseState, b: Body, dt: number): void {
   const pi = parentAgent(uni, b);
