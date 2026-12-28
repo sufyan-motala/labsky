@@ -5,7 +5,7 @@
 // dropped (and every link to them), and only the file NAME ever reaches the screen: never a note's content.
 // Symlinks, hidden entries and files over 512 KB are skipped.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { Edge, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { Adapter, PollResult } from './types.ts';
@@ -25,9 +25,10 @@ export interface VaultOpts {
 }
 
 const MAX_FILE = 512 * 1024;
+const MAX_TARGET = 1024; // longer than a real path; resolving takes time that grows with the number of folders
 const ID = 'vault';
 
-/** `[[Target]]`, `[[Target|alias]]`, `[[Target#Heading]]`: the target, lower-cased, or undefined. */
+/** The targets of `[[Target]]`, `[[Target|alias]]`, `[[Target#Heading]]` and `[[Folder/Target]]`, lower-cased. */
 export function wikilinks(text: string): string[] {
   const body = text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   const out: string[] = [];
@@ -35,13 +36,50 @@ export function wikilinks(text: string): string[] {
     let t = m[1];
     // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
     t = t.split(/\\?\|/)[0].split('#')[0].trim();
-    if (t.includes('/')) t = t.slice(t.lastIndexOf('/') + 1);
-    if (t) out.push(t.toLowerCase());
+    t = t.replace(/\.md$/i, '');
+    if (t && t.length <= MAX_TARGET) out.push(t.toLowerCase());
   }
   return out;
 }
 
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
+/** Lower-cased, and one spelling for accents: macOS writes them as two characters in file names. */
+const fold = (s: string) => s.normalize('NFC').toLowerCase();
+
+/**
+ * Finds the note a link means. Obsidian writes a path when the name alone is not unique. The path can start above or
+ * below VAULT_DIR, so the shorter of the two only has to end the other; with several candidates the first path (sorted)
+ * wins, a stable guess. A path that fits no note points at one that is not read: no link. Maps, not a scan per link: a
+ * vault can hold thousands of notes named "index".
+ */
+function linkResolver(sorted: string[]): (target: string, from: string) => string | undefined {
+  const full = new Map<string, string>();
+  const endings = new Map<string, string>(); // "a/b/c", "b/c" and "c" of every path
+  for (const p of sorted) {
+    const name = fold(p.replace(/\.md$/i, ''));
+    if (!full.has(name)) full.set(name, p);
+    for (let rest = name; ; rest = rest.slice(rest.indexOf('/') + 1)) {
+      if (!endings.has(rest)) endings.set(rest, p);
+      if (!rest.includes('/')) break;
+    }
+  }
+  return (target, from) => {
+    const relative = /^\.\.?\//.test(target);
+    let t = fold(relative ? posix.join(posix.dirname(from), target) : posix.normalize(target));
+    if (relative && !t.startsWith('../')) return full.get(t);
+    t = t.replace(/^(?:\.\.\/|\/)+/, '');
+    // One that climbs out of VAULT_DIR names its place, so a note elsewhere with the same ending is not it.
+    const hit = full.get(t) ?? (relative ? undefined : endings.get(t));
+    if (hit) return hit;
+    while (t.includes('/')) {
+      t = t.slice(t.indexOf('/') + 1);
+      const below = full.get(t);
+      if (below) return below;
+    }
+    return undefined;
+  };
+}
 
 /** Pure mapping: the files in, entities and edges out. */
 export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
@@ -51,16 +89,14 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
     return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
   });
 
-  // Resolve link targets by file stem; on a clash the first path (sorted) wins, like a stable guess.
   kept.sort((a, b) => a.path.localeCompare(b.path));
-  const byStem = new Map<string, string>();
-  for (const f of kept) if (!byStem.has(stem(f.path).toLowerCase())) byStem.set(stem(f.path).toLowerCase(), f.path);
+  const resolve = linkResolver(kept.map((f) => f.path));
 
   const links = new Map<string, Set<string>>();
   const degree = new Map<string, number>();
   for (const f of kept) {
     for (const t of wikilinks(f.text)) {
-      const to = byStem.get(t);
+      const to = resolve(t, f.path);
       if (!to || to === f.path) continue;
       const pair = f.path < to ? `${f.path}\n${to}` : `${to}\n${f.path}`;
       let s = links.get(pair);
