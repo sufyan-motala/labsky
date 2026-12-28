@@ -260,12 +260,21 @@ test('mapRule: the max cap never drops a series that breaches a threshold', () =
 });
 
 /** Poll a one-rule adapter over scripted results (one `[sensor, value]` list per poll); returns each poll's ids and lines. */
-async function pollScript(rule: object, polls: [string, string][][], now?: () => number) {
+const pollScript = (rule: object, polls: [string, string][][], now?: () => number) =>
+  pollRules(
+    [{ name: 'batt', query: 'q', ...rule }],
+    polls.map((p) => ({ q: p.map(([sensor, v]) => ser({ sensor }, v)) })),
+    now,
+  );
+
+/** The same for several rules: each poll maps a rule's query to the series it answers with. */
+async function pollRules(rules: object[], polls: Record<string, ReturnType<typeof ser>[]>[], now?: () => number) {
   let at = 0;
   const srv = http.createServer((req, res) => {
-    req.resume();
+    let body = '';
+    req.on('data', (c) => (body += c));
     req.on('end', () => {
-      const result = polls[at].map(([sensor, v]) => ({ metric: { sensor }, value: [0, v] }));
+      const result = polls[at][new URLSearchParams(body).get('query') ?? ''];
       res
         .writeHead(200, { 'content-type': 'application/json' })
         .end(JSON.stringify({ status: 'success', data: { resultType: 'vector', result } }));
@@ -276,7 +285,7 @@ async function pollScript(rule: object, polls: [string, string][][], now?: () =>
     const a = createQueriesAdapter({
       url: `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`,
       intervalMs: 1,
-      rules: parseRules(JSON.stringify([{ name: 'batt', query: 'q', ...rule }]), quiet),
+      rules: parseRules(JSON.stringify(rules), quiet),
       now,
     });
     let lines: string[] = [];
@@ -415,6 +424,45 @@ test('adapter: a newcomer that slugs like a series that just vanished does not i
   const out = await pollScript({ warnAbove: 80, label: '{sensor}' }, [[[`${LONG}a`, '90']], [[`${LONG}b`, '10']]]);
   assert.deepEqual(out[1].lines, []);
   assert.notEqual(out[1].ids[0], out[0].ids[0]);
+});
+
+test('adapter: a series relabelled past the cut keeps its id and does not repeat its warning', async () => {
+  const at = (version: string, v = '90') => ({ q: [ser({ instance: LONG, version }, v)] });
+  const out = await pollRules(
+    [{ name: 'r', query: 'q', warnAbove: 80, label: '{version}' }],
+    [at('1', '10'), at('1'), at('2'), at('3'), at('4', '10')],
+  );
+  const ids = [`promq:r/${LONG}`];
+  assert.deepEqual(out, [
+    { ids, lines: [] },
+    { ids, lines: ['1: 90'] },
+    { ids, lines: [] },
+    { ids, lines: [] },
+    { ids, lines: ['4 back to normal'] },
+  ]);
+});
+
+test('adapter: relabelling one of two that slug alike leaves both ids alone; two at once are newcomers', async () => {
+  const at = (...pods: string[]) => ({ q: pods.map((pod, i) => ser({ instance: LONG, pod }, String(90 - i))) });
+  const out = await pollRules([{ name: 'r', query: 'q' }], [at('a', 'b'), at('a', 'c'), at('d', 'e')]);
+  assert.deepEqual(out[1].ids, out[0].ids);
+  assert.equal(new Set([...out[0].ids, ...out[2].ids]).size, 4);
+});
+
+test('adapter: undrawn series of one rule do not use up the line of a drawn series of another', async () => {
+  const at = (v: string) => ({
+    a: Array.from({ length: 40 }, (_, i) => ser({ i: String(i) }, v)),
+    z: [ser({ i: 'z' }, v)],
+  });
+  const out = await pollRules(
+    [
+      { name: 'a', query: 'a', max: 3, critAbove: 90, label: 'a{i}' },
+      { name: 'z', query: 'z', critAbove: 90 },
+    ],
+    [at('1'), at('95')],
+  );
+  assert.equal(out[1].lines.length, 6);
+  assert.equal(out[1].lines[3], 'z: 95');
 });
 
 test('adapter: a series entering the cap starts a new step baseline', async () => {

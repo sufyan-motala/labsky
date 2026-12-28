@@ -206,6 +206,8 @@ Behaviour:
 - **Full picture each poll.** A series that disappears from the result disappears from the sky.
 - **Series identity** is the sorted values of its labels, so a body keeps its place across polls and reloads.
   Series whose ids would come out the same (cut at 60 characters) get a short hash of all their labels appended.
+  If only labels after the cut change (a new version or pod), the body and its status carry over, provided one series
+  replaces one other in the same poll and they still share a label; otherwise it is a new body.
 - **A bad rule never blanks the sky.** Invalid rules are skipped at startup with a warning (at most 20 rules). If
   Prometheus rejects one expression at run time, that rule keeps its last bodies and the others carry on. If Prometheus
   is unreachable, the poll fails and the last good picture stays, like every other source.

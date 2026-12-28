@@ -155,6 +155,16 @@ export interface Mapped {
   labels: Record<string, string>;
 }
 
+/** The id a series gets when no other series slugs alike. */
+function baseId(rule: QueryRule, labels: Record<string, string>): string {
+  const identity = Object.keys(labels)
+    .filter((k) => k !== '__name__')
+    .sort()
+    .map((k) => labels[k])
+    .join('/');
+  return `promq:${rule.name}/${slug(identity)}`;
+}
+
 /** `ids` remembers which series (full labels) held which id last poll; pass the same map every poll. Updated in place. */
 export function mapRuleSeries(
   rule: QueryRule,
@@ -166,15 +176,20 @@ export function mapRuleSeries(
   const byKey = new Map(series.map((s) => [JSON.stringify(Object.entries(s.metric ?? {}).sort()), s]));
   // A series keeps its id while it exists, whoever that slugs alike comes or goes. Ids of series that just vanished stay
   // taken for this poll, so a newcomer cannot inherit their status. Newcomers go in label order: same result every start.
+  // Exception: one gone, one new, alike and with a label in common is the same thing relabelled (a new version or pod).
+  const labelsOf = (key: string): Record<string, string> => Object.fromEntries(JSON.parse(key));
+  const byBase = (keys: string[]) => Map.groupBy(keys, (k) => baseId(rule, labelsOf(k)));
   const used = new Set(ids.values());
-  for (const key of [...byKey.keys()].filter((k) => !ids.has(k)).sort()) {
-    const labels = byKey.get(key)?.metric ?? {};
-    const identity = Object.keys(labels)
-      .filter((k) => k !== '__name__')
-      .sort()
-      .map((k) => labels[k])
-      .join('/');
-    const base = `promq:${rule.name}/${slug(identity)}`;
+  const gone = byBase([...ids.keys()].filter((k) => !byKey.has(k)));
+  const fresh = byBase([...byKey.keys()].filter((k) => !ids.has(k)).sort());
+  for (const [base, keys] of fresh) {
+    const old = gone.get(base);
+    if (old?.length !== 1 || keys.length !== 1) continue;
+    const [was, is] = [labelsOf(old[0]), labelsOf(keys[0])];
+    if (Object.keys(is).some((k) => k !== '__name__' && is[k] === was[k])) ids.set(keys[0], ids.get(old[0]) as string);
+  }
+  for (const [base, key] of [...fresh].flatMap(([b, keys]) => keys.map((k) => [b, k]))) {
+    if (ids.has(key)) continue;
     let id = base.replace(/\/$/, '');
     for (let n = 0; used.has(id); n++) {
       const hash = createHash('sha256').update(n ? `${key}${n}` : key); // n > 0: another series' own label spells the hash
@@ -296,6 +311,7 @@ export function createQueriesAdapter(opts: {
     let rejected = 0;
     const entities: Entity[] = [];
     const lines: NewEvent[] = [];
+    const behind: NewEvent[] = []; // lines of series the cap keeps out of the sky
     for (let i = 0; i < settled.length; i++) {
       const rule = opts.rules[i];
       const r = settled[i];
@@ -313,13 +329,15 @@ export function createQueriesAdapter(opts: {
         lastGood.set(rule.name, items);
         // The cap limits what is drawn, not what is remembered: forgetting a series the cap swapped out would report it
         // again each time it came back. Outside the cap only a change of status is news.
-        const heard = all.filter(
-          (m, n) =>
-            n < rule.max ||
-            !primed ||
-            (st.get(m.entity.id)?.status !== m.entity.status && (st.has(m.entity.id) || m.entity.status === 'ok')),
-        );
-        lines.push(...ruleEvents(rule, st, heard, now(), primed));
+        const heard = all
+          .slice(rule.max)
+          .filter(
+            (m) =>
+              !primed ||
+              (st.get(m.entity.id)?.status !== m.entity.status && (st.has(m.entity.id) || m.entity.status === 'ok')),
+          );
+        lines.push(...ruleEvents(rule, st, items, now(), primed));
+        behind.push(...ruleEvents(rule, st, heard, now(), primed));
         const present = new Set(all.map((m) => m.entity.id));
         for (const id of st.keys()) if (!present.has(id)) st.delete(id); // series that vanished
       } else if (r.reason instanceof QueryError)
@@ -329,10 +347,11 @@ export function createQueriesAdapter(opts: {
     }
     if (rejected === opts.rules.length) throw new Error('prometheus-queries: every query was rejected');
     primed = true;
-    // Most severe first; at most MAX_LINES per poll so one bad moment cannot flood the terminal.
+    // Most severe first; at most MAX_LINES per poll so one bad moment cannot flood the terminal. Within a level a drawn
+    // body goes first (the sort is stable): one rule's undrawn series must not use up another rule's line.
     const rank = { crit: 0, warn: 1, info: 2 } as const;
-    lines.sort((a, b) => rank[a.level ?? 'info'] - rank[b.level ?? 'info']);
-    for (const e of lines.slice(0, MAX_LINES)) emit?.(e);
+    const ranked = [...lines, ...behind].sort((a, b) => rank[a.level ?? 'info'] - rank[b.level ?? 'info']);
+    for (const e of ranked.slice(0, MAX_LINES)) emit?.(e);
     return { entities };
   }
 
