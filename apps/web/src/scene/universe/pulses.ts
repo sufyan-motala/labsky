@@ -82,6 +82,12 @@ function parentAgent(uni: UniverseState, b: Body): number {
   return pi !== undefined && uni.bodies[pi].kind === 'agent' && uni.bodies[pi] !== b ? pi : -1;
 }
 
+/** A replay (re)starts in the past: a subagent that has reported back is yet to split off. */
+export function dropMoons(uni: UniverseState): void {
+  memo.clear();
+  for (const b of uni.bodies) b.moon = undefined;
+}
+
 /** After the body's own orbit position is set: pulls a splitting subagent toward its parent agent. */
 export function stepMoon(uni: UniverseState, b: Body, dt: number): void {
   const pi = parentAgent(uni, b);

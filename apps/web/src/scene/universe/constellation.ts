@@ -247,6 +247,11 @@ export function endRun(tr: Tracker, s: Slot): void {
   s.frozenAt = tr.now;
 }
 
+/** A replay (re)starts in the past: no run so far, going or frozen, has happened yet. The renderer hides their dots. */
+export function dropRuns(tr: Tracker): void {
+  for (const s of tr.slots) s.used = s.live = false;
+}
+
 /** The actor's published state this frame (metrics.state: 1 working; anything else leaves it; -1 = no such agent). */
 export function observeState(tr: Tracker, s: Slot, state: number): void {
   if (!s.used || !s.live) return;
