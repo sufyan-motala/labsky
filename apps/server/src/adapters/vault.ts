@@ -25,6 +25,7 @@ export interface VaultOpts {
 }
 
 const MAX_FILE = 512 * 1024;
+const MAX_TARGET = 1024; // longer than a real path; resolving takes time that grows with the number of folders
 const ID = 'vault';
 
 /** The targets of `[[Target]]`, `[[Target|alias]]`, `[[Target#Heading]]` and `[[Folder/Target]]`, lower-cased. */
@@ -36,7 +37,7 @@ export function wikilinks(text: string): string[] {
     // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
     t = t.split(/\\?\|/)[0].split('#')[0].trim();
     t = t.replace(/\.md$/i, '');
-    if (t) out.push(t.toLowerCase());
+    if (t && t.length <= MAX_TARGET) out.push(t.toLowerCase());
   }
   return out;
 }
@@ -68,7 +69,8 @@ function linkResolver(sorted: string[]): (target: string, from: string) => strin
     let t = fold(relative ? posix.join(posix.dirname(from), target) : posix.normalize(target));
     if (relative && !t.startsWith('../')) return full.get(t);
     t = t.replace(/^(?:\.\.\/|\/)+/, '');
-    const hit = full.get(t) ?? endings.get(t);
+    // One that climbs out of VAULT_DIR names its place, so a note elsewhere with the same ending is not it.
+    const hit = full.get(t) ?? (relative ? undefined : endings.get(t));
     if (hit) return hit;
     while (t.includes('/')) {
       t = t.slice(t.indexOf('/') + 1);

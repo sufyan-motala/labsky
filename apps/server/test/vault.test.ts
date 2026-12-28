@@ -58,6 +58,11 @@ test('vault: a relative link starts at the folder of its own note', () => {
   assert.deepEqual(linksOf('[[Knowledge/Sub/../Overview]]'), ['Knowledge/Overview.md']);
   assert.deepEqual(linksOf('[[../../../Vault/Hermes/Overview]]'), ['Hermes/Overview.md'], 'above VAULT_DIR and back');
   assert.deepEqual(linksOf('[[../Missing]]'), []);
+  assert.deepEqual(linksOf('[[../../../Overview]]'), [], 'a note above VAULT_DIR, not a namesake below it');
+});
+
+test('vault: a target too long to be a path is not a link', () => {
+  assert.deepEqual(wikilinks(`[[${'a/'.repeat(100_000)}One]] [[Two]]`), ['two']);
 });
 
 test('vault: an accent links however the file system spells it', () => {
