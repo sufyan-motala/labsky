@@ -6,6 +6,7 @@
 // exact, the cap is enforceable, and V8 stores ASCII JSON at ~1 byte/char. Whole segments are evicted from the
 // oldest end, when they are older than the window or when the byte cap is hit.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 import type { Delta, Edge, Entity, EntityPatch, LabEvent, Snapshot, SourceStatus } from '@labsky/model';
 import { diffEntity } from './store.ts';
@@ -18,6 +19,8 @@ export interface HistoryOptions {
   /** Default `step` of a query (the recording interval). */
   sampleMs?: number;
   now?: () => number;
+  /** Time that really passed, in ms: unlike `now`, setting the clock does not change it. Default: the host's uptime. */
+  uptime?: () => number;
 }
 
 export type Frame = Delta & { t: number };
@@ -45,6 +48,46 @@ const SEGMENT_MS = 3600_000; // default, and the longest a segment gets unless `
 const MAX_OUT_FRAMES = 4000; // one response never carries more frames than this (step is raised instead)
 /** Replay-only damping: a metric that moved less than this fraction (5%) is not worth a frame (a day at 30 s is 2880 frames). */
 const DAMP = 0.05;
+/** How long the clock must keep reading earlier than the last sample before that is believed (at least 3 samples). */
+const STEP_BACK_MS = 300_000;
+
+/** When a stored frame takes effect. record() writes `t` first, so the frame need not be parsed (NaN: not one of ours). */
+const frameTime = (f: string): number => Number(/^\{"t":(\d+)/.exec(f)?.[1]);
+
+const sizeOf = (key: string, frames: string[]): number => frames.reduce((n, f) => n + f.length, key.length);
+
+/** `segs` without what is stamped later than `t`. */
+function cutAfter(segs: Segment[], t: number): Segment[] {
+  return segs
+    .filter((s) => s.t0 <= t)
+    .map((s) => {
+      if (s.end <= t) return s;
+      const cut = s.frames.findIndex((f) => frameTime(f) > t);
+      const frames = s.frames.slice(0, cut < 0 ? undefined : cut); // the rest too: a frame builds on those before it
+      return { ...s, end: t, frames, bytes: sizeOf(s.key, frames) };
+    });
+}
+
+/** `ring` with `aside` put back in place of what overlaps it, unless that costs more frames than it returns. */
+function rejoin(ring: Segment[], aside: Segment[]): Segment[] {
+  if (!aside.length) return ring;
+  const joined = [...cutAfter(ring, aside[0].t0 - 1), ...aside];
+  const count = (segs: Segment[]) => segs.reduce((n, s) => n + s.frames.length, 0);
+  return count(joined) >= count(ring) ? withLines(joined, ring) : withLines(ring, aside);
+}
+
+/** `segs` plus the log lines that only `dropped` has, as one frame at the end: their own times overlap what is kept. */
+function withLines(segs: Segment[], dropped: Segment[]): Segment[] {
+  const strings = (list: Segment[]) => list.flatMap((s) => [s.key, ...s.frames]);
+  const kept = new Set(strings(segs)); // a segment cut by a step back is in both, in part or whole
+  const events = strings(dropped)
+    .filter((f) => !kept.has(f))
+    .flatMap((f) => (JSON.parse(f) as Delta).events ?? []);
+  if (!events.length) return segs;
+  const last = segs[segs.length - 1];
+  const frames = [...last.frames, JSON.stringify({ t: last.end, events })];
+  return [...segs.slice(0, -1), { ...last, frames, bytes: sizeOf(last.key, frames) }];
+}
 
 /** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
 function patchEntity(prev: Entity, p: EntityPatch): Entity {
@@ -142,11 +185,16 @@ export class History {
   private segmentMs: number;
   private sampleMs: number;
   private now: () => number;
+  private uptime: () => number;
   private segments: Segment[] = [];
+  /** What was stamped later than a step back that was believed: put back if the clock turns out to have been slow. */
+  private aside: Segment[] = [];
   private cur: State | null = null; // what a replay client holds right now (after the last recorded frame)
   private pendingEvents: LabEvent[] = [];
   private meta: { site: string; tz: string; display?: Snapshot['display'] } = { site: '', tz: '' };
   private bytes = 0;
+  private behind = 0; // samples in a row at which the clock read earlier than the last recorded one
+  private lastUp = NaN; // uptime at the last recorded sample; NaN: not known
 
   constructor(o: HistoryOptions) {
     this.windowMs = o.hours * 3600_000;
@@ -154,6 +202,7 @@ export class History {
     this.segmentMs = Math.max(60_000, Math.min(o.segmentMs ?? SEGMENT_MS, this.windowMs / 4 || SEGMENT_MS));
     this.sampleMs = o.sampleMs ?? 30_000;
     this.now = o.now ?? Date.now;
+    this.uptime = o.uptime ?? (() => uptime() * 1000); // goes on while the host is suspended; performance.now() may not
   }
 
   get enabled(): boolean {
@@ -187,6 +236,28 @@ export class History {
   record(snap: Snapshot): void {
     if (!this.enabled || !snap.entities.length) return; // before the first poll there is nothing worth a keyframe
     const t = this.now();
+    let seg = this.segments.at(-1);
+    let stepped = false;
+    if (seg && t < seg.end) {
+      // Either the clock is wrong now, or it ran ahead before and has been corrected. Touch nothing until it is clear
+      // which (events wait): a glitch must not cost the ring, but what is stamped in the future would stall a replay.
+      if (++this.behind < Math.max(3, STEP_BACK_MS / this.sampleMs)) return;
+      this.setAside(t);
+      seg = this.segments.at(-1);
+      stepped = true;
+    } else if (seg && this.aside.length && this.aside[0].end <= t) {
+      const past = this.aside.filter((s) => s.end <= t);
+      this.aside = this.aside.slice(past.length);
+      // The clock was set forward past it: it was slow and has recovered. Reached just by time passing, recorded or not
+      // (suspended, down): it did run ahead, forget it.
+      if (this.clockJumped(seg, t)) {
+        this.segments = rejoin(this.segments, past);
+        stepped = true;
+      }
+      this.bytes = this.countBytes();
+    }
+    this.behind = 0;
+    this.lastUp = this.uptime();
     this.meta = { site: snap.site, tz: snap.tz ?? '', ...(snap.display ? { display: snap.display } : {}) };
     const events = this.pendingEvents.splice(0).slice(-FRAME_EVENTS);
     const next: State = {
@@ -195,8 +266,7 @@ export class History {
       sources: snap.sources,
       events: [],
     };
-    const seg = this.segments[this.segments.length - 1];
-    if (!this.cur || !seg || t - seg.t0 >= this.segmentMs) {
+    if (!this.cur || !seg || stepped || t - seg.t0 >= this.segmentMs) {
       // The log runs on across segments: keep the lines a replay opening here still shows. Apart from `events`,
       // which a query crossing into this segment reports as new. None after a restart (`cur` is null).
       const tail = [...(this.cur?.events ?? []), ...events].slice(-KEY_EVENTS);
@@ -213,7 +283,7 @@ export class History {
       this.segments.push({ t0: t, end: t, key, frames: [], bytes: key.length });
       this.bytes += key.length;
     } else {
-      seg.end = Math.max(seg.end, t); // max: the clock may step back
+      seg.end = t;
       // Track what the client would hold (damped), not the raw snapshot, so slow drifts still add up to a frame.
       const entities = new Map<string, Entity>();
       for (const e of next.entities.values()) entities.set(e.id, damp(this.cur.entities.get(e.id), e));
@@ -236,7 +306,23 @@ export class History {
     this.evict(t);
   }
 
+  /**
+   * Believe a step back to `t`: take what is stamped later out of the ring. Either it was recorded while the clock ran
+   * ahead, or the clock is slow now; the two look the same until the clock moves on, so keep it (see docs/history.md).
+   */
+  private setAside(t: number): void {
+    const all = rejoin(this.segments, this.aside);
+    this.aside = all.filter((s) => s.end > t);
+    this.segments = cutAfter(all, t); // not of the old ring: its log lines may have moved
+    this.bytes = this.countBytes();
+  }
+
+  private countBytes(): number {
+    return [...this.segments, ...this.aside].reduce((n, s) => n + s.bytes, 0);
+  }
+
   private evict(t: number): void {
+    while (this.aside.length && this.bytes > this.maxBytes) this.bytes -= this.aside.shift()!.bytes;
     while (this.segments.length > 1) {
       const second = this.segments[1];
       // A segment may go once the NEXT one already starts inside the window (so the window stays fully covered).
@@ -249,7 +335,7 @@ export class History {
   query(q: HistoryQuery = {}): HistoryResponse | null {
     const now = this.now();
     const oldest = this.segments[0]?.t0;
-    if (oldest === undefined) return null;
+    if (oldest === undefined || oldest > now) return null; // all in the future: the clock was corrected, see record()
     // A NaN/Infinity field means "default": NaN would never satisfy `c >= to` (the frame loop spins forever) and an
     // infinite value would reach the JSON response as null. HTTP input is already finite (parseWhen/parseSpan); this guards direct callers.
     const fin = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined);
@@ -262,6 +348,7 @@ export class History {
     if (this.endedBefore(this.segments[si], from)) {
       if (++si === this.segments.length) return null;
       from = this.segments[si].t0;
+      if (from > now) return null; // only the future follows: as above
     }
     let to = Math.min(fin(q.to) ?? now, now);
     if (to < from) to = from;
@@ -350,16 +437,24 @@ export class History {
     return t - seg.end > 2 * this.sampleMs; // 2: a timer may run late
   }
 
+  /** Whether the clock moved on from the last sample (in `seg`) to `t` by more than the time that passed. */
+  private clockJumped(seg: Segment, t: number): boolean {
+    const passed = this.uptime() - this.lastUp;
+    // Negative: the host was restarted, so how long it took is not known (nor when NaN). Then keep the ring as it is.
+    return passed >= 0 && t - seg.end - passed > 2 * this.sampleMs;
+  }
+
   /** Persist (atomic rename) / restore. Same bounded content as memory; a load drops what is out of the window. */
   save(dir: string): void {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, 'history.json');
-    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta: this.meta, segments: this.segments }));
+    const { meta, segments, aside, lastUp } = this;
+    writeFileSync(file + '.tmp', JSON.stringify({ v: 1, meta, segments, aside, lastUp }));
     renameSync(file + '.tmp', file);
   }
 
   load(dir: string): number {
-    let data: { v?: number; meta?: { site: string; tz: string; display?: Snapshot['display'] }; segments?: Segment[] };
+    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[]; lastUp?: unknown };
     try {
       data = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     } catch {
@@ -367,16 +462,30 @@ export class History {
     }
     if (data.v !== 1 || !Array.isArray(data.segments)) return 0;
     const t = this.now();
-    const ok = data.segments.filter(
-      (s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames) && s.t0 <= t,
-    );
-    this.segments = ok.map((s) => {
-      const frames = s.frames.filter((f) => typeof f === 'string');
-      // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
-      const end = typeof s.end === 'number' ? s.end : s.t0 + SEGMENT_MS;
-      return { t0: s.t0, end, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
-    });
-    this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
+    // Segments from the future stay for now: at boot the clock may not be set yet. record() decides.
+    const read = (segs: Segment[]): Segment[] =>
+      segs
+        .filter((s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames))
+        .map((s) => {
+          const frames = s.frames.filter((f) => typeof f === 'string');
+          // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
+          // (Up to now, unless anything in it is later: then the clock ran ahead, and record() must see that. Not just the
+          // last frame: such a file may go on in the same segment after the clock was corrected.)
+          const last = frames.reduce((m, f) => Math.max(m, frameTime(f) || 0), s.t0);
+          const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
+          return { t0: s.t0, end, key: s.key, frames, bytes: sizeOf(s.key, frames) };
+        });
+    // record() only looks at the last segment. An older file may hold future frames before that one: a later segment
+    // that starts earlier shows the clock was corrected, so they can go right away.
+    let next = Infinity;
+    this.segments = [];
+    for (const s of read(data.segments).reverse()) {
+      this.segments.unshift(...(s.end > t && s.end > next ? cutAfter([s], next) : [s]));
+      next = Math.min(next, s.t0);
+    }
+    this.aside = Array.isArray(data.aside) ? read(data.aside) : [];
+    this.lastUp = typeof data.lastUp === 'number' ? data.lastUp : NaN;
+    this.bytes = this.countBytes();
     if (data.meta) this.meta = data.meta;
     this.cur = null; // the next record() starts a fresh segment: no chain across a restart
     this.evict(t);
