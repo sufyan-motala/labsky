@@ -557,6 +557,26 @@ test('while everything recorded is in the future there is no replay, so the page
   assert.equal(h.query()!.to, r.at());
 });
 
+test('a window with nothing recorded in it but the future gives no replay after a restart', (t) => {
+  const r = busy();
+  r.run(20);
+  r.tick(3 * H);
+  r.run(240); // two hours, stamped three hours ahead
+  const dir = saved(t, r.h);
+  r.tick(-3 * H);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  assert.equal(h.query({ from: r.at() - H }), null);
+  const all = h.query()!; // what was recorded before the clock ran ahead can still be replayed
+  assert.ok(all.frames.length > 0 && all.from < all.to && all.to === r.at());
+  for (let k = 0; k < 12; k++) {
+    r.tick(30_000);
+    h.record(snap([ent('new', k / 20)]));
+  }
+  const q = h.query({ from: r.at() - H })!;
+  assert.ok(q.from < q.to && q.to === r.at() && q.frames.length > 0);
+});
+
 for (const slow of [H / 3, 2 * H, 365 * 24 * H])
   test(`a clock still ${slow / 60_000} min slow at boot erases no saved history`, (t) => {
     const r = busy();

@@ -291,6 +291,7 @@ export class History {
     if (this.endedBefore(this.segments[si], from)) {
       if (++si === this.segments.length) return null;
       from = this.segments[si].t0;
+      if (from > now) return null; // only the future follows: as above
     }
     let to = Math.min(fin(q.to) ?? now, now);
     if (to < from) to = from;

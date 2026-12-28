@@ -75,5 +75,6 @@ Nothing is recorded while labsky is down: a replay window that opens during down
 If the clock steps back, recording pauses until it has caught up, or until it has stayed back for 5 minutes (at least
 3 samples). Then the new time is believed and everything stamped later than it is dropped. So a clock that is slow for
 less than that erases nothing (also right after a restart); one that ran ahead and is corrected costs the samples it
-stamped in the future plus the pause. A clock that jumps far ahead, however briefly, still pushes old segments out of
-the window.
+stamped in the future plus the pause. Of the log lines that arrive during a pause at most the newest 50 are kept (30 if
+a new segment starts after it, as it does when the new time is believed). A clock that jumps far ahead, however
+briefly, still pushes old segments out of the window.
