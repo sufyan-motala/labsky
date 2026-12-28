@@ -65,6 +65,21 @@ test('vault: a target too long to be a path is not a link', () => {
   assert.deepEqual(wikilinks(`[[${'a/'.repeat(100_000)}One]] [[Two]]`), ['two']);
 });
 
+test('vault: an accent that only composes in lower case still links', () => {
+  for (const name of ['H\u0331anukkah', 'T\u0308x', 'J\u030cy']) {
+    for (const link of [name, `Knowledge/${name}`]) {
+      const r = mapVault(
+        [
+          { path: `Knowledge/${name}.md`, text: '' },
+          { path: 'Knowledge/Start.md', text: `[[${link}]]` },
+        ],
+        o,
+      );
+      assert.equal(r.edges?.length, 1, link);
+    }
+  }
+});
+
 test('vault: an accent links however the file system spells it', () => {
   const r = mapVault(
     [

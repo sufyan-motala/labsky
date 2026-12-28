@@ -45,7 +45,7 @@ export function wikilinks(text: string): string[] {
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
 /** Lower-cased, and one spelling for accents: macOS writes them as two characters in file names. */
-const fold = (s: string) => s.normalize('NFC').toLowerCase();
+const fold = (s: string) => s.toLowerCase().normalize('NFC');
 
 /**
  * Finds the note a link means. Obsidian writes a path when the name alone is not unique. The path can start above or
