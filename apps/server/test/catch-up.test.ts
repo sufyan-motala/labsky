@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
-import { CATCH_UP_ROWS, NewestRows } from '../src/adapters/digest.ts';
+import { CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
 import { RECENT_SEEN_MAX, recentEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
@@ -160,6 +160,7 @@ function setup(t: TestContext, s: Source) {
   let refuse: (size: number) => boolean = () => false;
   let blank = () => false;
   let failOther = false;
+  let noBody = false;
   let hang: (size: number) => boolean = () => false;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const u = new URL(url);
@@ -169,6 +170,7 @@ function setup(t: TestContext, s: Source) {
     if (refuse(size)) return new Response('no', { status: 500 });
     if (hang(size))
       return new Promise<Response>((_, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
+    if (noBody) return Response.json({});
     if (blank()) return Response.json(s.body([]));
     return Response.json(s.body(rows.toSorted((a, b) => b.t - a.t).slice(0, size)));
   });
@@ -195,6 +197,10 @@ function setup(t: TestContext, s: Source) {
     /** The other requests of the poll fail. */
     failOther: (on: boolean) => {
       failOther = on;
+    },
+    /** The history answers 200, but without a history in it. */
+    noBody: (on: boolean) => {
+      noBody = on;
     },
     texts: () => events.map((e) => e.text),
     blank: (f: () => boolean) => {
@@ -514,6 +520,85 @@ for (const [name, digest] of [
     assert.ok(w.texts().includes(digest));
   });
 }
+
+for (const [name, digest] of [
+  ['sabnzbd', 'sabnzbd: 45 downloaded in the last hour'],
+  ['radarr', 'radarr: 45 grabbed in the last hour'],
+]) {
+  test(`${name}: the hourly digest counts the whole hour, not just the newest page`, async (t) => {
+    const w = setup(t, SOURCES[name]);
+    await w.poll(0);
+    const said: string[] = [];
+    // One a minute, each printed as it lands: no poll ever needs more than the short page.
+    for (let m = 1; m <= 65; m++) {
+      if (m > 10 && m <= 55) w.add(1, m * MIN, MIN);
+      await w.poll(m * MIN);
+      said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+    }
+    assert.deepEqual(said, [digest]);
+    // Next hour: what the first digest counted is over an hour old by now.
+    said.length = 0;
+    w.add(2, 118 * MIN, MIN);
+    for (let m = 118; m <= 125; m++) {
+      await w.poll(m * MIN);
+      said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+    }
+    assert.deepEqual(said, [digest.replace('45', '2')]);
+  });
+}
+
+/** The digests of minutes 30 to 95, with a download every minute after the first of them. */
+async function digestsFrom30(w: ReturnType<typeof setup>): Promise<string[]> {
+  const said: string[] = [];
+  for (let m = 30; m <= 95; m++) {
+    if (m > 30) w.add(1, m * MIN, MIN);
+    await w.poll(m * MIN);
+    said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+  }
+  return said;
+}
+
+test('sabnzbd: the first digest comes an hour after the first good poll', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  w.failOther(true);
+  // Under an hour: after a longer outage a digest hour that began too early is over at the first good poll, unnoticed.
+  for (let m = 0; m < 30; m += 5) await assert.rejects(w.poll(m * MIN));
+  w.failOther(false);
+  assert.deepEqual(await digestsFrom30(w), ['sabnzbd: 60 downloaded in the last hour']);
+});
+
+test('sabnzbd: answers without a history in them do not start the first digest hour', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  w.noBody(true);
+  for (let m = 0; m < 30; m += 5) await w.poll(m * MIN);
+  w.noBody(false);
+  assert.deepEqual(await digestsFrom30(w), ['sabnzbd: 60 downloaded in the last hour']);
+});
+
+test('sabnzbd: a clock that runs ahead does not lose the downloads that left the page before their time', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  await w.poll(0);
+  const said: string[] = [];
+  // 60 downloads in ten minutes, dated five minutes ahead: many are off the page before the clock gets there.
+  for (let m = 1; m <= 125; m++) {
+    if (m > 20 && m <= 30) w.add(6, (m + 5) * MIN, MIN);
+    await w.poll(m * MIN);
+    said.push(...w.texts().filter((l) => l.endsWith('in the last hour')));
+  }
+  assert.deepEqual(said, ['sabnzbd: 60 downloaded in the last hour']);
+});
+
+test('LastHour: rows dated in the future are not counted hour after hour', () => {
+  const hour = new LastHour<{ id: number; t?: number }>(
+    (r) => r.id,
+    (r) => r.t,
+  );
+  const rows = [{ id: 1, t: T0 }, { id: 2, t: T0 + 180 * MIN }, { id: 3 }, { id: 4, t: T0 - 60 * MIN }];
+  assert.deepEqual(hour.add(rows, T0), [rows[0]]);
+  assert.deepEqual(hour.add([], T0 + 60 * MIN), []);
+  assert.deepEqual(hour.add([], T0 + 180 * MIN), [rows[1]], 'counted once its time has come');
+  assert.deepEqual(hour.add([], T0 + 240 * MIN), []);
+});
 
 test('sabnzbd: a long page that hangs does not take the poll with it', async (t) => {
   const s = SOURCES.sabnzbd;
