@@ -5,7 +5,7 @@
 // dropped (and every link to them), and only the file NAME ever reaches the screen: never a note's content.
 // Symlinks, hidden entries and files over 512 KB are skipped.
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import type { Edge, Entity } from '@labsky/model';
 import type { Config } from '../config.ts';
 import type { Adapter, PollResult } from './types.ts';
@@ -35,7 +35,7 @@ export function wikilinks(text: string): string[] {
     let t = m[1];
     // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
     t = t.split(/\\?\|/)[0].split('#')[0].trim();
-    t = t.replace(/^(?:\.{0,2}\/)+/, '').replace(/\.md$/i, '');
+    t = t.replace(/\.md$/i, '');
     if (t) out.push(t.toLowerCase());
   }
   return out;
@@ -43,17 +43,40 @@ export function wikilinks(text: string): string[] {
 
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
+/** Lower-cased, and one spelling for accents: macOS writes them as two characters in file names. */
+const fold = (s: string) => s.normalize('NFC').toLowerCase();
+
 /**
- * The note a link target means, out of the `paths` that share its name (sorted). Obsidian writes a path when the name
- * alone is not unique; it can start above or below VAULT_DIR, so the shorter of the two only has to end the other.
- * A path that fits none of them points at a note that is not read. Without a path the first one is a stable guess.
+ * Finds the note a link means. Obsidian writes a path when the name alone is not unique. The path can start above or
+ * below VAULT_DIR, so the shorter of the two only has to end the other; with several candidates the first path (sorted)
+ * wins, a stable guess. A path that fits no note points at one that is not read: no link. Maps, not a scan per link: a
+ * vault can hold thousands of notes named "index".
  */
-function resolveLink(target: string, paths: string[] = []): string | undefined {
-  if (!target.includes('/')) return paths[0];
-  const names = paths.map((p) => p.toLowerCase().replace(/\.md$/, ''));
-  let i = names.indexOf(target);
-  if (i === -1) i = names.findIndex((n) => n.endsWith(`/${target}`) || target.endsWith(`/${n}`));
-  return paths[i];
+function linkResolver(sorted: string[]): (target: string, from: string) => string | undefined {
+  const full = new Map<string, string>();
+  const endings = new Map<string, string>(); // "a/b/c", "b/c" and "c" of every path
+  for (const p of sorted) {
+    const name = fold(p.replace(/\.md$/i, ''));
+    if (!full.has(name)) full.set(name, p);
+    for (let rest = name; ; rest = rest.slice(rest.indexOf('/') + 1)) {
+      if (!endings.has(rest)) endings.set(rest, p);
+      if (!rest.includes('/')) break;
+    }
+  }
+  return (target, from) => {
+    const relative = /^\.\.?\//.test(target);
+    let t = fold(relative ? posix.join(posix.dirname(from), target) : posix.normalize(target));
+    if (relative && !t.startsWith('../')) return full.get(t);
+    t = t.replace(/^(?:\.\.\/|\/)+/, '');
+    const hit = full.get(t) ?? endings.get(t);
+    if (hit) return hit;
+    while (t.includes('/')) {
+      t = t.slice(t.indexOf('/') + 1);
+      const below = full.get(t);
+      if (below) return below;
+    }
+    return undefined;
+  };
 }
 
 /** Pure mapping: the files in, entities and edges out. */
@@ -65,19 +88,13 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
   });
 
   kept.sort((a, b) => a.path.localeCompare(b.path));
-  const byStem = new Map<string, string[]>();
-  for (const f of kept) {
-    const name = stem(f.path).toLowerCase();
-    const same = byStem.get(name);
-    if (same) same.push(f.path);
-    else byStem.set(name, [f.path]);
-  }
+  const resolve = linkResolver(kept.map((f) => f.path));
 
   const links = new Map<string, Set<string>>();
   const degree = new Map<string, number>();
   for (const f of kept) {
     for (const t of wikilinks(f.text)) {
-      const to = resolveLink(t, byStem.get(stem(t)));
+      const to = resolve(t, f.path);
       if (!to || to === f.path) continue;
       const pair = f.path < to ? `${f.path}\n${to}` : `${to}\n${f.path}`;
       let s = links.get(pair);

@@ -40,6 +40,37 @@ test('vault: a link with a path goes to that note, not to another one of the sam
   assert.deepEqual(linksOf('[[Overview]]'), ['Hermes/Overview.md'], 'no path: the first one');
 });
 
+test('vault: a relative link starts at the folder of its own note', () => {
+  const linksOf = (text: string) =>
+    mapVault(
+      [
+        { path: 'Hermes/Overview.md', text: '' },
+        { path: 'Hermes/Sub/Overview.md', text: '' },
+        { path: 'Knowledge/Overview.md', text: '' },
+        { path: 'Knowledge/Sub/Overview.md', text: '' },
+        { path: 'Knowledge/Sub/Start.md', text },
+      ],
+      o,
+    ).edges?.map((e) => [e.from, e.to].find((x) => !x.endsWith('Start.md'))?.slice(11));
+  assert.deepEqual(linksOf('[[../Overview]]'), ['Knowledge/Overview.md']);
+  assert.deepEqual(linksOf('[[./Overview]]'), ['Knowledge/Sub/Overview.md']);
+  assert.deepEqual(linksOf('[[../Sub/Overview]]'), ['Knowledge/Sub/Overview.md']);
+  assert.deepEqual(linksOf('[[Knowledge/Sub/../Overview]]'), ['Knowledge/Overview.md']);
+  assert.deepEqual(linksOf('[[../../../Vault/Hermes/Overview]]'), ['Hermes/Overview.md'], 'above VAULT_DIR and back');
+  assert.deepEqual(linksOf('[[../Missing]]'), []);
+});
+
+test('vault: an accent links however the file system spells it', () => {
+  const r = mapVault(
+    [
+      { path: 'Knowledge/Cafe\u0301/Menu.md', text: '' },
+      { path: 'Knowledge/Start.md', text: '[[Knowledge/Caf\u00e9/Menu]]' },
+    ],
+    o,
+  );
+  assert.equal(r.edges?.length, 1);
+});
+
 test('vault: allowlist, exclude, edges, dedupe and parents', () => {
   const r = mapVault(
     [
