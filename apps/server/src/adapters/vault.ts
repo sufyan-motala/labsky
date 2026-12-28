@@ -199,27 +199,36 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
 }
 
 /**
- * macOS stores accented names decomposed, and a pattern may be typed either way. This only ever adds matches to the
- * pattern as written: rewriting it could change its meaning and show a note that was hidden.
+ * One spelling for accents, letter case kept: lower-casing a whole pattern would turn `\S` into `\s`. A few letters
+ * only have a composed form in lower case (H + U+0331), so just those are lower-cased.
+ */
+const compose = (s: string) =>
+  s.normalize('NFC').replace(/\p{L}\p{M}+/gu, (m) => {
+    const lower = fold(m);
+    return lower.length < m.length ? lower : m;
+  });
+
+/**
+ * macOS stores accented names decomposed, and a pattern may be typed either way. So the pattern is tried as written on
+ * the path as stored, then with both composed. Never mix the two: a composed exemption, `^Notes/(?!Café/)`, does not
+ * recognise a decomposed path and would hide what it exempts.
  */
 export function parseExclude(src: string): Exclude | null {
   const s = src.trim();
   if (!s) return null;
-  let patterns: RegExp[];
+  let written: RegExp;
   try {
-    patterns = [new RegExp(s, 'i')];
+    written = new RegExp(s, 'i');
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }
+  let composed: RegExp | null = null;
   try {
-    patterns.push(new RegExp(s.normalize('NFC'), 'i'));
+    composed = new RegExp(compose(s), 'i');
   } catch {
     // Composing can break a contrived pattern; the one as written still applies.
   }
-  return {
-    test: (path) =>
-      [path, path.normalize('NFC'), path.normalize('NFD'), fold(path)].some((p) => patterns.some((re) => re.test(p))),
-  };
+  return { test: (path) => written.test(path) || (composed?.test(compose(path)) ?? false) };
 }
 
 export function vaultAdapter(c: Config['vault']): Adapter {

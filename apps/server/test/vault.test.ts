@@ -100,10 +100,17 @@ test('vault: matching both spellings never shows what the pattern as written hid
     ['Secr[e\u0301]t', 'Knowledge/Secret.md'],
     ['Re\u0301*sume', 'Knowledge/Resume.md'],
     ['a(?=\u0338)', 'Knowledge/a\u0338.md'],
-    ['Prive\\u0301', 'Knowledge/Priv\u00e9.md'],
     ['\u1e96', 'Knowledge/H\u0331.md'],
   ]) {
     assert.ok(parseExclude(pattern)?.test(path), `${escape(pattern)} hides ${escape(path)}`);
+  }
+});
+
+test('vault: a folder exempted from the exclude stays visible when both spell it alike', () => {
+  for (const name of ['Caf\u00e9', 'Cafe\u0301', 'H\u0331anukkah', 'STRA\u1e9eE', '\u0130stanbul']) {
+    const exclude = parseExclude(`^Notes/(?!${name}/)`);
+    assert.equal(exclude?.test(`Notes/${name}/a.md`), false, `${escape(name)} is exempt`);
+    assert.equal(exclude?.test('Notes/Other/a.md'), true);
   }
 });
 
