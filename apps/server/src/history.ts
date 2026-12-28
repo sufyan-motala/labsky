@@ -68,12 +68,15 @@ function cutAfter(segs: Segment[], t: number): Segment[] {
     });
 }
 
-/** `ring` with `aside` put back in place of what overlaps it, unless that costs more frames than it returns. */
+/**
+ * `ring` with `aside` put back in place of what overlaps it, unless that costs more recorded time than it returns.
+ * Time, not frames: a quiet lab leaves hardly any, however long it was recorded.
+ */
 function rejoin(ring: Segment[], aside: Segment[]): Segment[] {
   if (!aside.length) return ring;
   const joined = [...cutAfter(ring, aside[0].t0 - 1), ...aside];
-  const count = (segs: Segment[]) => segs.reduce((n, s) => n + s.frames.length, 0);
-  return count(joined) >= count(ring) ? withLines(joined, ring) : withLines(ring, aside);
+  const covered = (segs: Segment[]) => segs.reduce((n, s) => n + s.end - s.t0, 0);
+  return covered(joined) >= covered(ring) ? withLines(joined, ring) : withLines(ring, aside);
 }
 
 /** `segs` plus the log lines that only `dropped` has, as one frame at the end: their own times overlap what is kept. */
@@ -237,7 +240,9 @@ export class History {
     if (!this.enabled || !snap.entities.length) return; // before the first poll there is nothing worth a keyframe
     const t = this.now();
     let seg = this.segments.at(-1);
-    let stepped = false;
+    const jumped = !!seg && this.clockJumped(seg, t);
+    // Any gap (clock set forward, host suspended) opens a new segment: rejoin() counts `t0` to `end` as recorded.
+    let stepped = !!seg && this.endedBefore(seg, t);
     if (seg && t < seg.end) {
       // Either the clock is wrong now, or it ran ahead before and has been corrected. Touch nothing until it is clear
       // which (events wait): a glitch must not cost the ring, but what is stamped in the future would stall a replay.
@@ -250,10 +255,7 @@ export class History {
       this.aside = this.aside.slice(past.length);
       // The clock was set forward past it: it was slow and has recovered. Reached just by time passing, recorded or not
       // (suspended, down): it did run ahead, forget it.
-      if (this.clockJumped(seg, t)) {
-        this.segments = rejoin(this.segments, past);
-        stepped = true;
-      }
+      if (jumped) this.segments = rejoin(this.segments, past);
       this.bytes = this.countBytes();
     }
     this.behind = 0;
