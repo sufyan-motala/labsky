@@ -404,8 +404,9 @@ export class History {
     this.segments = ok.map((s) => {
       const frames = s.frames.filter((f) => typeof f === 'string');
       // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
-      // (Up to now, unless its last frame is later: then the clock ran ahead, and record() must see that.)
-      const last = frameTime(frames.at(-1) ?? '') || s.t0;
+      // (Up to now, unless anything in it is later: then the clock ran ahead, and record() must see that. Not just the
+      // last frame: such a file may go on in the same segment after the clock was corrected.)
+      const last = frames.reduce((m, f) => Math.max(m, frameTime(f) || 0), s.t0);
       const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
       return { t0: s.t0, end, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
     });

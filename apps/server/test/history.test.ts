@@ -542,6 +542,31 @@ for (const withEnd of [true, false])
     assert.deepEqual(h.query({ from: 0 })!.frames.at(-1)!.remove, ['a']);
   });
 
+// Before `end` was saved, recording went on in the same segment after a correction: its last frame looks fine.
+for (const [name, shift] of [
+  ['opened', (s: { t0: number }) => void (s.t0 += H / 3)],
+  ['ran', (s: { frames: string[] }) => (s.frames[5] = s.frames[5].replace(/\d+/, (n) => String(+n + H / 3)))],
+] as [string, (s: { t0: number; frames: string[] }) => void][])
+  test(`an older file whose last segment ${name} with the clock ahead, corrected before the save, does not stall the replay`, (t) => {
+    const r = busy();
+    r.run(20);
+    const dir = saved(t, r.h);
+    const file = join(dir, 'history.json');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    shift(data.segments[0]);
+    delete data.segments[0].end;
+    writeFileSync(file, JSON.stringify(data));
+    const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+    h.load(dir);
+    for (let k = 0; k < 12; k++) {
+      r.tick(30_000);
+      h.record(snap([ent('new', k / 20)]));
+    }
+    const q = h.query({ from: 0 });
+    assert.equal(q?.to, r.at());
+    assert.equal(q.frames.at(-1)?.patch?.[0].metrics?.cpu, 11 / 20);
+  });
+
 test('while everything recorded is in the future there is no replay, so the page shows the live lab', (t) => {
   const r = busy();
   r.run(20);
