@@ -1,5 +1,6 @@
-// Timelapse replay: `?replay=24h&speed=600` feeds the normal client store from /api/history instead of SSE, so the
-// scene and HUD need no changes. URL-driven and read-only; no controls. Pure helpers first (tested), driver last.
+// Timelapse replay: `?replay=24h&speed=600` feeds the normal client store from /api/history instead of SSE; the
+// scene and HUD only handle the rewind and the replay's clock. URL-driven and read-only; no controls.
+// Pure helpers first (tested), driver last.
 import type { Delta, Snapshot } from '@labsky/model';
 import type { Store } from './state.ts';
 

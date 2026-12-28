@@ -20,7 +20,9 @@ Window units: `s`, `m`, `h`, `d` (`replay=90m`, `replay=2d`). `speed` is replay 
 Remove `?replay` to go back to live. If the server has no history (`LABSKY_HISTORY_HOURS=0`, or nothing recorded yet)
 the page quietly shows the live lab.
 
-The scene needs nothing special: the client feeds its normal store from history frames instead of the SSE stream.
+The client feeds its normal store from history frames instead of the SSE stream, and the scene draws them like live
+data. Only the afterglow and the start of a pass are handled separately: a replay neither uses nor changes the embers
+saved in the browser, and each pass starts without embers and without events still waiting to be drawn.
 
 For a headless render (a "day in the lab" video), `window.__labskyReplay` is
 `{ t, from, to, speed, applied, frames, loops, done }`: wait for `loops >= 1`, or use `loop=0` and wait for `done`.
