@@ -16,10 +16,12 @@ export interface NoteFile {
   text: string;
 }
 
+type Exclude = { test(path: string): boolean };
+
 export interface VaultOpts {
   folders: string[];
   /** case-insensitive regex tested against the note path */
-  exclude: RegExp | null;
+  exclude: Exclude | null;
   maxNotes: number;
   maxEdges: number;
 }
@@ -45,7 +47,7 @@ export function wikilinks(text: string): string[] {
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
 
 /** Lower-cased, and one spelling for accents: macOS writes them as two characters in file names. */
-const fold = (s: string) => s.normalize('NFC').toLowerCase();
+const fold = (s: string) => s.toLowerCase().normalize('NFC');
 
 /**
  * Finds the note a link means. Obsidian writes a path when the name alone is not unique. The path can start above or
@@ -196,14 +198,115 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
   return true;
 }
 
-export function parseExclude(src: string): RegExp | null {
+/** `\u0301` or `\xe9` as the character itself, so it is seen as part of the letter before it. ASCII stays escaped: it may be syntax. */
+const unescapeAccents = (s: string) =>
+  s.replace(/\\(?:u([\da-fA-F]{4})|x([\da-fA-F]{2})|.)/gs, (m, u?: string, x?: string) => {
+    const code = Number.parseInt(u ?? x ?? '0', 16);
+    return code > 0x7f ? String.fromCharCode(code) : m;
+  });
+
+// What to step over whole (an escape), a class, or a letter with its marks (Korean: with its vowel and final). A mark
+// after an escape, a class or regex syntax is left alone: it does not belong to a known letter.
+const ATOM =
+  /\\(?:u[\da-fA-F]{4}|x[\da-fA-F]{2}|c[A-Za-z]|.)|(\[(?:\\.|[^\]\\])*\])|([\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[^\\[\](){}|^$.*+?=!<>:\p{M}]\p{M}*)(?=([?*+{])?)/gsu;
+
+// The same, and every other character that matches something: `.`, or a mark on its own.
+const ANY_ATOM = new RegExp(`${ATOM.source}|[^\\\\[\\](){}|^$*+?]`, ATOM.flags);
+
+// `?`, `{1}` and `{0,1}` do not repeat.
+const REPEAT = /^(?:[*+]|\{(?!(?:0,)?1\})\d)/;
+
+/** Start and end of every repeated group, an outer one after those inside it. */
+function repeatedGroups(src: string): [number, number][] {
+  const open: number[] = [];
+  const out: [number, number][] = [];
+  for (const { 0: m, index } of src.matchAll(/\\.|\[(?:\\.|[^\]\\])*\]|[()]/gs)) {
+    if (m === '(') open.push(index);
+    else if (m === ')') {
+      const start = open.pop() ?? 0;
+      if (REPEAT.test(src.slice(index + 1))) out.push([start, index]);
+    }
+  }
+  return out;
+}
+
+type Known = (spelling: string) => boolean;
+
+/**
+ * Whether the parts of a repeated piece of the pattern already add up to a spelling. Adding it there again gives every
+ * such letter in a path two ways to match, and a path that fails in the end is tried in all 2^n combinations.
+ */
+function knownIn(repeated: string): Known {
+  const atoms = Array.from(repeated.matchAll(ANY_ATOM), ([m, , letter, quantifier]) =>
+    letter && quantifier && m.length > 1 ? `${m}*` : m,
+  );
+  const re = new RegExp(`^(?:${atoms.join('|')})+$`, 'i');
+  return (spelling) => {
+    // A part that matches `ê` gets its other spelling too, so `ê` and a mark add up to a decomposed `ế`.
+    for (let i = 1; i === 1 || i < spelling.length; i++) {
+      if (re.test(spelling.slice(0, i).normalize('NFC') + spelling.slice(i))) return true;
+    }
+    return false;
+  };
+}
+
+/** A class matches one character, so `[eé]` also needs the longer spelling of the accented letters in it. */
+function bothInClass(cls: string, known: Known): string {
+  if (cls.startsWith('[^') || !/[^\0-\x7f]/.test(cls)) return cls;
+  const re = new RegExp(cls, 'i');
+  const spelled = new Set<string>();
+  for (let code = 0xc0; code <= 0xffff; code++) {
+    if (code === 0xac00) code = 0xd7a4; // Korean syllables: 11172 more spellings, and not accents.
+    const c = String.fromCharCode(code);
+    const nfd = c.normalize('NFD').toLowerCase();
+    if (nfd.length > 1 && re.test(c) && !known(nfd)) spelled.add(nfd);
+  }
+  return spelled.size ? `(?:${[cls, ...spelled].join('|')})` : cls;
+}
+
+/** The pattern with every accented letter matching both of its spellings: `é` becomes `(?:é|e\u0301)`. */
+function bothSpellings(pattern: string): string {
+  const src = unescapeAccents(pattern);
+  const groups = repeatedGroups(src).map(([start, end]) => ({ start, end, known: knownIn(src.slice(start, end)) }));
+  return src.replace(
+    ATOM,
+    (m, cls: string | undefined, letter: string | undefined, quantifier: string | undefined, at: number) => {
+      const group = groups.findLast((g) => g.start < at && at < g.end);
+      if (cls) {
+        const repeated = REPEAT.test(src.slice(at + m.length));
+        return bothInClass(cls, group?.known ?? (repeated ? knownIn(cls) : () => false));
+      }
+      const nfd = m.normalize('NFD');
+      // In a decomposed `e\u0301?` only the mark is optional, not the letter.
+      if (!letter || nfd.length === 1 || (quantifier && m.length > 1)) return m;
+      // fold: a few letters only have a composed form in lower case (H + U+0331).
+      const others = [m.normalize('NFC'), nfd, fold(m)].filter((f) => f !== m && !group?.known(f));
+      return others.length ? `(?:${[...new Set([m, ...others])].join('|')})` : m;
+    },
+  );
+}
+
+/**
+ * macOS stores accented names decomposed, and a pattern may be typed either way, so an accented letter in the pattern
+ * matches both spellings. The path is tested as stored: composing it would make `^Notes/(?!Cafe)` stop recognising a
+ * decomposed Café and hide what it exempts. The pattern as written applies too, so this never shows what it hides.
+ */
+export function parseExclude(src: string): Exclude | null {
   const s = src.trim();
   if (!s) return null;
+  let written: RegExp;
   try {
-    return new RegExp(s, 'i');
+    written = new RegExp(s, 'i');
   } catch {
     throw new Error('vault: bad VAULT_EXCLUDE regex');
   }
+  let both: RegExp;
+  try {
+    both = new RegExp(bothSpellings(s), 'i');
+  } catch {
+    return written; // An accent in a group name cannot have two spellings.
+  }
+  return { test: (path) => written.test(path) || both.test(path) };
 }
 
 export function vaultAdapter(c: Config['vault']): Adapter {

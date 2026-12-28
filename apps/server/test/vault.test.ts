@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,6 +64,141 @@ test('vault: a relative link starts at the folder of its own note', () => {
 
 test('vault: a target too long to be a path is not a link', () => {
   assert.deepEqual(wikilinks(`[[${'a/'.repeat(100_000)}One]] [[Two]]`), ['two']);
+});
+
+test('vault: an accent that only composes in lower case still links', () => {
+  for (const name of ['H\u0331anukkah', 'T\u0308x', 'J\u030cy']) {
+    for (const link of [name, `Knowledge/${name}`]) {
+      const r = mapVault(
+        [
+          { path: `Knowledge/${name}.md`, text: '' },
+          { path: 'Knowledge/Start.md', text: `[[${link}]]` },
+        ],
+        o,
+      );
+      assert.equal(r.edges?.length, 1, link);
+    }
+  }
+});
+
+test('vault: an excluded name stays hidden however its accent is spelled', () => {
+  const nfc = 'Priv\u00e9';
+  const nfd = 'Prive\u0301';
+  for (const [pattern, name] of [
+    [nfc, nfd],
+    [nfd, nfc],
+    [nfc, nfc],
+    [nfd, nfd],
+  ]) {
+    const r = mapVault([{ path: `Knowledge/${name}.md`, text: '' }], { ...o, exclude: parseExclude(pattern) });
+    assert.ok(!JSON.stringify(r).includes('Priv'), `${escape(pattern)} hides ${escape(name)}`);
+  }
+});
+
+test('vault: matching both spellings never shows what the pattern as written hid', () => {
+  for (const [pattern, path] of [
+    ['Prive\u0301?', 'Knowledge/Prive.md'],
+    ['Secr[e\u0301]t', 'Knowledge/Secret.md'],
+    ['Re\u0301*sume', 'Knowledge/Resume.md'],
+    ['a(?=\u0338)', 'Knowledge/a\u0338.md'],
+    ['\u1e96', 'Knowledge/H\u0331.md'],
+  ]) {
+    assert.ok(parseExclude(pattern)?.test(path), `${escape(pattern)} hides ${escape(path)}`);
+  }
+});
+
+test('vault: a folder exempted from the exclude stays visible when both spell it alike', () => {
+  for (const name of ['Caf\u00e9', 'Cafe\u0301', 'H\u0331anukkah', 'STRA\u1e9eE', '\u0130stanbul']) {
+    const exclude = parseExclude(`^Notes/(?!${name}/)`);
+    assert.equal(exclude?.test(`Notes/${name}/a.md`), false, `${escape(name)} is exempt`);
+    assert.equal(exclude?.test('Notes/Other/a.md'), true);
+  }
+});
+
+test('vault: an exemption typed without a literal accent still covers a decomposed folder', () => {
+  for (const pattern of ['^Notes/(?!Cafe)', '^Notes/(?!Cafe\\u0301/)']) {
+    const exclude = parseExclude(pattern);
+    assert.equal(exclude?.test('Notes/Cafe\u0301/a.md'), false, pattern);
+    assert.equal(exclude?.test('Notes/Other/a.md'), true, pattern);
+  }
+});
+
+test('vault: matching both spellings hides nothing that only the regex syntax around an accent allows', () => {
+  for (const [pattern, path] of [
+    // The mark is optional, repeated or in a class: a plain Cafe is exempt too.
+    ['^Notes/(?!Cafe\u0301?/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\\u0301?/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\u0301*/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Cafe\u0301{0,1}/)', 'Notes/Cafe/a.md'],
+    ['^Notes/(?!Caf[e\u0301]+/)', 'Notes/Cafe/a.md'],
+    // The mark follows an escape: `w` is not the letter it sits on.
+    ['^Notes/[^\\w\u0301]', 'Notes/Other.md'],
+    ['^Notes/(?!\\w\u0301)', 'Notes/e\u0301.md'],
+    ['^Notes/(?!\\u006e\u0303)', 'Notes/n\u0303.md'],
+    // Another accent in the pattern does not change what the plain name exempts.
+    ['^Notes/(?!Cafe|Priv\u00e9)', 'Notes/Cafe\u0301/a.md'],
+    ['^Notes/(?!Cafe|Prive\u0301)', 'Notes/Cafe\u0301/a.md'],
+  ]) {
+    assert.equal(new RegExp(pattern, 'i').test(path), false, 'shown by the pattern as written');
+    assert.equal(parseExclude(pattern)?.test(path), false, `${escape(pattern)} shows ${escape(path)}`);
+  }
+});
+
+test('vault: an accent in a class, quantified or in Korean hides both spellings', () => {
+  for (const [pattern, name] of [
+    ['Priv[e\u00e9]/', 'Prive\u0301'],
+    ['Priv[\u00e0-\u00ff]+/', 'Prive\u0301'],
+    ['Priv\u00e9+/', 'Prive\u0301'],
+    ['(?:Priv\u00e9|Rose)+/', 'Prive\u0301'],
+    ['(?:[\\w\u0080-\uffff])?/', 'e\u0301'],
+    ['^Notes/[\\w\u0080-\uffff]/', 'e\u0301'],
+    ['^Notes/[\\w\u0080-\uffff]+/', 'Prive\u0301'],
+    ['^Notes/[\u304c]/', '\u304b\u3099'],
+    ['\uac00\uac01/', '\uac00\uac01'.normalize('NFD')],
+    ['\uac00\uac01/'.normalize('NFD'), '\uac00\uac01'],
+  ]) {
+    assert.ok(parseExclude(pattern)?.test(`Notes/${name}/a.md`), `${escape(pattern)} hides ${escape(name)}`);
+  }
+});
+
+test('vault: a repeated part of the exclude that matches letters and accents takes no exponential time', () => {
+  // Decomposed, and no pattern matches to the end: every way to split a letter and its accents would be tried.
+  const paths = ['Ti\u1ebfng Vi\u1ec7t \u0111\u1ec1 \u00e9\u00e9 ', '\u00e9', '\u1ebf'].map(
+    (s) => `Notes/${s.repeat(40).normalize('NFD')}.md`,
+  );
+  for (const part of [
+    '[\\w\u0080-\uffff ]+',
+    '[\\w\\x80-\\xff\\u0100-\\uffff ]+',
+    '[\\w\u0080-\uffff ]{1,400}',
+    '(?:[\\w\u0080-\uffff ])+',
+    '(?:[\\w ]|[\u0080-\uffff])+',
+    '(?:[\\w ][\u0080-\uffff]?)+',
+    '(?:(?:[\\w ]|[\u0080-\uffff]))*',
+    '(?:[a-z ]|\u00e9|[\u0300-\u036f])+',
+    '(?:[a-z ]|\u00e9|\u0301)+',
+    '(?:\u00e9|e\u0301)+',
+    '(?:\u00e9|e\u0301?)+',
+    '[e\u00ea\u1ebf\u0301]+',
+    '(?:\u00ea|[\u1ebf\u0301])+',
+  ]) {
+    const exclude = parseExclude(`^Notes/${part} private\\.md$`);
+    for (const path of paths) {
+      // vm: the only way to stop a regex that is still running.
+      const hidden = runInNewContext('test()', { test: () => exclude?.test(path) }, { timeout: 2000 });
+      assert.equal(hidden, false, escape(part));
+    }
+  }
+});
+
+test('vault: an escaped accent in the exclude hides both spellings', () => {
+  for (const pattern of ['Priv\\u00e9', 'Prive\\u0301', 'PRIV\\u00C9', 'Priv\\xe9', 'Priv[\\xe0-\\xff]']) {
+    for (const name of ['Priv\u00e9', 'Prive\u0301']) {
+      assert.ok(parseExclude(pattern)?.test(`Knowledge/${name}.md`), `${pattern} hides ${escape(name)}`);
+    }
+  }
+  // Not accents: an escaped backslash before "u0301", and escaped regex syntax.
+  assert.equal(parseExclude('e\\\\u0301')?.test('e\u0301'), false);
+  assert.equal(parseExclude('\u00e9\\u002e')?.test('\u00e9x'), false);
 });
 
 test('vault: an accent links however the file system spells it', () => {
