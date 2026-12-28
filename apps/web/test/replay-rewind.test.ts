@@ -37,13 +37,13 @@ const ev = (id: number, actor: string, target: string, tool?: LabEvent['tool']):
 });
 const SPAN = 100_000;
 
-/** A running replay of `frames` (`t`: ms into the window) at speed 1, drawn by a frame loop. */
-async function replay(frames: HistoryFrame[]) {
+/** A running replay of `frames` (`t`: ms into the window) at speed 1, from a lab that also has `more`. */
+async function replay(frames: HistoryFrame[], more: Entity[] = []) {
   const base: Snapshot = {
     rev: 0,
     boot: 'b',
     site: 'lab',
-    entities: [E('core', 'core'), E('host', 'host'), E('svc', 'service', 'host'), E('bot', 'agent', 'host')],
+    entities: [E('core', 'core'), E('host', 'host'), E('svc', 'service', 'host'), E('bot', 'agent', 'host'), ...more],
     edges: [],
     events: [],
     sources: [],
@@ -82,11 +82,11 @@ async function replay(frames: HistoryFrame[]) {
   let wall = performance.now();
   return {
     ctx,
-    /** Move the replay to `at` ms since it started and draw five seconds of it. */
-    to(at: number) {
+    /** Move the replay to `at` ms since it started and draw `frames` tenths of a second of it. */
+    to(at: number, frames = 50) {
       now = at;
       tick();
-      for (let i = 0; i < 50; i++) {
+      for (let i = 0; i < frames; i++) {
         wall += 100;
         (loop as unknown as { syncData(now: number): void }).syncData(wall);
         ctx.uni.update((t += 0.1), 0.1, 1);
@@ -138,4 +138,31 @@ test('a subagent that reported back in the last pass splits off again in the nex
   assert.equal(r.ctx.uni.byId.get('sub'), undefined);
   r.to(SPAN + 30_000);
   assert.ok(r.apart('sub', 'bot') > 0.1, `second pass: ${r.apart('sub', 'bot')} from its parent, was ${out}`);
+});
+
+test('a subagent that is there from the start of the window does not split off again in each pass', async () => {
+  const r = await replay([{ rev: 1, t: 50_000, events: [ev(1, 'bot', 'sub')] }], [E('sub', 'agent', 'bot')]);
+  r.to(30_000);
+  const out = r.apart('sub', 'bot');
+  assert.ok(out > 0.1, `split off: ${out}`);
+  r.to(60_000);
+  assert.ok(r.apart('sub', 'bot') < 1e-6, 'rejoined');
+  r.to(SPAN + 10_000, 1);
+  const next = r.apart('sub', 'bot');
+  assert.ok(Math.abs(next - out) < out * 0.1, `first frame of the second pass: ${next} from its parent, was ${out}`);
+});
+
+test('a subagent still drawn after the rewind splits off from its parent in the next pass', async () => {
+  const r = await replay([{ rev: 1, t: 90_000, upsert: [E('sub', 'agent', 'bot')] }]);
+  r.to(10_000);
+  r.to(95_000, 10); // the scene is rebuilt with it, so the rewind has to wait for the next rebuild
+  r.to(SPAN + 10_000, 3);
+  assert.notEqual(r.ctx.uni.byId.get('sub'), undefined, 'still drawn');
+  r.to(SPAN + 20_000);
+  assert.equal(r.ctx.uni.byId.get('sub'), undefined);
+  r.to(SPAN + 95_000, 1);
+  const start = r.apart('sub', 'bot');
+  r.to(SPAN + 96_000);
+  const out = r.apart('sub', 'bot');
+  assert.ok(start < out / 2, `starts ${start} from its parent, ends ${out}`);
 });
