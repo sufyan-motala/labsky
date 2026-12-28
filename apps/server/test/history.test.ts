@@ -696,6 +696,22 @@ test('time a clock jumped over does not count as recorded', () => {
   assert.ok(good.every((t) => times.has(t)));
 });
 
+test('time the host was suspended does not count as recorded', () => {
+  const r = busy();
+  r.run(20);
+  r.step((50 * H) / 60);
+  r.run(10);
+  r.tick((40 * H) / 60); // suspended for less than a segment
+  r.run(10);
+  r.step((-50 * H) / 60);
+  r.run(95); // ends short of the times set aside, and covers more than the 20 samples stamped ahead
+  const good = r.replayed().frames.map((f) => f.t);
+  r.step(H);
+  r.run(3);
+  const times = new Set(r.h.query({ from: 0 })!.frames.map((f) => f.t));
+  assert.ok(good.every((t) => times.has(t)));
+});
+
 test('what is put aside counts towards the byte cap', () => {
   for (const slow of [2 * H, 365 * 24 * H]) {
     const r = busy({ maxBytes: 60_000, segmentMs: 600_000 });

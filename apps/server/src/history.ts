@@ -240,8 +240,9 @@ export class History {
     if (!this.enabled || !snap.entities.length) return; // before the first poll there is nothing worth a keyframe
     const t = this.now();
     let seg = this.segments.at(-1);
-    // A clock set forward opens a new segment: `t0` to `end` is what rejoin() counts as recorded.
-    let stepped = !!seg && this.clockJumped(seg, t);
+    const jumped = !!seg && this.clockJumped(seg, t);
+    // Any gap (clock set forward, host suspended) opens a new segment: rejoin() counts `t0` to `end` as recorded.
+    let stepped = !!seg && this.endedBefore(seg, t);
     if (seg && t < seg.end) {
       // Either the clock is wrong now, or it ran ahead before and has been corrected. Touch nothing until it is clear
       // which (events wait): a glitch must not cost the ring, but what is stamped in the future would stall a replay.
@@ -254,7 +255,7 @@ export class History {
       this.aside = this.aside.slice(past.length);
       // The clock was set forward past it: it was slow and has recovered. Reached just by time passing, recorded or not
       // (suspended, down): it did run ahead, forget it.
-      if (stepped) this.segments = rejoin(this.segments, past);
+      if (jumped) this.segments = rejoin(this.segments, past);
       this.bytes = this.countBytes();
     }
     this.behind = 0;

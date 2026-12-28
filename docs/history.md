@@ -69,8 +69,8 @@ lab): 24 h at 30 s = 2974 frames, about 21 MB. A quiet real lab is much smaller;
 The page-side cost is one `/api/history` download (about 19 MB uncompressed for that worst case, ~10x smaller gzipped).
 
 Persistence (`LABSKY_HISTORY_DIR`) writes the same bounded data to `history.json` with an atomic rename. It is off by default.
-Nothing is recorded while labsky is down: a replay window that opens during downtime starts at the restart instead
-(the response's `from` says when).
+Nothing is recorded while labsky is down or the host is suspended: a replay window that opens then starts at the next
+recording instead (the response's `from` says when).
 
 If the clock steps back, recording pauses until it has caught up, or until it has stayed back for 5 minutes (at least
 3 samples). Then the new time is believed and everything stamped later than it is set aside: out of the replay, but
@@ -99,7 +99,7 @@ Limits:
 - After a clock that ran ahead was corrected, setting it forward (by over a minute at the default interval) past the
   times set aside looks like a slow clock recovering. The samples stamped ahead then replace the good ones recorded at
   those times since, unless they cover less time than those do. So does a second step back of 5 minutes before
-  those times are reached, a virtual machine that was paused (if its uptime stood still), and a restarted host that by the time labsky
-  is back has been up longer than it was at the last save.
+  those times are reached, a virtual machine that was paused (if its uptime stood still), and a restarted host that by
+  the time labsky is back has been up longer than it was at the last save.
 - A clock that jumps far ahead, however briefly, still pushes old segments out of the window.
 - After a restart on a file that was saved with the clock ahead, recording starts after the 5 minute pause, not at once.
