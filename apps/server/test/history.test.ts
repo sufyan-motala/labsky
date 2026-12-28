@@ -519,6 +519,84 @@ test('a clock that goes slow twice, or recovers in two steps, still gives the hi
   }
 });
 
+/** Records `samples` samples with a log line in each. */
+function logged(r: ReturnType<typeof busy>, name: string, samples: number): string[] {
+  const texts = Array.from({ length: samples }, (_, k) => `${name} ${k}`);
+  texts.forEach((text, k) => {
+    r.h.noteEvents([ev(k + 1, text)]);
+    r.run(1);
+  });
+  return texts;
+}
+const lines = (h: History) =>
+  h
+    .query({ from: 0 })!
+    .frames.flatMap((f) => f.events ?? [])
+    .map((e) => e.text);
+
+for (const slow of [H / 3, H, 2 * H])
+  for (const samples of [10, 12, 30])
+    test(`log lines from ${samples} samples on a clock ${slow / 60_000} min slow are kept once when it recovers`, () => {
+      const r = busy();
+      r.run(700);
+      const before = logged(r, 'before', 300);
+      r.step(-slow);
+      const during = logged(r, 'during', samples);
+      r.step(slow);
+      const after = logged(r, 'after', 2);
+      assert.deepEqual(lines(r.h), [...before, ...during, ...after]);
+      const { segments, byteSize } = r.h as unknown as { segments: { bytes: number }[]; byteSize: number };
+      assert.equal(
+        byteSize,
+        segments.reduce((n, s) => n + s.bytes, 0),
+      );
+    });
+
+test('log lines are kept once when a clock goes slow twice, or recovers in two steps', () => {
+  for (const steps of [
+    [-2 * H, 2 * H, -2 * H, 2 * H],
+    [-2 * H, -2 * H, 4 * H],
+    [-4 * H, 2 * H, 2 * H],
+  ]) {
+    const r = busy();
+    r.run(700);
+    const all = logged(r, 'before', 300);
+    steps.forEach((step, i) => {
+      r.step(step);
+      all.push(...logged(r, `step ${i}`, 12));
+    });
+    assert.deepEqual(lines(r.h).sort(), all.sort(), `${steps.map((s) => s / H)}`);
+  }
+});
+
+test('log lines are kept once when a clock steps back twice within one segment', () => {
+  const r = busy();
+  const all = logged(r, 'before', 100);
+  r.step(-H / 2);
+  all.push(...logged(r, 'slow', 20));
+  r.step(-H / 10);
+  all.push(...logged(r, 'slower', 12));
+  r.step(H);
+  all.push(...logged(r, 'after', 2));
+  const opening = r.replayed().base.events.map((e) => e.text); // the state the replay starts from, not news
+  assert.deepEqual([...opening, ...lines(r.h)].sort(), all.sort());
+});
+
+test('log lines from before a clock went slow are kept when more was recorded while it was slow', () => {
+  const r = busy();
+  r.run(1);
+  for (let k = 0; k < 40; k++) {
+    if (k === 35) r.h.noteEvents([ev(1, 'before')]);
+    r.tick(30_000);
+    r.h.record(snap([ent('a', 0.5)])); // a quiet lab: hardly a frame
+  }
+  r.step(-H / 6);
+  const during = logged(r, 'during', 15);
+  r.step(H / 6);
+  r.run(1);
+  assert.deepEqual(lines(r.h).sort(), ['before', ...during].sort());
+});
+
 test('what a slow clock put aside survives a restart', (t) => {
   const r = busy();
   r.run(1000);

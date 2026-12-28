@@ -78,7 +78,8 @@ still held (and saved). From the samples alone, a clock that ran ahead and was c
 slow now. What the clock does next decides, compared with the host's uptime (which setting the clock does not change):
 
 - It is set forward past what was set aside: it was slow and has recovered. The history is put back, and replaces what
-  was recorded meanwhile with overlapping (wrong) times, unless that holds more frames.
+  was recorded meanwhile with overlapping (wrong) times, unless that holds more frames. Either way the log lines of the
+  part that goes are kept: they all show at the end of the part that stays.
 - It gets there because that much time passed, also if nothing was recorded for a while (the host was suspended, labsky
   was down): it had run ahead. What was set aside is forgotten. The same goes if the host was restarted in between, as
   the uptime then starts over.
@@ -91,7 +92,10 @@ Limits:
 
 - What is set aside counts towards `LABSKY_HISTORY_MAX_MB` and is the first to go, oldest first. With the ring at its
   cap, a slow clock therefore still costs some history, more the longer it lasts.
-- A slow clock that is not corrected before it reaches the old times loses the history set aside for them.
+- A slow clock that is not corrected before it reaches the old times loses the history set aside for them,
+  log lines included.
+- What was recorded while the clock was slow and overlaps nothing keeps its wrong times, log lines included. If the clock
+  was slow by more than the window, that is out of the replay.
 - After a clock that ran ahead was corrected, setting it forward (by over a minute at the default interval) past the
   times set aside looks like a slow clock recovering. The samples stamped ahead then replace the good ones recorded at
   those times since, unless there are fewer of them. So does a second step back of 5 minutes before those times are

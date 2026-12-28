@@ -73,7 +73,20 @@ function rejoin(ring: Segment[], aside: Segment[]): Segment[] {
   if (!aside.length) return ring;
   const joined = [...cutAfter(ring, aside[0].t0 - 1), ...aside];
   const count = (segs: Segment[]) => segs.reduce((n, s) => n + s.frames.length, 0);
-  return count(joined) >= count(ring) ? joined : ring;
+  return count(joined) >= count(ring) ? withLines(joined, ring) : withLines(ring, aside);
+}
+
+/** `segs` plus the log lines that only `dropped` has, as one frame at the end: their own times overlap what is kept. */
+function withLines(segs: Segment[], dropped: Segment[]): Segment[] {
+  const strings = (list: Segment[]) => list.flatMap((s) => [s.key, ...s.frames]);
+  const kept = new Set(strings(segs)); // a segment cut by a step back is in both, in part or whole
+  const events = strings(dropped)
+    .filter((f) => !kept.has(f))
+    .flatMap((f) => (JSON.parse(f) as Delta).events ?? []);
+  if (!events.length) return segs;
+  const last = segs[segs.length - 1];
+  const frames = [...last.frames, JSON.stringify({ t: last.end, events })];
+  return [...segs.slice(0, -1), { ...last, frames, bytes: sizeOf(last.key, frames) }];
 }
 
 /** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
@@ -298,8 +311,9 @@ export class History {
    * ahead, or the clock is slow now; the two look the same until the clock moves on, so keep it (see docs/history.md).
    */
   private setAside(t: number): void {
-    this.aside = rejoin(this.segments, this.aside).filter((s) => s.end > t);
-    this.segments = cutAfter(this.segments, t);
+    const all = rejoin(this.segments, this.aside);
+    this.aside = all.filter((s) => s.end > t);
+    this.segments = cutAfter(all, t); // not of the old ring: its log lines may have moved
     this.bytes = this.countBytes();
   }
 
