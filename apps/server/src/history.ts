@@ -45,6 +45,11 @@ const SEGMENT_MS = 3600_000; // default, and the longest a segment gets unless `
 const MAX_OUT_FRAMES = 4000; // one response never carries more frames than this (step is raised instead)
 /** Replay-only damping: a metric that moved less than this fraction (5%) is not worth a frame (a day at 30 s is 2880 frames). */
 const DAMP = 0.05;
+/** How long the clock must keep reading earlier than the last sample before that is believed (at least 3 samples). */
+const STEP_BACK_MS = 300_000;
+
+/** When a stored frame takes effect. record() writes `t` first, so the frame need not be parsed (NaN: not one of ours). */
+const frameTime = (f: string): number => Number(/^\{"t":(\d+)/.exec(f)?.[1]);
 
 /** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
 function patchEntity(prev: Entity, p: EntityPatch): Entity {
@@ -147,6 +152,7 @@ export class History {
   private pendingEvents: LabEvent[] = [];
   private meta: { site: string; tz: string; display?: Snapshot['display'] } = { site: '', tz: '' };
   private bytes = 0;
+  private behind = 0; // samples in a row at which the clock read earlier than the last recorded one
 
   constructor(o: HistoryOptions) {
     this.windowMs = o.hours * 3600_000;
@@ -187,6 +193,17 @@ export class History {
   record(snap: Snapshot): void {
     if (!this.enabled || !snap.entities.length) return; // before the first poll there is nothing worth a keyframe
     const t = this.now();
+    let seg = this.segments.at(-1);
+    let stepped = false;
+    if (seg && t < seg.end) {
+      // Either the clock is wrong now, or it ran ahead before and has been corrected. Touch nothing until it is clear
+      // which (events wait): a glitch must not cost the ring, but what is stamped in the future would stall a replay.
+      if (++this.behind < Math.max(3, STEP_BACK_MS / this.sampleMs)) return;
+      this.dropAfter(t);
+      seg = this.segments.at(-1);
+      stepped = true;
+    }
+    this.behind = 0;
     this.meta = { site: snap.site, tz: snap.tz ?? '', ...(snap.display ? { display: snap.display } : {}) };
     const events = this.pendingEvents.splice(0).slice(-FRAME_EVENTS);
     const next: State = {
@@ -195,8 +212,7 @@ export class History {
       sources: snap.sources,
       events: [],
     };
-    const seg = this.segments[this.segments.length - 1];
-    if (!this.cur || !seg || t - seg.t0 >= this.segmentMs) {
+    if (!this.cur || !seg || stepped || t - seg.t0 >= this.segmentMs) {
       // The log runs on across segments: keep the lines a replay opening here still shows. Apart from `events`,
       // which a query crossing into this segment reports as new. None after a restart (`cur` is null).
       const tail = [...(this.cur?.events ?? []), ...events].slice(-KEY_EVENTS);
@@ -213,7 +229,7 @@ export class History {
       this.segments.push({ t0: t, end: t, key, frames: [], bytes: key.length });
       this.bytes += key.length;
     } else {
-      seg.end = Math.max(seg.end, t); // max: the clock may step back
+      seg.end = t;
       // Track what the client would hold (damped), not the raw snapshot, so slow drifts still add up to a frame.
       const entities = new Map<string, Entity>();
       for (const e of next.entities.values()) entities.set(e.id, damp(this.cur.entities.get(e.id), e));
@@ -236,6 +252,19 @@ export class History {
     this.evict(t);
   }
 
+  /** Forget what is stamped later than `t`: it was recorded while the clock ran ahead. */
+  private dropAfter(t: number): void {
+    this.segments = this.segments.filter((s) => s.t0 <= t);
+    for (const s of this.segments) {
+      if (s.end <= t) continue;
+      s.end = t;
+      const cut = s.frames.findIndex((f) => frameTime(f) > t);
+      if (cut >= 0) s.frames.length = cut; // the rest too: a frame only makes sense after the ones before it
+      s.bytes = s.frames.reduce((n, f) => n + f.length, s.key.length);
+    }
+    this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);
+  }
+
   private evict(t: number): void {
     while (this.segments.length > 1) {
       const second = this.segments[1];
@@ -249,7 +278,7 @@ export class History {
   query(q: HistoryQuery = {}): HistoryResponse | null {
     const now = this.now();
     const oldest = this.segments[0]?.t0;
-    if (oldest === undefined) return null;
+    if (oldest === undefined || oldest > now) return null; // all in the future: the clock was corrected, see record()
     // A NaN/Infinity field means "default": NaN would never satisfy `c >= to` (the frame loop spins forever) and an
     // infinite value would reach the JSON response as null. HTTP input is already finite (parseWhen/parseSpan); this guards direct callers.
     const fin = (n: number | undefined): number | undefined => (Number.isFinite(n) ? n : undefined);
@@ -367,13 +396,16 @@ export class History {
     }
     if (data.v !== 1 || !Array.isArray(data.segments)) return 0;
     const t = this.now();
+    // Segments from the future stay for now: at boot the clock may not be set yet. record() decides.
     const ok = data.segments.filter(
-      (s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames) && s.t0 <= t,
+      (s) => typeof s?.t0 === 'number' && typeof s.key === 'string' && Array.isArray(s.frames),
     );
     this.segments = ok.map((s) => {
       const frames = s.frames.filter((f) => typeof f === 'string');
       // A file from before `end` was saved: assume a full segment, so nothing recorded is skipped.
-      const end = typeof s.end === 'number' ? s.end : s.t0 + SEGMENT_MS;
+      // (Up to now, unless its last frame is later: then the clock ran ahead, and record() must see that.)
+      const last = frameTime(frames.at(-1) ?? '') || s.t0;
+      const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
       return { t0: s.t0, end, key: s.key, frames, bytes: frames.reduce((n, f) => n + f.length, s.key.length) };
     });
     this.bytes = this.segments.reduce((n, s) => n + s.bytes, 0);

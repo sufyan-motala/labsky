@@ -405,3 +405,171 @@ test('one sample with a wrong early clock does not cost the recorded history', (
     assert.ok(frames() >= before - 1, `${back} ms back: ${frames()} of ${before} frames left`);
   }
 });
+
+/** A busy lab: every sample changes, so each one that is recorded leaves a frame. */
+function busy(opts: Parameters<typeof rig>[0] = {}) {
+  const r = rig({ hours: 24, segmentMs: H, ...opts });
+  let i = 0;
+  const run = (samples: number) => {
+    for (let k = 0; k < samples; k++) {
+      r.tick(30_000);
+      r.h.record(snap([ent('a', (++i % 20) / 20)]));
+    }
+  };
+  const lastCpu = () => (i % 20) / 20;
+  const replayed = () => r.h.query({ from: 0 })!;
+  return { ...r, run, lastCpu, replayed };
+}
+
+for (const [name, ahead] of [
+  ['a year', 365 * 24 * H],
+  ['two hours', 2 * H],
+  ['20 minutes', H / 3],
+] as const)
+  test(`a clock that ran ${name} ahead and was corrected does not stall the replay`, () => {
+    const r = busy();
+    r.run(20);
+    r.tick(ahead);
+    r.run(10);
+    r.tick(-ahead);
+    r.run(30);
+    const q = r.h.query({ from: r.at() - 300_000 })!;
+    assert.equal(q.to, r.at());
+    assert.ok(q.frames.length >= 9, `${q.frames.length} frames in the last 5 min`);
+    assert.equal(q.frames.at(-1)!.patch![0].metrics!.cpu, r.lastCpu());
+  });
+
+test('the byte cap holds after a clock that ran ahead is corrected', () => {
+  const r = busy({ maxBytes: 6000, segmentMs: 120_000 });
+  r.tick(365 * 24 * H);
+  r.run(10);
+  r.tick(-365 * 24 * H);
+  r.run(400);
+  assert.ok(r.h.byteSize <= 6000 + 1500, `bytes ${r.h.byteSize}`);
+});
+
+for (const back of [31_000, 60_000, 300_000, 2 * H, 365 * 24 * H])
+  test(`a clock that is ${back / 1000} s slow for a few samples erases no history`, () => {
+    const r = busy();
+    r.run(1000);
+    const before = r.replayed().frames.length;
+    r.h.noteEvents([ev(1, 'before')]);
+    r.tick(-back);
+    r.run(3);
+    r.h.noteEvents([ev(2, 'during')]);
+    r.run(1);
+    r.tick(back);
+    r.run(2);
+    const q = r.replayed();
+    assert.ok(q.frames.length >= before, `${q.frames.length} of ${before} frames`);
+    assert.equal(q.frames.at(-1)!.patch![0].metrics!.cpu, r.lastCpu());
+    assert.deepEqual(
+      q.frames.flatMap((f) => f.events ?? []).map((e) => e.text),
+      ['before', 'during'],
+    );
+  });
+
+test('repeated short glitches do not add up to a confirmed step back', () => {
+  const r = busy();
+  r.run(500);
+  const before = r.replayed().frames.length;
+  for (let k = 0; k < 6; k++) {
+    r.tick(-2 * H);
+    r.run(3);
+    r.tick(2 * H);
+    r.run(2);
+  }
+  assert.ok(r.replayed().frames.length >= before);
+});
+
+test('correcting the clock inside a segment keeps the state and the byte count right', (t) => {
+  const r = rig({ hours: 24, segmentMs: H });
+  const run = (n: number, ids: string[]) => {
+    for (let k = 0; k < n; k++) {
+      r.tick(30_000);
+      r.h.record(snap(ids.map((id) => ent(id, 0.1 + (k % 5) / 10))));
+    }
+  };
+  run(20, ['a']);
+  r.tick(H / 3);
+  run(10, ['a', 'appeared-ahead']);
+  r.tick(-H / 3);
+  run(20, ['a', 'appeared-ahead']);
+  const q = r.h.query({ from: r.at() })!;
+  assert.deepEqual(q.base.entities.map((e) => e.id).sort(), ['a', 'appeared-ahead']);
+  const dir = saved(t, r.h);
+  const { segments } = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8')) as {
+    segments: { key: string; frames: string[]; bytes: number }[];
+  };
+  const sizes = segments.map((s) => s.key.length + s.frames.join('').length);
+  assert.deepEqual(
+    segments.map((s) => s.bytes),
+    sizes,
+  );
+  assert.equal(
+    r.h.byteSize,
+    sizes.reduce((a, b) => a + b, 0),
+  );
+});
+
+function saved(t: { after(fn: () => void): void }, h: History): string {
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  h.save(dir);
+  return dir;
+}
+
+for (const withEnd of [true, false])
+  test(`a file saved with the clock ahead does not stall the replay for long: ${withEnd ? 'current' : 'older'} file`, (t) => {
+    const r = busy();
+    r.run(20);
+    r.tick(H / 3);
+    r.run(20);
+    const dir = saved(t, r.h);
+    if (!withEnd) {
+      const file = join(dir, 'history.json');
+      const data = JSON.parse(readFileSync(file, 'utf8'));
+      for (const s of data.segments) delete s.end;
+      writeFileSync(file, JSON.stringify(data));
+    }
+    r.tick(-H / 3);
+    const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+    h.load(dir);
+    for (let k = 0; k < 12; k++) {
+      r.tick(30_000);
+      h.record(snap([ent('new', 0.2)]));
+    }
+    assert.deepEqual(h.query({ from: 0 })!.frames.at(-1)!.remove, ['a']);
+  });
+
+test('while everything recorded is in the future there is no replay, so the page shows the live lab', (t) => {
+  const r = busy();
+  r.run(20);
+  const dir = saved(t, r.h);
+  r.tick(-2 * H);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  assert.equal(h.load(dir), 1);
+  assert.equal(h.query(), null);
+  for (let k = 0; k < 10; k++) {
+    r.tick(30_000);
+    h.record(snap([ent('new', 0.2)]));
+  }
+  assert.equal(h.query()!.to, r.at());
+});
+
+for (const slow of [H / 3, 2 * H, 365 * 24 * H])
+  test(`a clock still ${slow / 60_000} min slow at boot erases no saved history`, (t) => {
+    const r = busy();
+    r.run(230);
+    const before = r.h.frameCount;
+    const dir = saved(t, r.h);
+    r.tick(-slow);
+    const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+    h.load(dir);
+    r.tick(30_000);
+    h.record(snap([ent('a', 0.2)]));
+    h.save(dir);
+    r.tick(slow);
+    h.record(snap([ent('a', 0.2)]));
+    assert.equal(h.frameCount, before);
+  });
