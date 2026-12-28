@@ -9,13 +9,35 @@ const o = { folders: ['Knowledge', 'Hermes'], exclude: parseExclude('financ|heal
 
 test('vault: wikilink parsing handles alias, heading, path, code and embeds', () => {
   const t = 'a [[One]] b [[Two|alias]] c [[Three#Head]] d [[dir/Four]] ![[Five]] `[[no]]`\n```\n[[nope]]\n```';
-  assert.deepEqual(wikilinks(t), ['one', 'two', 'three', 'four', 'five']);
+  assert.deepEqual(wikilinks(t), ['one', 'two', 'three', 'dir/four', 'five']);
 });
 
 test('vault: an alias pipe escaped for a markdown table still links', () => {
   // String.raw: the note really holds `[[One\|first]]`, one backslash
   const t = String.raw`| [[One\|first]] | [[dir/Two#Head\|x]] ![[Three\|300]] |`;
-  assert.deepEqual(wikilinks(t), ['one', 'two', 'three']);
+  assert.deepEqual(wikilinks(t), ['one', 'dir/two', 'three']);
+});
+
+test('vault: a link with a path goes to that note, not to another one of the same name', () => {
+  const linksOf = (text: string) => {
+    const r = mapVault(
+      [
+        { path: 'Hermes/Overview.md', text: '' },
+        { path: 'Hermes/Sub/Deep/Overview.md', text: '' },
+        { path: 'Knowledge/Overview.md', text: '' },
+        { path: 'Knowledge/Start.md', text },
+      ],
+      o,
+    );
+    return r.edges?.map((e) => [e.from, e.to].find((x) => x !== 'vault:note:Knowledge/Start.md')?.slice(11));
+  };
+  assert.deepEqual(linksOf('[[Knowledge/Overview]]'), ['Knowledge/Overview.md']);
+  assert.deepEqual(linksOf('[[knowledge/overview.md#Top|x]]'), ['Knowledge/Overview.md']);
+  assert.deepEqual(linksOf('[[Deep/Overview]]'), ['Hermes/Sub/Deep/Overview.md'], 'the end of a path is enough');
+  assert.deepEqual(linksOf('[[../Knowledge/Overview]]'), ['Knowledge/Overview.md']);
+  assert.deepEqual(linksOf('[[Vault/Knowledge/Overview]]'), ['Knowledge/Overview.md'], 'VAULT_DIR below the real root');
+  assert.deepEqual(linksOf('[[Private/Overview]]'), [], 'a note that is not read links to nothing');
+  assert.deepEqual(linksOf('[[Overview]]'), ['Hermes/Overview.md'], 'no path: the first one');
 });
 
 test('vault: allowlist, exclude, edges, dedupe and parents', () => {

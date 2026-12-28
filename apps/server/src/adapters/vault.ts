@@ -27,7 +27,7 @@ export interface VaultOpts {
 const MAX_FILE = 512 * 1024;
 const ID = 'vault';
 
-/** `[[Target]]`, `[[Target|alias]]`, `[[Target#Heading]]`: the target, lower-cased, or undefined. */
+/** The targets of `[[Target]]`, `[[Target|alias]]`, `[[Target#Heading]]` and `[[Folder/Target]]`, lower-cased. */
 export function wikilinks(text: string): string[] {
   const body = text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   const out: string[] = [];
@@ -35,13 +35,26 @@ export function wikilinks(text: string): string[] {
     let t = m[1];
     // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
     t = t.split(/\\?\|/)[0].split('#')[0].trim();
-    if (t.includes('/')) t = t.slice(t.lastIndexOf('/') + 1);
+    t = t.replace(/^(?:\.{0,2}\/)+/, '').replace(/\.md$/i, '');
     if (t) out.push(t.toLowerCase());
   }
   return out;
 }
 
 const stem = (p: string) => p.slice(p.lastIndexOf('/') + 1).replace(/\.md$/i, '');
+
+/**
+ * The note a link target means, out of the `paths` that share its name (sorted). Obsidian writes a path when the name
+ * alone is not unique; it can start above or below VAULT_DIR, so the shorter of the two only has to end the other.
+ * A path that fits none of them points at a note that is not read. Without a path the first one is a stable guess.
+ */
+function resolveLink(target: string, paths: string[] = []): string | undefined {
+  if (!target.includes('/')) return paths[0];
+  const names = paths.map((p) => p.toLowerCase().replace(/\.md$/, ''));
+  let i = names.indexOf(target);
+  if (i === -1) i = names.findIndex((n) => n.endsWith(`/${target}`) || target.endsWith(`/${n}`));
+  return paths[i];
+}
 
 /** Pure mapping: the files in, entities and edges out. */
 export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
@@ -51,16 +64,20 @@ export function mapVault(files: NoteFile[], o: VaultOpts): PollResult {
     return f.path.includes('/') && allowed.has(top) && !o.exclude?.test(f.path);
   });
 
-  // Resolve link targets by file stem; on a clash the first path (sorted) wins, like a stable guess.
   kept.sort((a, b) => a.path.localeCompare(b.path));
-  const byStem = new Map<string, string>();
-  for (const f of kept) if (!byStem.has(stem(f.path).toLowerCase())) byStem.set(stem(f.path).toLowerCase(), f.path);
+  const byStem = new Map<string, string[]>();
+  for (const f of kept) {
+    const name = stem(f.path).toLowerCase();
+    const same = byStem.get(name);
+    if (same) same.push(f.path);
+    else byStem.set(name, [f.path]);
+  }
 
   const links = new Map<string, Set<string>>();
   const degree = new Map<string, number>();
   for (const f of kept) {
     for (const t of wikilinks(f.text)) {
-      const to = byStem.get(t);
+      const to = resolveLink(t, byStem.get(stem(t)));
       if (!to || to === f.path) continue;
       const pair = f.path < to ? `${f.path}\n${to}` : `${to}\n${f.path}`;
       let s = links.get(pair);
