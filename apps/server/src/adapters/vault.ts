@@ -198,43 +198,93 @@ async function walk(root: string, rel: string, out: NoteFile[], signal: AbortSig
   return true;
 }
 
-/** `\u0301` as the character itself, so it is seen as part of the letter before it. ASCII stays escaped: it may be syntax. */
+/** `\u0301` or `\xe9` as the character itself, so it is seen as part of the letter before it. ASCII stays escaped: it may be syntax. */
 const unescapeAccents = (s: string) =>
-  s.replace(/\\(?:u([\da-fA-F]{4})|.)/gs, (m, hex?: string) => {
-    const code = hex ? Number.parseInt(hex, 16) : 0;
+  s.replace(/\\(?:u([\da-fA-F]{4})|x([\da-fA-F]{2})|.)/gs, (m, u?: string, x?: string) => {
+    const code = Number.parseInt(u ?? x ?? '0', 16);
     return code > 0x7f ? String.fromCharCode(code) : m;
   });
-
-/** A class matches one character, so `[eé]` also needs the two-character spelling of the accented letters in it. */
-function bothInClass(cls: string): string {
-  if (cls.startsWith('[^') || !/[^\0-\x7f]/.test(cls)) return cls;
-  const re = new RegExp(cls, 'i');
-  const spelled = new Set<string>();
-  // Latin, Greek and Cyrillic up to Greek Extended: every accented letter outside Korean.
-  for (let code = 0xc0; code < 0x2000; code++) {
-    const c = String.fromCharCode(code);
-    const nfd = c.normalize('NFD');
-    if (nfd.length > 1 && re.test(c)) spelled.add(nfd.toLowerCase());
-  }
-  return spelled.size ? `(?:${[cls, ...spelled].join('|')})` : cls;
-}
 
 // What to step over whole (an escape), a class, or a letter with its marks (Korean: with its vowel and final). A mark
 // after an escape, a class or regex syntax is left alone: it does not belong to a known letter.
 const ATOM =
   /\\(?:u[\da-fA-F]{4}|x[\da-fA-F]{2}|c[A-Za-z]|.)|(\[(?:\\.|[^\]\\])*\])|([\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[^\\[\](){}|^$.*+?=!<>:\p{M}]\p{M}*)(?=([?*+{])?)/gsu;
 
+// The same, and every other character that matches something: `.`, or a mark on its own.
+const ANY_ATOM = new RegExp(`${ATOM.source}|[^\\\\[\\](){}|^$*+?]`, ATOM.flags);
+
+// `?`, `{1}` and `{0,1}` do not repeat.
+const REPEAT = /^(?:[*+]|\{(?!(?:0,)?1\})\d)/;
+
+/** Start and end of every repeated group, an outer one after those inside it. */
+function repeatedGroups(src: string): [number, number][] {
+  const open: number[] = [];
+  const out: [number, number][] = [];
+  for (const { 0: m, index } of src.matchAll(/\\.|\[(?:\\.|[^\]\\])*\]|[()]/gs)) {
+    if (m === '(') open.push(index);
+    else if (m === ')') {
+      const start = open.pop() ?? 0;
+      if (REPEAT.test(src.slice(index + 1))) out.push([start, index]);
+    }
+  }
+  return out;
+}
+
+type Known = (spelling: string) => boolean;
+
+/**
+ * Whether the parts of a repeated piece of the pattern already add up to a spelling. Adding it there again gives every
+ * such letter in a path two ways to match, and a path that fails in the end is tried in all 2^n combinations.
+ */
+function knownIn(repeated: string): Known {
+  const atoms = Array.from(repeated.matchAll(ANY_ATOM), ([m, , letter, quantifier]) =>
+    letter && quantifier && m.length > 1 ? `${m}*` : m,
+  );
+  const re = new RegExp(`^(?:${atoms.join('|')})+$`, 'i');
+  return (spelling) => {
+    // A part that matches `ê` gets its other spelling too, so `ê` and a mark add up to a decomposed `ế`.
+    for (let i = 1; i === 1 || i < spelling.length; i++) {
+      if (re.test(spelling.slice(0, i).normalize('NFC') + spelling.slice(i))) return true;
+    }
+    return false;
+  };
+}
+
+/** A class matches one character, so `[eé]` also needs the longer spelling of the accented letters in it. */
+function bothInClass(cls: string, known: Known): string {
+  if (cls.startsWith('[^') || !/[^\0-\x7f]/.test(cls)) return cls;
+  const re = new RegExp(cls, 'i');
+  const spelled = new Set<string>();
+  for (let code = 0xc0; code <= 0xffff; code++) {
+    if (code === 0xac00) code = 0xd7a4; // Korean syllables: 11172 more spellings, and not accents.
+    const c = String.fromCharCode(code);
+    const nfd = c.normalize('NFD').toLowerCase();
+    if (nfd.length > 1 && re.test(c) && !known(nfd)) spelled.add(nfd);
+  }
+  return spelled.size ? `(?:${[cls, ...spelled].join('|')})` : cls;
+}
+
 /** The pattern with every accented letter matching both of its spellings: `é` becomes `(?:é|e\u0301)`. */
-const bothSpellings = (src: string) =>
-  unescapeAccents(src).replace(ATOM, (m, cls?: string, letter?: string, quantifier?: string) => {
-    if (cls) return bothInClass(cls);
-    const nfd = m.normalize('NFD');
-    // In a decomposed `e\u0301?` only the mark is optional, not the letter.
-    if (!letter || nfd.length === 1 || (quantifier && m.length > 1)) return m;
-    // fold: a few letters only have a composed form in lower case (H + U+0331).
-    const forms = new Set([m, m.normalize('NFC'), nfd, fold(m)]);
-    return forms.size > 1 ? `(?:${[...forms].join('|')})` : m;
-  });
+function bothSpellings(pattern: string): string {
+  const src = unescapeAccents(pattern);
+  const groups = repeatedGroups(src).map(([start, end]) => ({ start, end, known: knownIn(src.slice(start, end)) }));
+  return src.replace(
+    ATOM,
+    (m, cls: string | undefined, letter: string | undefined, quantifier: string | undefined, at: number) => {
+      const group = groups.findLast((g) => g.start < at && at < g.end);
+      if (cls) {
+        const repeated = REPEAT.test(src.slice(at + m.length));
+        return bothInClass(cls, group?.known ?? (repeated ? knownIn(cls) : () => false));
+      }
+      const nfd = m.normalize('NFD');
+      // In a decomposed `e\u0301?` only the mark is optional, not the letter.
+      if (!letter || nfd.length === 1 || (quantifier && m.length > 1)) return m;
+      // fold: a few letters only have a composed form in lower case (H + U+0331).
+      const others = [m.normalize('NFC'), nfd, fold(m)].filter((f) => f !== m && !group?.known(f));
+      return others.length ? `(?:${[...new Set([m, ...others])].join('|')})` : m;
+    },
+  );
+}
 
 /**
  * macOS stores accented names decomposed, and a pattern may be typed either way, so an accented letter in the pattern

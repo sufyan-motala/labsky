@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,6 +149,11 @@ test('vault: an accent in a class, quantified or in Korean hides both spellings'
     ['Priv[e\u00e9]/', 'Prive\u0301'],
     ['Priv[\u00e0-\u00ff]+/', 'Prive\u0301'],
     ['Priv\u00e9+/', 'Prive\u0301'],
+    ['(?:Priv\u00e9|Rose)+/', 'Prive\u0301'],
+    ['(?:[\\w\u0080-\uffff])?/', 'e\u0301'],
+    ['^Notes/[\\w\u0080-\uffff]/', 'e\u0301'],
+    ['^Notes/[\\w\u0080-\uffff]+/', 'Prive\u0301'],
+    ['^Notes/[\u304c]/', '\u304b\u3099'],
     ['\uac00\uac01/', '\uac00\uac01'.normalize('NFD')],
     ['\uac00\uac01/'.normalize('NFD'), '\uac00\uac01'],
   ]) {
@@ -155,8 +161,37 @@ test('vault: an accent in a class, quantified or in Korean hides both spellings'
   }
 });
 
+test('vault: a repeated part of the exclude that matches letters and accents takes no exponential time', () => {
+  // Decomposed, and no pattern matches to the end: every way to split a letter and its accents would be tried.
+  const paths = ['Ti\u1ebfng Vi\u1ec7t \u0111\u1ec1 \u00e9\u00e9 ', '\u00e9', '\u1ebf'].map(
+    (s) => `Notes/${s.repeat(40).normalize('NFD')}.md`,
+  );
+  for (const part of [
+    '[\\w\u0080-\uffff ]+',
+    '[\\w\\x80-\\xff\\u0100-\\uffff ]+',
+    '[\\w\u0080-\uffff ]{1,400}',
+    '(?:[\\w\u0080-\uffff ])+',
+    '(?:[\\w ]|[\u0080-\uffff])+',
+    '(?:[\\w ][\u0080-\uffff]?)+',
+    '(?:(?:[\\w ]|[\u0080-\uffff]))*',
+    '(?:[a-z ]|\u00e9|[\u0300-\u036f])+',
+    '(?:[a-z ]|\u00e9|\u0301)+',
+    '(?:\u00e9|e\u0301)+',
+    '(?:\u00e9|e\u0301?)+',
+    '[e\u00ea\u1ebf\u0301]+',
+    '(?:\u00ea|[\u1ebf\u0301])+',
+  ]) {
+    const exclude = parseExclude(`^Notes/${part} private\\.md$`);
+    for (const path of paths) {
+      // vm: the only way to stop a regex that is still running.
+      const hidden = runInNewContext('test()', { test: () => exclude?.test(path) }, { timeout: 2000 });
+      assert.equal(hidden, false, escape(part));
+    }
+  }
+});
+
 test('vault: an escaped accent in the exclude hides both spellings', () => {
-  for (const pattern of ['Priv\\u00e9', 'Prive\\u0301', 'PRIV\\u00C9']) {
+  for (const pattern of ['Priv\\u00e9', 'Prive\\u0301', 'PRIV\\u00C9', 'Priv\\xe9', 'Priv[\\xe0-\\xff]']) {
     for (const name of ['Priv\u00e9', 'Prive\u0301']) {
       assert.ok(parseExclude(pattern)?.test(`Knowledge/${name}.md`), `${pattern} hides ${escape(name)}`);
     }
