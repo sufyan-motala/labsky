@@ -347,11 +347,11 @@ export function createQueriesAdapter(opts: {
     }
     if (rejected === opts.rules.length) throw new Error('prometheus-queries: every query was rejected');
     primed = true;
-    // Most severe first; at most MAX_LINES per poll so one bad moment cannot flood the terminal. Within a level a drawn
-    // body goes first (the sort is stable): one rule's undrawn series must not use up another rule's line.
+    // At most MAX_LINES per poll so one bad moment cannot flood the terminal. Drawn bodies go first, most severe first;
+    // undrawn series only fill what is left: a crowd behind one rule's cap must not use up another rule's line.
     const rank = { crit: 0, warn: 1, info: 2 } as const;
-    const ranked = [...lines, ...behind].sort((a, b) => rank[a.level ?? 'info'] - rank[b.level ?? 'info']);
-    for (const e of ranked.slice(0, MAX_LINES)) emit?.(e);
+    const bySeverity = (a: NewEvent, b: NewEvent) => rank[a.level ?? 'info'] - rank[b.level ?? 'info'];
+    for (const e of [...lines.sort(bySeverity), ...behind.sort(bySeverity)].slice(0, MAX_LINES)) emit?.(e);
     return { entities };
   }
 

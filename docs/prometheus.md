@@ -213,7 +213,8 @@ Behaviour:
   is unreachable, the poll fails and the last good picture stays, like every other source.
 - **Events.** Entering `warn` or `crit` prints the detail line at that level, with a flare on the target; returning to
   `ok` prints "<label> back to normal"; `step` adds info lines for real movement. The first poll is only a baseline,
-  so a restart never replays the wall. At most 6 lines per poll, most severe first.
+  so a restart never replays the wall. At most 6 lines per poll, most severe
+  first; series outside a rule's `max` only get the lines that drawn series leave over.
 - **Privacy.** Nothing is hidden for you: label templates print whatever the series labels contain. Keep sensitive
   labels out of `label` and `detail` if the wall is public.
 

@@ -465,6 +465,31 @@ test('adapter: undrawn series of one rule do not use up the line of a drawn seri
   assert.equal(out[1].lines[3], 'z: 95');
 });
 
+test('adapter: drawn lines of any level go before more severe undrawn ones', async () => {
+  let t = 0;
+  const now = () => (t += STEP_GAP_MS);
+  const at = (a: string, warn: string, step: string) => ({
+    a: Array.from({ length: 40 }, (_, i) => ser({ i: String(i) }, a)),
+    w: [ser({ i: 'w' }, warn)],
+    s: [ser({ i: 's' }, step)],
+  });
+  const out = await pollRules(
+    [
+      { name: 'a', query: 'a', max: 3, critAbove: 90, label: 'a{i}' },
+      { name: 'w', query: 'w', warnAbove: 50 },
+      { name: 's', query: 's', step: 5 },
+    ],
+    [at('1', '10', '10'), at('95', '60', '20'), at('1', '60', '20'), at('95', '10', '20')],
+    now,
+  );
+  // Three drawn crit lines, then the other rules' drawn lines; undrawn crit series get only the lines left over.
+  assert.equal(out[1].lines.length, 6);
+  assert.deepEqual(out[1].lines.slice(3, 5), ['w: 60', 's: 10 → 20']);
+  assert.match(out[1].lines[5], /^a\d+: 95$/);
+  assert.equal(out[3].lines.length, 6);
+  assert.equal(out[3].lines[3], 'w back to normal');
+});
+
 test('adapter: a series entering the cap starts a new step baseline', async () => {
   let t = 0;
   const now = () => (t += STEP_GAP_MS);
