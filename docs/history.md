@@ -72,6 +72,10 @@ Persistence (`LABSKY_HISTORY_DIR`) writes the same bounded data to `history.json
 Nothing is recorded while labsky is down or the host is suspended: a replay window that opens then starts at the next
 recording instead (the response's `from` says when).
 
+After a restart the sources report their recent history again. A replay that shows the original of such a line (same
+time, source and text) leaves the repeat out; one that opens later keeps it. Files saved by an older version do not
+mark their restarts, so repeats already in them stay until they age out.
+
 If the clock steps back, recording pauses until it has caught up, or until it has stayed back for 5 minutes (at least
 3 samples). Then the new time is believed and everything stamped later than it is set aside: out of the replay, but
 still held (and saved). From the samples alone, a clock that ran ahead and was corrected looks the same as one that is

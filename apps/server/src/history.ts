@@ -37,6 +37,8 @@ interface Segment {
   t0: number;
   /** Last sample taken into it, changed or not (an unchanged one leaves no frame). */
   end: number;
+  /** The first segment a server process recorded: its sources report recent history again from here on. */
+  boot?: true;
   key: string;
   frames: string[];
   bytes: number;
@@ -90,6 +92,26 @@ function withLines(segs: Segment[], dropped: Segment[]): Segment[] {
   const last = segs[segs.length - 1];
   const frames = [...last.frames, JSON.stringify({ t: last.end, events })];
   return [...segs.slice(0, -1), { ...last, frames, bytes: sizeOf(last.key, frames) }];
+}
+
+/**
+ * Drops the lines a restarted server says again (see query()): after each restart, one for each time the same line
+ * (time, source, text, as the page compares them) was shown before it. Two alike within one run are two events.
+ */
+function repeatFilter(): { restart(): void; fresh(evs: LabEvent[]): LabEvent[] } {
+  const shown = new Map<string, number>();
+  let repeats = new Map<string, number>(); // what may still be said again since the last restart
+  return {
+    restart: () => void (repeats = new Map(shown)),
+    fresh: (evs) =>
+      evs.filter((e) => {
+        const k = `${e.ts}\n${e.source}\n${e.text}`;
+        const left = repeats.get(k);
+        if (left) repeats.set(k, left - 1);
+        else shown.set(k, (shown.get(k) ?? 0) + 1);
+        return !left;
+      }),
+  };
 }
 
 /** Apply a patch (same rules as the web client's applyPatch; duplicated because server and web share no code). */
@@ -269,6 +291,7 @@ export class History {
       events: [],
     };
     if (!this.cur || !seg || stepped || t - seg.t0 >= this.segmentMs) {
+      const prevNone = !this.cur; // nothing recorded by this process yet
       // The log runs on across segments: keep the lines a replay opening here still shows. Apart from `events`,
       // which a query crossing into this segment reports as new. None after a restart (`cur` is null).
       const tail = [...(this.cur?.events ?? []), ...events].slice(-KEY_EVENTS);
@@ -282,7 +305,8 @@ export class History {
         events: events.slice(-KEY_EVENTS),
         prior,
       });
-      this.segments.push({ t0: t, end: t, key, frames: [], bytes: key.length });
+      const boot = prevNone ? { boot: true as const } : {};
+      this.segments.push({ t0: t, end: t, ...boot, key, frames: [], bytes: key.length });
       this.bytes += key.length;
     } else {
       seg.end = t;
@@ -359,13 +383,16 @@ export class History {
 
     // Walk every frame in time order; `at` = state after all frames with t <= clock.
     const first = JSON.parse(this.segments[si].key) as Snapshot & { t: number; prior?: LabEvent[] };
+    // Filtered here, not when recording: a line is a repeat only if this response already shows it.
+    const lines = repeatFilter();
+    if (this.segments[si].boot) lines.restart();
     let state: State = {
       entities: new Map(first.entities.map((e) => [e.id, e])),
       edges: first.edges,
       sources: first.sources,
-      events: [...(first.prior ?? []), ...first.events].slice(-KEY_EVENTS), // `prior`: absent in older saved files
+      events: lines.fresh([...(first.prior ?? []), ...first.events]).slice(-KEY_EVENTS), // `prior`: absent in older saved files
     };
-    const timeline: { t: number; delta: Delta | null; key?: State }[] = [];
+    const timeline: { t: number; delta: Delta | null; key?: State; boot?: true }[] = [];
     for (let i = si; i < this.segments.length; i++) {
       const seg = this.segments[i];
       if (i > si) {
@@ -373,6 +400,7 @@ export class History {
         timeline.push({
           t: seg.t0,
           delta: null,
+          boot: seg.boot,
           key: {
             entities: new Map(k.entities.map((e) => [e.id, e])),
             edges: k.edges,
@@ -392,12 +420,15 @@ export class History {
         const e = timeline[ti++];
         if (e.key) {
           // crossing into the next segment: its keyframe replaces the chain (events inside are new ones)
-          for (const ev of e.key.events) evs.push(ev);
+          if (e.boot) lines.restart();
+          const events = lines.fresh(e.key.events);
+          for (const ev of events) evs.push(ev);
           state = { ...e.key, events: state.events };
-          state = foldDelta(state, { rev: 0, events: e.key.events });
+          state = foldDelta(state, { rev: 0, events });
         } else if (e.delta) {
-          state = foldDelta(state, e.delta);
-          if (e.delta.events) for (const ev of e.delta.events) evs.push(ev);
+          const events = lines.fresh(e.delta.events ?? []);
+          state = foldDelta(state, { ...e.delta, events });
+          for (const ev of events) evs.push(ev);
         }
       }
     };
@@ -475,7 +506,8 @@ export class History {
           // last frame: such a file may go on in the same segment after the clock was corrected.)
           const last = frames.reduce((m, f) => Math.max(m, frameTime(f) || 0), s.t0);
           const end = typeof s.end === 'number' ? s.end : Math.max(last, Math.min(s.t0 + SEGMENT_MS, t));
-          return { t0: s.t0, end, key: s.key, frames, bytes: sizeOf(s.key, frames) };
+          const boot = s.boot ? { boot: true as const } : {};
+          return { t0: s.t0, end, ...boot, key: s.key, frames, bytes: sizeOf(s.key, frames) };
         });
     // record() only looks at the last segment. An older file may hold future frames before that one: a later segment
     // that starts earlier shows the clock was corrected, so they can go right away.
