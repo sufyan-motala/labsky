@@ -456,13 +456,13 @@ export class History {
   }
 
   load(dir: string): number {
-    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[]; lastUp?: unknown };
+    let data: { v?: number; meta?: History['meta']; segments?: Segment[]; aside?: Segment[]; lastUp?: unknown } | null;
     try {
       data = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     } catch {
       return 0;
     }
-    if (data.v !== 1 || !Array.isArray(data.segments)) return 0;
+    if (data?.v !== 1 || !Array.isArray(data.segments)) return 0;
     const t = this.now();
     // Segments from the future stay for now: at boot the clock may not be set yet. record() decides.
     const read = (segs: Segment[]): Segment[] =>

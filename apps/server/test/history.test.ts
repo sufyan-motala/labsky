@@ -261,6 +261,18 @@ function restarted(t: { after(fn: () => void): void }, downMs: number) {
   return { h, run, tick: r.tick, at: r.at };
 }
 
+for (const content of ['', '{"v":1,"segm', 'null', '5', '"x"', '[]', '{}', '{"v":1,"segments":[null]}'])
+  test(`a history file holding ${content || 'nothing'} is ignored, and the next save replaces it`, (t) => {
+    const r = rig();
+    r.h.record(snap([ent('a', 0.1)]));
+    const dir = saved(t, r.h);
+    writeFileSync(join(dir, 'history.json'), content);
+    const h = new History({ hours: 2, maxBytes: 1e9 });
+    assert.equal(h.load(dir), 0);
+    r.h.save(dir);
+    assert.equal(r.h.load(dir), 1);
+  });
+
 test('a replay after long downtime starts at the restart, not with the state from before the shutdown', (t) => {
   const r = restarted(t, 7 * 24 * H);
   assert.equal(r.h.query(), null, 'nothing recorded inside the window yet');
