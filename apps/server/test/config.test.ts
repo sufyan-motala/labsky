@@ -156,6 +156,21 @@ test('prometheus group', async () => {
   assert.equal((await load()).prometheus.hostLabel, undefined);
 });
 
+test('prometheus rate window: 15s by default, a Prometheus duration, anything else warns and keeps the default', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const get = async (v: string) => (await load({ LABSKY_PROMETHEUS_RATE_WINDOW: v })).prometheus.rateWindow;
+  assert.equal((await load()).prometheus.rateWindow, '15s');
+  assert.equal(await get(' '), '15s', 'blank = unset');
+  for (const v of ['1m', '90s', '1m30s', '1h', '1500ms', '1h2m3s4ms']) assert.equal(await get(v), v);
+  assert.equal(await get(' 2m '), '2m');
+  assert.equal(warn.mock.callCount(), 0);
+  const bad = ['60', '0s', '0h0m', '-1m', '1.5m', '1 m', '1M', '30s1m', 'abc', '1m]) or vector(1) #', '1m:5s'];
+  bad.push('9999999h'); // overflows Prometheus's duration type: it would reject every query
+  for (const v of bad) assert.equal(await get(v), '15s', JSON.stringify(v));
+  assert.equal(warn.mock.callCount(), bad.length, 'one warning each');
+  assert.match(String(warn.mock.calls[0].arguments[0]), /LABSKY_PROMETHEUS_RATE_WINDOW/);
+});
+
 test('prometheus custom queries: inline, file, interval alias chain', async (t) => {
   const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-cfg-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

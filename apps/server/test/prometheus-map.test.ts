@@ -45,6 +45,16 @@ test('queries: a fixed handful, host label threaded through, label name sanitise
   for (const expr of Object.values(buildQueries())) assert.doesNotMatch(expr, /undefined/);
 });
 
+test('queries: the rate window reaches every rate() but the Pi-hole one, and changes nothing else', () => {
+  const def = buildQueries();
+  const wide = buildQueries({ rateWindow: '2m' });
+  assert.deepEqual(buildQueries({ rateWindow: '15s' }), def, '15s is the default');
+  for (const [name, q] of Object.entries(def))
+    assert.equal(wide[name as keyof typeof wide], q.replaceAll('[15s]', '[2m]'), name);
+  assert.doesNotMatch(Object.values(wide).join(' '), /\[15s\]/);
+  assert.match(wide.dns, /rate\(pihole_dns_queries_today\[5m\]\)/);
+});
+
 test('node_exporter: one host per nodename with merge keys and metrics', () => {
   const { entities } = mapPrometheus(load());
   const hosts = entities.filter((e) => e.kind === 'host');

@@ -77,10 +77,14 @@ export function createPrometheusAdapter(opts: {
   hostLabel?: string;
   clientNames?: boolean;
   maxClients?: number;
+  rateWindow?: string;
   now?: () => number;
 }): Adapter {
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
-  const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel })) as [QueryName, string][];
+  const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel, rateWindow: opts.rateWindow })) as [
+    QueryName,
+    string,
+  ][];
   const state = newTransitionState();
   const sig = newSignalState();
   const now = opts.now ?? Date.now;

@@ -10,8 +10,11 @@ import { type PromData, buildQueries } from '../src/adapters/prometheus-map.ts';
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8')) as PromData;
 
 /** A fake Prometheus that answers each of the adapter's queries from the fixture; `reject` names get a 400. */
-async function fakeProm(reject: string[] = []): Promise<{ url: string; seen: string[]; server: Server }> {
-  const byExpr = new Map(Object.entries(buildQueries()).map(([name, q]) => [q, name as keyof PromData]));
+async function fakeProm(
+  reject: string[] = [],
+  rateWindow?: string,
+): Promise<{ url: string; seen: string[]; server: Server }> {
+  const byExpr = new Map(Object.entries(buildQueries({ rateWindow })).map(([name, q]) => [q, name as keyof PromData]));
   const seen: string[] = [];
   const server = createServer((req, res) => {
     let body = '';
@@ -49,6 +52,17 @@ test('adapter: id/label, one POST per query, full picture', async () => {
     const kinds = new Set(r.entities.map((e) => e.kind));
     for (const k of ['core', 'host', 'device', 'client', 'service', 'probe']) assert.ok(kinds.has(k as never), k);
     assert.equal(r.edges?.length, 2);
+  } finally {
+    server.close();
+  }
+});
+
+test('adapter: sends its queries with the configured rate window', async () => {
+  const { url, seen, server } = await fakeProm([], '1m');
+  try {
+    await createPrometheusAdapter({ url, intervalMs: 1000, rateWindow: '1m' }).poll(AbortSignal.timeout(5000));
+    assert.equal(seen.length, 10);
+    assert.ok(!seen.includes('?'));
   } finally {
     server.close();
   }
