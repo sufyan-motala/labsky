@@ -6,8 +6,7 @@ for the metric names of one well-known exporter and contributes only when those 
 
 - Code: `apps/server/src/adapters/prometheus.ts` (HTTP) and `prometheus-map.ts` (pure mapping, unit-tested).
 - Options: `url` (the Prometheus base URL, any path prefix kept), `intervalMs`, and optionally `hostLabel`, `clientNames`
-  (default off) and `maxClients` (default 40). The last two are adapter options; wiring them to env vars is up to
-  `config.ts`.
+  (default off), `maxClients` (default 40) and `rateWindow` (default `15s`). `config.ts` wires them to env vars.
 - Read-only: it only calls `POST /api/v1/query` (instant queries, form-encoded).
 - Basic auth (Prometheus `web.yml`): put it in the URL, `http://user:pass@prometheus:9090`, percent-encoding special
   characters. It is sent as an `Authorization` header (prefer https: basic auth over plain http is cleartext).
@@ -16,15 +15,25 @@ for the metric names of one well-known exporter and contributes only when those 
 
 One poll is 10 instant queries, sent in parallel. Each query batches a whole preset: several expressions joined with
 `or`, each tagged with a `lsky_m` label via `label_replace`, so the adapter can tell the results apart. Rates use
-`rate(...[15s])` (Pi-hole's query rate: `[5m]`), and Prometheus needs at least two samples inside that window, so scrape
-those exporters every 5 seconds or faster. At 15 seconds or slower the `[15s]` rates (CPU, host, container, AP and SNMP
-traffic, Technitium queries) are mostly or always missing; in between they can come and go. If Prometheus rejects one
+`rate(...[15s])` by default (see [Rate window](#rate-window)). If Prometheus rejects one
 query (for example an old server missing a function), only that preset sits the poll out; the queries for down targets,
 UniFi device state and UniFi clients, once answered, are treated as unanswered instead, so that nothing reads as
 recovered and no client as gone (if the clients query stays rejected for over 5 minutes, only the clients and their
 counts go; the gateway and devices stay). If Prometheus fails to answer one (overloaded, query timeout), that preset
 keeps its last answer for up to 5 minutes and then sits out (the UniFi ones together). If Prometheus cannot be reached,
 answers none of them, or cannot say which targets are down, the poll fails and the last good picture stays on screen.
+
+## Rate window
+
+Prometheus needs at least two samples inside a `rate()` window. The default, `15s`, keeps the numbers live and suits
+exporters scraped every 5 seconds or faster. At 15 seconds or slower the rates (CPU, host, container, AP and SNMP
+traffic, Technitium queries) are mostly or always missing; in between they can come and go.
+
+If you scrape slower, set `LABSKY_PROMETHEUS_RATE_WINDOW` to about four times the scrape interval: `1m` for 15 seconds,
+`4m` for 1 minute. The cost is lag: a rate is an average over the window, and a removed container can linger
+on screen for about that long. The value is a Prometheus duration in `h`,
+`m`, `s` and `ms` (`90s`, `1m30s`); anything else is ignored with a warning at startup. It applies to every built-in
+rate except Pi-hole's query rate, which always uses `[5m]`. Custom queries carry their own windows.
 
 ## Host names
 

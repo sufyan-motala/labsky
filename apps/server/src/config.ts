@@ -54,6 +54,18 @@ function readOptional(path: string | undefined): string {
   }
 }
 
+/**
+ * A Prometheus duration (`1m`, `1m30s`), else 15s with a warning. It is pasted into PromQL, so nothing else may pass; a
+ * zero or overflowing one would make Prometheus reject every rate query. Days and up are no use as a rate window.
+ */
+function rateWindow(v: string | undefined): string {
+  const s = (v ?? '').trim();
+  if (/^(?=.*[1-9])(\d{1,6}h)?(\d{1,6}m)?(\d{1,6}s)?(\d{1,6}ms)?$/.test(s)) return s;
+  if (s)
+    console.warn(`labsky: LABSKY_PROMETHEUS_RATE_WINDOW: ignoring "${s.slice(0, 60)}" (expected e.g. 1m), using 15s`);
+  return '15s';
+}
+
 export const config = {
   port: num(env.PORT, 8080, 0),
   host: env.LISTEN_HOST ?? '0.0.0.0',
@@ -92,6 +104,7 @@ export const config = {
     hostLabel: env.LABSKY_PROMETHEUS_HOST_LABEL,
     clientNames: flag(env.LABSKY_PROMETHEUS_CLIENT_NAMES), // off: the wall never shows client hostnames
     maxClients: num(env.LABSKY_PROMETHEUS_MAX_CLIENTS, 40, 0),
+    rateWindow: rateWindow(env.LABSKY_PROMETHEUS_RATE_WINDOW),
   },
   /** Custom PromQL rules (JSON array) for PROMETHEUS_URL: inline, or from a file (a file is easier to edit in a compose bind mount). */
   prometheusQueries: {

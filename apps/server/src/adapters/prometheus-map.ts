@@ -22,6 +22,8 @@ export interface PromOptions {
   clientNames?: boolean;
   /** At most this many `client` bodies (busiest first); they are all still counted. Default 40. */
   maxClients?: number;
+  /** Window of the rate() queries, a Prometheus duration. Goes into PromQL as is: config.ts validates it. Default 15s. */
+  rateWindow?: string;
 }
 
 // Entity caps so a big lab cannot drown a small kiosk. The busiest / most interesting survive; the rest are only counted.
@@ -44,7 +46,8 @@ export type PromData = Partial<Record<QueryName, PromSeries[]>>;
 
 const M = 'lsky_m';
 // Short enough to follow a 1-5 s scrape (>= 3 samples at the slowest): a 2m window made every cpu/net/WAN number lag by a minute or more.
-const RATE = '15s';
+// A slower scrape needs a wider one (LABSKY_PROMETHEUS_RATE_WINDOW).
+const DEFAULT_RATE = '15s';
 const SNMP_CPU_TICKS = [
   'ssCpuRawUser',
   'ssCpuRawNice',
@@ -53,7 +56,6 @@ const SNMP_CPU_TICKS = [
   'ssCpuRawWait',
   'ssCpuRawSoftIRQ',
 ];
-const snmpRate = (m: string) => `sum by (name) (rate(${m}[${RATE}]))`;
 // The gateway's WAN interface, discovered rather than configured: unpoller labels every WAN series with its `port`
 // (UDM Pro: eth8 = WAN1, eth9 = WAN2), and snmp_exporter's if_mib names the same interface in `ifDescr`. Joining the two
 // follows a failover or a moved cable by itself. No snmp_exporter (or no unpoller) = empty result = the unpoller rate is used.
@@ -82,6 +84,8 @@ const batch = (parts: [string, string][]) => parts.map(([k, e]) => tag(k, e)).jo
 /** The instant queries one poll runs. Labels in `by (...)` that a series lacks are simply absent. */
 export function buildQueries(opts: PromOptions = {}): Record<QueryName, string> {
   const h = hostLabelOf(opts);
+  const RATE = opts.rateWindow ?? DEFAULT_RATE;
+  const snmpRate = (m: string) => `sum by (name) (rate(${m}[${RATE}]))`;
   const N = 'instance, job';
   const G = `instance, job, uuid, ${h}`;
   const C = `name, image, instance, job, ${h}`;
