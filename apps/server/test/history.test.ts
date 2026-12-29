@@ -361,6 +361,77 @@ test('a quiet lab replays the window asked for, not everything since the last ch
   assert.deepEqual([future.from, future.to], [r.at(), r.at()], 'a start in the future means now');
 });
 
+// A restarted server reads its sources' recent history again, so the ring holds those lines twice.
+test('a replay across restarts shows each line once, and keeps the distinct ones', (t) => {
+  const r = rig({ hours: 24, segmentMs: H });
+  const start = r.at();
+  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'labsky-hist-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const line = (text: string, ts: number) => ({ ...ev(1, text), ts });
+  /** One server process: loads the ring, records a sample per batch of lines, saves. */
+  const run = (...batches: LabEvent[][]) => {
+    const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+    h.load(dir);
+    for (const lines of batches) {
+      h.noteEvents(lines);
+      h.record(snap([ent('a', 0.1)]));
+      r.tick(30_000);
+    }
+    h.save(dir);
+    return h;
+  };
+  const died = line('web died', start - 5000);
+  const twin = line('stream ended', start - 4000);
+  run([died, twin]);
+  // Seeded again, plus: a second occurrence that reads exactly like `twin`, and the same text at another time.
+  run([died, twin, twin, line('web died', start - 1000)], [line('new', r.at())]);
+  const h = run([died, twin, twin], [died]); // the last one is said again by the same process: not a restart's repeat
+  const want = ['web died', 'stream ended', 'stream ended', 'web died', 'new', 'web died'];
+  const q = h.query({ from: start })!;
+  assert.deepEqual(
+    [...q.base.events, ...q.frames.flatMap((f) => f.events ?? [])].map((e) => e.text),
+    want,
+  );
+});
+
+test('a replay opening after a restart keeps the repeated lines: it does not show the originals', (t) => {
+  const r = restarted(t, 10 * H);
+  r.h.noteEvents([ev(1, 'before shutdown')]);
+  r.run(H / 2);
+  assert.deepEqual(
+    r.h.query({ from: r.at() - 6 * H })!.base.events.map((e) => e.text),
+    ['before shutdown'],
+  );
+});
+
+test('a line said again after a restart is kept when the replay opens too late to show the original', (t) => {
+  const r = rig({ hours: 24, segmentMs: H });
+  const old = { ...ev(1, 'old'), ts: r.at() - 5000 };
+  r.h.noteEvents([old]);
+  r.h.record(snap([ent('a', 0.1)]));
+  r.tick(30_000);
+  // More lines than a replay's base holds, in the same segment: `old` is recorded, but no longer shown from here on.
+  const more = Array.from({ length: 35 }, (_, i) => ({ ...ev(i + 2, `line ${i}`), ts: r.at() }));
+  r.h.noteEvents(more);
+  r.h.record(snap([ent('a', 0.1)]));
+  const from = r.at();
+  const dir = saved(t, r.h);
+  r.tick(30_000);
+  const h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at });
+  h.load(dir);
+  h.noteEvents([old, more[34]]); // the base does show the second one
+  h.record(snap([ent('a', 0.1)]));
+  const q = h.query({ from })!;
+  assert.deepEqual(
+    q.base.events.map((e) => e.text),
+    more.slice(-30).map((e) => e.text),
+  );
+  assert.deepEqual(
+    q.frames.flatMap((f) => f.events ?? []).map((e) => e.text),
+    ['old'],
+  );
+});
+
 test('parseSpan / parseWhen', () => {
   assert.equal(parseSpan('90m', 1000), 90 * 60_000);
   assert.equal(parseSpan('30', 1000), 30_000);
