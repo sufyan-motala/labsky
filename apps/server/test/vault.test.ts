@@ -340,3 +340,10 @@ test('vault: none of the folders there (not mounted) fails the poll instead of r
   mkdirSync(join(d, 'Work')); // there but empty: a real, empty vault
   assert.deepEqual(labels(await vaultAdapter({ ...cfg, dir: d }).poll(signal)), []);
 });
+
+test('vault: a note full of unclosed brackets is parsed quickly, and links around them still count', () => {
+  const run = '['.repeat(512 * 1024);
+  const start = performance.now();
+  assert.deepEqual(wikilinks(`${run}\n[[[One]] [[a]b]] [[Two]]`), ['[one', 'two']);
+  assert.ok(performance.now() - start < 2000);
+});

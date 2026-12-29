@@ -34,7 +34,10 @@ const ID = 'vault';
 export function wikilinks(text: string): string[] {
   const body = text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]*`/g, '');
   const out: string[] = [];
-  for (const m of body.matchAll(/!?\[\[([^\]\n]+)\]\]/g)) {
+  // The closing `]]` is optional so that an unclosed run is consumed once: requiring it retries from every `[` in the
+  // run, and one note of them then stalls the server for minutes.
+  for (const m of body.matchAll(/\[\[([^\]\n]+)(\]\])?/g)) {
+    if (!m[2]) continue;
     let t = m[1];
     // Inside a markdown table Obsidian writes the alias pipe escaped (`[[Note\|alias]]`): the `\` is not part of the name.
     t = t.split(/\\?\|/)[0].split('#')[0].trim();
