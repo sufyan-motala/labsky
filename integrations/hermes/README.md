@@ -34,8 +34,11 @@ jarvis  cron job heartbeat finished
 2. Copy the plugin into Hermes' user plugin directory:
 
    ```sh
-   cp -r integrations/hermes/labsky-feed "$HERMES_HOME/plugins/labsky-feed"   # HERMES_HOME defaults to ~/.hermes
+   mkdir -p "${HERMES_HOME:-$HOME/.hermes}/plugins"
+   cp -r integrations/hermes/labsky-feed "${HERMES_HOME:-$HOME/.hermes}/plugins/"
    ```
+
+   Run the same commands from an updated checkout to upgrade, then restart Hermes.
 
 3. Configure it in `$HERMES_HOME/.env` (or the process environment):
 
