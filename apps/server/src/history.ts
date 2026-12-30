@@ -423,6 +423,7 @@ export class History {
     }
     // Filtered here, not when recording: a line is a repeat only if this response already shows it.
     let lines = repeatFilter();
+    lines.fresh(state.events);
     let ti = 0;
     const advance = (clock: number, evs: LabEvent[]): void => {
       while (ti < timeline.length && timeline[ti].t <= clock) {
@@ -443,8 +444,7 @@ export class History {
     };
     advance(from, []);
     const baseState = state;
-    // Of the lines up to `from`, only those the base still holds are shown. (No restart among them: the walk began at
-    // the last segment that starts by then.)
+    // Of the lines up to `from`, only those the base still holds are shown.
     lines = repeatFilter();
     lines.fresh(baseState.events);
     const frames: Frame[] = [];
