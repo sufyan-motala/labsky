@@ -134,7 +134,7 @@ All configuration is environment variables. Everything is optional.
 | `LABSKY_PROMETHEUS_HOST_LABEL` | `host` | A label (added in your scrape config) naming the machine a target belongs to. Without it, node_exporter's `nodename` is used. |
 | `LABSKY_PROMETHEUS_CLIENT_NAMES` | off | `1` shows UniFi client names instead of vendor + MAC tail. Off by default because the wall may be public. |
 | `LABSKY_PROMETHEUS_MAX_CLIENTS` | `40` | How many of the busiest network clients are drawn (all are still counted). |
-| `LABSKY_PROMETHEUS_RATE_WINDOW` | `15s` | Window for CPU, traffic and DNS rates, as a Prometheus duration (`h`, `m`, `s`, `ms`). Widen it if you scrape slower than every 5 s, e.g. `1m` for a 15 s scrape. See [Rate window](docs/prometheus.md#rate-window). |
+| `LABSKY_PROMETHEUS_RATE_WINDOW` | `15s` | Window for CPU, traffic and DNS rates (Pi-hole's query rate always uses `[5m]`), as a Prometheus duration (`h`, `m`, `s`, `ms`). Widen it if you scrape slower than every 5 s, e.g. `1m` for a 15 s scrape. See [Rate window](docs/prometheus.md#rate-window). |
 | `LABSKY_PROMETHEUS_QUERIES` or `LABSKY_PROMETHEUS_QUERIES_FILE` | unset | Your own PromQL, turned into bodies: a JSON array of rules, inline or in a file. Needs `PROMETHEUS_URL`. See [Custom queries](docs/prometheus.md#custom-queries). |
 | `LABSKY_PROMETHEUS_QUERIES_INTERVAL` | `LABSKY_PROMETHEUS_INTERVAL` | Poll interval for the custom queries, in ms. |
 | `SCRUTINY_URL` | unset | Scrutiny base URL (e.g. `http://scrutiny:8080`). Enables drive health; no auth needed. |
