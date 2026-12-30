@@ -432,6 +432,35 @@ test('a line said again after a restart is kept when the replay opens too late t
   );
 });
 
+// The restart mark sits on a segment that goes when the history set aside is put back.
+for (const restarts of [1, 2])
+  test(`lines said again after ${restarts} restart(s) on a slow clock show once when it recovers`, (t) => {
+    const r = rig({ hours: 24, segmentMs: H });
+    const sample = (h: History, n: number) => {
+      for (let k = 0; k < n; k++) {
+        r.tick(30_000);
+        h.record(snap([ent('a', 0.1)]));
+      }
+    };
+    sample(r.h, 700); // older history, so that the slow clock lands inside what is recorded
+    const old = { ...ev(1, 'old'), ts: r.at() };
+    r.h.noteEvents([old]);
+    sample(r.h, 300);
+    let dir = saved(t, r.h);
+    r.step(-300 * 30_000);
+    let h = r.h;
+    for (let k = 0; k < restarts; k++) {
+      h = new History({ hours: 24, maxBytes: 1e9, sampleMs: 30_000, now: r.at, uptime: r.uptime });
+      h.load(dir);
+      h.noteEvents([old]); // the source reports its recent history again
+      sample(h, 12);
+      dir = saved(t, h);
+    }
+    r.step(300 * 30_000);
+    sample(h, 2);
+    assert.deepEqual(lines(h), ['old']);
+  });
+
 test('parseSpan / parseWhen', () => {
   assert.equal(parseSpan('90m', 1000), 90 * 60_000);
   assert.equal(parseSpan('30', 1000), 30_000);

@@ -25,6 +25,9 @@ export interface HistoryOptions {
 
 export type Frame = Delta & { t: number };
 
+/** A frame as the ring holds it. `boot`: see withLines(). */
+type StoredDelta = Delta & { boot?: true };
+
 /** The folded state a keyframe or a prefix of frames describes. */
 interface State {
   entities: Map<string, Entity>;
@@ -81,16 +84,23 @@ function rejoin(ring: Segment[], aside: Segment[]): Segment[] {
   return covered(joined) >= covered(ring) ? withLines(joined, ring) : withLines(ring, aside);
 }
 
-/** `segs` plus the log lines that only `dropped` has, as one frame at the end: their own times overlap what is kept. */
+/**
+ * `segs` plus the log lines that only `dropped` has, as frames at the end: their own times overlap what is kept.
+ * A restart among them stays marked (`boot` on its frame), so query() still knows the lines said again after it.
+ */
 function withLines(segs: Segment[], dropped: Segment[]): Segment[] {
-  const strings = (list: Segment[]) => list.flatMap((s) => [s.key, ...s.frames]);
-  const kept = new Set(strings(segs)); // a segment cut by a step back is in both, in part or whole
-  const events = strings(dropped)
-    .filter((f) => !kept.has(f))
-    .flatMap((f) => (JSON.parse(f) as Delta).events ?? []);
-  if (!events.length) return segs;
+  const kept = new Set(segs.flatMap((s) => [s.key, ...s.frames])); // a segment cut by a step back is in both, in part or whole
   const last = segs[segs.length - 1];
-  const frames = [...last.frames, JSON.stringify({ t: last.end, events })];
+  const moved = dropped.flatMap((s) =>
+    [s.key, ...s.frames].flatMap((f, i) => {
+      if (kept.has(f)) return [];
+      const d = JSON.parse(f) as StoredDelta;
+      const boot = i === 0 ? s.boot : d.boot; // [0] is the keyframe
+      return d.events?.length || boot ? [JSON.stringify({ t: last.end, boot, events: d.events })] : [];
+    }),
+  );
+  if (!moved.length) return segs;
+  const frames = [...last.frames, ...moved];
   return [...segs.slice(0, -1), { ...last, frames, bytes: sizeOf(last.key, frames) }];
 }
 
@@ -407,8 +417,8 @@ export class History {
         });
       }
       for (const f of seg.frames) {
-        const fr = JSON.parse(f) as Frame;
-        timeline.push({ t: fr.t, delta: fr });
+        const { boot, ...fr } = JSON.parse(f) as Frame & StoredDelta;
+        timeline.push({ t: fr.t, delta: fr, boot });
       }
     }
     // Filtered here, not when recording: a line is a repeat only if this response already shows it.
@@ -417,9 +427,9 @@ export class History {
     const advance = (clock: number, evs: LabEvent[]): void => {
       while (ti < timeline.length && timeline[ti].t <= clock) {
         const e = timeline[ti++];
+        if (e.boot) lines.restart();
         if (e.key) {
           // crossing into the next segment: its keyframe replaces the chain (events inside are new ones)
-          if (e.boot) lines.restart();
           const events = lines.fresh(e.key.events);
           for (const ev of events) evs.push(ev);
           state = { ...e.key, events: state.events };
