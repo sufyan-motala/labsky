@@ -3,6 +3,13 @@
 import { AdditiveBlending, BackSide, Color, DoubleSide, MeshBasicMaterial, ShaderMaterial, Vector3 } from 'three';
 import type { Texture } from 'three';
 
+/**
+ * The shaders' clock starts over every 18 h: the GPU gets it as a 32-bit float, which after weeks on a wall can no
+ * longer tell one frame from the next. Each wrap is a one-off shift of the shader motion.
+ */
+const TIME_WRAP_S = 65536;
+export const shaderTime = (t: number): number => t % TIME_WRAP_S;
+
 /** Shared by every material; written once per frame / on resize. */
 export const U = {
   uTime: { value: 0 },
