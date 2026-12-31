@@ -12,7 +12,8 @@ export interface KomodoStackItem {
     state?: string;
     status?: string;
     project_missing?: boolean;
-    services?: Array<{ service?: string; update_available?: boolean }>;
+    /** An entry can be null: it says nothing about an update, and must not cost the stack its state or lines. */
+    services?: Array<{ service?: string; update_available?: boolean } | null>;
   };
 }
 
@@ -79,7 +80,7 @@ export function mapStacks(stacks: KomodoStackItem[]): Entity[] {
   return stacks.map((s) => {
     const info = s.info ?? {};
     const state = info.state ?? 'unknown';
-    const updates = (info.services ?? []).filter((x) => x.update_available).length;
+    const updates = (info.services ?? []).filter((x) => x?.update_available).length;
     let status = stackStatus(state);
     if (status === 'ok' && info.project_missing) status = 'warn';
     let detail = info.status && info.status !== state ? `${state} · ${info.status}` : state;
@@ -297,19 +298,29 @@ export function updateEvents(
   return { events: inOrder(events), seen: next };
 }
 
-/** Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. */
+/** Stacks whose first poll had null service entries, and no full answer since -> the services read so far. */
+export type UnreadStacks = Map<string, Set<string>>;
+
+/**
+ * Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. A service that
+ * was null on the first poll (`unread`) stays silent the first time it is read.
+ */
 export function updateAvailableEvents(
   prev: Set<string> | undefined,
   stacks: KomodoStackItem[],
-): { events: NewEvent[]; keys: Set<string> } {
+  unread?: UnreadStacks,
+): { events: NewEvent[]; keys: Set<string>; unread: UnreadStacks } {
   const keys = new Set<string>();
+  const nextUnread: UnreadStacks = new Map();
   const events: NewEvent[] = [];
   for (const s of stacks) {
-    const hit = (s.info?.services ?? []).filter((x) => x.update_available).map((x) => x.service ?? 'service');
+    const services = s.info?.services ?? [];
+    const read = prev ? unread?.get(s.name) : new Set<string>();
+    const hit = services.filter((x) => x?.update_available).map((x) => x?.service ?? 'service');
     for (const svc of hit) {
       const k = `${s.name}/${svc}`;
       keys.add(k);
-      if (prev && !prev.has(k))
+      if (prev && !prev.has(k) && (!read || read.has(svc)))
         events.push({
           source: 'komodo',
           level: 'info',
@@ -317,8 +328,15 @@ export function updateAvailableEvents(
           target: stackId(s.name),
         });
     }
+    // A null entry may be any service this answer does not name: keep what was known, or its line repeats next time.
+    if (services.includes(null)) {
+      const named = services.flatMap((x) => (x ? [x.service ?? 'service'] : []));
+      const namedKeys = new Set(named.map((n) => `${s.name}/${n}`));
+      for (const k of prev ?? []) if (k.startsWith(`${s.name}/`) && !namedKeys.has(k)) keys.add(k);
+      if (read) nextUnread.set(s.name, new Set([...read, ...named]));
+    }
   }
-  return { events, keys };
+  return { events, keys, unread: nextUnread };
 }
 
 const ALERT_LEVEL: Record<string, Level> = { WARNING: 'warn', CRITICAL: 'crit' };

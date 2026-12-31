@@ -14,6 +14,7 @@ import {
   type KomodoStackItem,
   type KomodoUpdateItem,
   type SeenUpdates,
+  type UnreadStacks,
   alertEvents,
   mapServers,
   mapStacks,
@@ -55,6 +56,7 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
   let seenUpdates: SeenUpdates | undefined;
   let seenProcs: SeenUpdates | undefined;
   let seenAvail: Set<string> | undefined;
+  let unreadStacks: UnreadStacks | undefined;
   let seenAlerts: Set<string> | undefined;
   let openAlerts: { levels: ReturnType<typeof openAlertLevels>; at: number } | undefined;
 
@@ -114,8 +116,9 @@ export function komodoAdapter(cfg: Config['komodo']): Adapter {
         seenUpdates = r.seen;
         for (const { updateId: _id, ...ev } of r.events) out.push(ev);
       }
-      const av = updateAvailableEvents(seenAvail, stacks);
+      const av = updateAvailableEvents(seenAvail, stacks, unreadStacks);
       seenAvail = av.keys;
+      unreadStacks = av.unread;
       out.push(...av.events);
       if (alerts) {
         const r = alertEvents(seenAlerts, alerts);

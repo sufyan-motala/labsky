@@ -249,3 +249,74 @@ test('komodo: host aliases point servers and stacks at the real host', async () 
   assert.equal(out[1].parent, 'key:host:orion');
   assert.equal(applyHostAliases(out, new Map()), out);
 });
+
+test('komodo: a null service entry does not lose an already-read event line', async (t) => {
+  let runs: object[] = [];
+  let list: object[] = [{ id: '1', name: 'web', info: { state: 'running', services: [] } }];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const type = JSON.parse(init.body as string).type as string;
+    const body = { ListStacks: list, ListServers: [], ListUpdates: { updates: runs } }[type] ?? [];
+    return new Response(JSON.stringify(body));
+  });
+  const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
+  const lines: string[] = [];
+  a.start?.((e) => lines.push(e.text));
+  const poll = () => a.poll(new AbortController().signal);
+  await poll();
+
+  const target = { type: 'Stack', id: '1' };
+  runs = [{ id: 'u1', operation: 'DeployStack', start_ts: Date.now(), status: 'Complete', success: false, target }];
+  const services = [null, { service: 'a', update_available: true }];
+  list = [{ id: '1', name: 'web', info: { state: 'dead', services } }];
+  const { entities } = await poll();
+  assert.deepEqual(lines, ['web: deploy failed', 'web: update available for a']);
+  assert.equal(entities[0].status, 'crit', 'the stack still shows its outage');
+  assert.equal(entities[0].metrics?.updates, 1);
+});
+
+test('komodo: a known update that turns null for a poll is not announced again', () => {
+  const web = (services: Array<{ service: string; update_available: boolean } | null>) => [
+    { id: '1', name: 'web', info: { services } },
+    { id: '2', name: 'web2', info: { services: [] } },
+  ];
+  const a = { service: 'a', update_available: true };
+  let keys = updateAvailableEvents(undefined, web([])).keys;
+  const poll = (services: Parameters<typeof web>[0]) => {
+    const r = updateAvailableEvents(keys, web(services));
+    keys = r.keys;
+    return r.events.map((e) => e.text);
+  };
+  assert.deepEqual(poll([a]), ['web: update available for a']);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(poll([null]), []);
+    assert.deepEqual(poll([null]), [], 'still known after a second null');
+    assert.deepEqual(poll([a]), []);
+  }
+  assert.deepEqual(poll([null, { ...a, update_available: false }]), []);
+  assert.deepEqual(poll([a]), ['web: update available for a'], 'updated in between, so this one is new');
+});
+
+test('komodo: an update hidden by a null on the first poll is old news once it can be read', async (t) => {
+  let services: Array<object | null> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { type } = JSON.parse(init.body as string) as { type: string };
+    return new Response(JSON.stringify(type === 'ListStacks' ? [{ id: '1', name: 'web', info: { services } }] : []));
+  });
+  const run = async (...polls: Array<Array<object | null>>) => {
+    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
+    const lines: string[] = [];
+    a.start?.((e) => lines.push(e.text.replace('web: update available for ', '')));
+    const perPoll: string[][] = [];
+    for (services of polls) {
+      await a.poll(new AbortController().signal);
+      perPoll.push(lines.splice(0));
+    }
+    return perPoll;
+  };
+  const up = (service: string) => ({ service, update_available: true });
+  const ok = (service: string) => ({ service, update_available: false });
+  assert.deepEqual(await run([null], [up('a')]), [[], []]);
+  assert.deepEqual(await run([null], [null], [up('a')]), [[], [], []], 'still unread after a second null');
+  assert.deepEqual(await run([null], [ok('a')], [up('a')]), [[], [], ['a']], 'read once, so this update is new');
+  assert.deepEqual(await run([null, ok('b')], [null, up('b')], [up('a'), up('b')]), [[], ['b'], []], 'b was read');
+});
