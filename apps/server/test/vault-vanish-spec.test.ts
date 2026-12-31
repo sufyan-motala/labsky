@@ -93,6 +93,17 @@ test('vault: a whole top folder deleted while being read leaves the later folder
   assert.ok(ran());
 });
 
+for (const at of ['One', 'Two']) {
+  test(`vault: unmounted while ${at} is being read fails the poll, not an empty or partial vault`, async (t) => {
+    const v = vault(t, NOTES, 'One,Two');
+    const ran = after(t, 'readdir', join(v.dir, at), () => {
+      for (const f of ['One', 'Two']) v.rm(f); // what an unmount leaves: the bare mount point
+    });
+    await assert.rejects(v.notesNow(), noPath(v.dir, /^vault: no VAULT_FOLDERS folder found$/));
+    assert.ok(ran());
+  });
+}
+
 test('vault: missing allowlisted folders are tolerated in any position', async (t) => {
   for (const folders of ['Gone,Two', 'Two,Gone', 'Gone,Two,Lost'])
     assert.deepEqual(await vault(t, NOTES, folders).notesNow(), ['F'], folders);

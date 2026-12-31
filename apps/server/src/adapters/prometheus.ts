@@ -23,7 +23,7 @@ export class QueryError extends Error {
   serverStatus?: number;
 }
 
-/** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
+/** How long, at least, a query the server fails to answer keeps its last answer; older ones would pass for current. */
 export const KEEP_MS = 5 * 60_000;
 const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
 /** Without these, other presets' bodies stay but report news: hosts as up, the internet as back, every client as gone. */
@@ -78,8 +78,12 @@ export function createPrometheusAdapter(opts: {
   clientNames?: boolean;
   maxClients?: number;
   rateWindow?: string;
+  /** how many times slower the poller polls while nobody watches */
+  idleFactor?: number;
   now?: () => number;
 }): Adapter {
+  // Idle polls can be further apart than KEEP_MS. Two of them bridge one failed idle poll.
+  const keepMs = Math.max(KEEP_MS, 2 * opts.intervalMs * (opts.idleFactor ?? 1));
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel, rateWindow: opts.rateWindow })) as [
     QueryName,
@@ -88,12 +92,14 @@ export function createPrometheusAdapter(opts: {
   const state = newTransitionState();
   const sig = newSignalState();
   const now = opts.now ?? Date.now;
-  const last = new Map<QueryName, { series: PromSeries[]; at: number }>();
+  const last = new Map<QueryName, { series: PromSeries[]; at: number; poll: number }>();
+  let polls = 0;
   const failing = new Set<QueryName>(); // already logged: one line per stretch of server-side failures
   let clientsLate = false; // the first poll had no client list, so there is no baseline to judge joins by yet
   let emit: ((e: NewEvent) => void) | null = null;
 
   async function poll(signal: AbortSignal): Promise<PollResult> {
+    const nr = ++polls;
     const settled = await Promise.allSettled(queries.map(([, q]) => instantQuery(base, q, signal)));
     const data: PromData = {};
     const at = now();
@@ -104,7 +110,7 @@ export function createPrometheusAdapter(opts: {
       const r = settled[i];
       if (r.status === 'fulfilled') {
         data[name] = r.value;
-        last.set(name, { series: r.value, at });
+        last.set(name, { series: r.value, at, poll: nr });
         failing.delete(name);
       } else if (r.reason instanceof QueryError) {
         failed++;
@@ -114,7 +120,9 @@ export function createPrometheusAdapter(opts: {
         // can be a one-off, such as series that briefly overlap): that would print "is back up" or "2 clients left".
         if (status === undefined && !(kept && FALSE_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
-        if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
+        // The longer limit is only for an answer from the previous poll. After more failures in a row, whole polls that
+        // failed included, KEEP_MS holds.
+        if (kept && at - kept.at < (kept.poll === nr - 1 ? keepMs : KEEP_MS)) data[name] = kept.series;
         // A rejection can last for good. The gateway can do without its clients (it then reports no count), so they alone
         // sit out: taking it along would hide an internet outage.
         else if (status !== undefined || name !== 'unifiClients') missing.add(name);

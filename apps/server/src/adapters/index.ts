@@ -27,7 +27,8 @@ export function buildAdapters(config: Config, agents?: AgentRegistry): Adapter[]
   const list: Adapter[] = [];
   if (config.demo) list.push(demoAdapter());
   if (config.docker.enabled) list.push(dockerAdapter(config.docker));
-  if (config.prometheus.url) list.push(createPrometheusAdapter(config.prometheus));
+  if (config.prometheus.url)
+    list.push(createPrometheusAdapter({ ...config.prometheus, idleFactor: config.idleFactor }));
   if (config.prometheus.url && config.prometheusQueries.json.trim()) {
     const rules = parseRules(config.prometheusQueries.json);
     if (rules.length)

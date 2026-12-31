@@ -339,8 +339,11 @@ export function vaultAdapter(c: Config['vault']): Adapter {
           throw new Error(`vault: ${(err as NodeJS.ErrnoException).code ?? 'read failed'}`);
         }
       }
-      // One missing folder is fine; all of them means the vault is not mounted: keep the last picture, dimmed.
-      if (!found) throw new Error('vault: no VAULT_FOLDERS folder found');
+      // One missing folder is fine; all of them means the vault is not mounted: keep the last picture, dimmed. Looked at
+      // again after reading: an unmount halfway makes every note not read yet look deleted.
+      const still = await Promise.allSettled(opts.folders.map((f) => stat(join(c.dir, f))));
+      if (!found || still.every((r) => r.status === 'rejected'))
+        throw new Error('vault: no VAULT_FOLDERS folder found');
       return mapVault(files, opts);
     },
   };
