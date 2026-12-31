@@ -82,7 +82,7 @@ export function createPrometheusAdapter(opts: {
   idleFactor?: number;
   now?: () => number;
 }): Adapter {
-  // Idle polls can be further apart than KEEP_MS. Two of them: one failure is bridged, a second in a row is not.
+  // Idle polls can be further apart than KEEP_MS. Two of them bridge one failed idle poll.
   const keepMs = Math.max(KEEP_MS, 2 * opts.intervalMs * (opts.idleFactor ?? 1));
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel, rateWindow: opts.rateWindow })) as [
@@ -118,7 +118,8 @@ export function createPrometheusAdapter(opts: {
         // can be a one-off, such as series that briefly overlap): that would print "is back up" or "2 clients left".
         if (status === undefined && !(kept && FALSE_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
-        if (kept && at - kept.at < keepMs) data[name] = kept.series;
+        // The longer limit is for the first failure in a row only: while watched, polls are close and KEEP_MS holds.
+        if (kept && at - kept.at < (failing.has(name) ? KEEP_MS : keepMs)) data[name] = kept.series;
         // A rejection can last for good. The gateway can do without its clients (it then reports no count), so they alone
         // sit out: taking it along would hide an internet outage.
         else if (status !== undefined || name !== 'unifiClients') missing.add(name);

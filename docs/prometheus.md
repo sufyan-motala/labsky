@@ -20,8 +20,8 @@ query (for example an old server missing a function), only that preset sits the 
 UniFi device state and UniFi clients, once answered, are treated as unanswered instead, so that nothing reads as
 recovered and no client as gone (if the clients query stays rejected for over 5 minutes, only the clients and their
 counts go; the gateway and devices stay). If Prometheus fails to answer one (overloaded, query timeout), that preset
-keeps its last answer for up to 5 minutes and then sits out (the UniFi ones together). Both limits grow to two idle
-polls (2 x the poll interval x `LABSKY_IDLE_FACTOR`) when that is longer. If Prometheus cannot be reached,
+keeps its last answer for up to 5 minutes and then sits out (the UniFi ones together). For the first failed
+poll in a row, the limit grows to two idle polls (2 x the poll interval x `LABSKY_IDLE_FACTOR`) when that is longer. If Prometheus cannot be reached,
 answers none of them, or cannot say which targets are down, the poll fails and the last good picture stays on screen.
 
 ## Rate window

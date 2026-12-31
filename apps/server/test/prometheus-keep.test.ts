@@ -79,6 +79,18 @@ for (const intervalMs of [30_000, 60_000])
     assert.ok(!(await s.kinds()).has('probe'), 'not kept forever');
   });
 
+test('prometheus: while watched, a slow source still drops a failing query after 5 minutes', async (t) => {
+  const s = await setup(t, 60_000, 10);
+  await s.kinds();
+  s.failing.set('probes', 503);
+  for (let i = 1; i < 5; i++) {
+    s.advance(60_000);
+    assert.ok((await s.kinds()).has('probe'), `kept after ${i} min`);
+  }
+  s.advance(60_000);
+  assert.ok(!(await s.kinds()).has('probe'), 'dropped at 5 min');
+});
+
 test('prometheus: a rejected expression (400, 422) still drops only its preset, at once', async (t) => {
   const s = await setup(t);
   await s.kinds();
