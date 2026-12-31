@@ -23,7 +23,7 @@ export class QueryError extends Error {
   serverStatus?: number;
 }
 
-/** How long a query the server fails to answer keeps its last answer; older numbers would pass for current ones. */
+/** How long, at least, a query the server fails to answer keeps its last answer; older ones would pass for current. */
 export const KEEP_MS = 5 * 60_000;
 const UNIFI: QueryName[] = ['unifiDevices', 'unifi', 'unifiClients'];
 /** Without these, other presets' bodies stay but report news: hosts as up, the internet as back, every client as gone. */
@@ -78,8 +78,12 @@ export function createPrometheusAdapter(opts: {
   clientNames?: boolean;
   maxClients?: number;
   rateWindow?: string;
+  /** how many times slower the poller polls while nobody watches */
+  idleFactor?: number;
   now?: () => number;
 }): Adapter {
+  // Idle polls can be further apart than KEEP_MS. Two of them: one failure is bridged, a second in a row is not.
+  const keepMs = Math.max(KEEP_MS, 2 * opts.intervalMs * (opts.idleFactor ?? 1));
   const base = new URL(opts.url.endsWith('/') ? opts.url : `${opts.url}/`); // keep any path prefix (/prometheus/)
   const queries = Object.entries(buildQueries({ hostLabel: opts.hostLabel, rateWindow: opts.rateWindow })) as [
     QueryName,
@@ -114,7 +118,7 @@ export function createPrometheusAdapter(opts: {
         // can be a one-off, such as series that briefly overlap): that would print "is back up" or "2 clients left".
         if (status === undefined && !(kept && FALSE_NEWS.includes(name))) continue;
         // Not "nothing there": hosts must not vanish, nor a down one turn healthy, because the server was busy.
-        if (kept && at - kept.at < KEEP_MS) data[name] = kept.series;
+        if (kept && at - kept.at < keepMs) data[name] = kept.series;
         // A rejection can last for good. The gateway can do without its clients (it then reports no count), so they alone
         // sit out: taking it along would hide an internet outage.
         else if (status !== undefined || name !== 'unifiClients') missing.add(name);

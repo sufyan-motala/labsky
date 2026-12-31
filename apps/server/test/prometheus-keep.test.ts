@@ -11,7 +11,11 @@ const fixture = JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', imp
 const { job, instance } = fixture.nodeInfo![0].metric;
 fixture.down = [{ metric: { __name__: 'up', job, instance }, value: [0, '0'] }]; // the recording has every host up
 
-async function setup(t: { after(fn: () => void): void; mock: { method: typeof test.mock.method } }) {
+async function setup(
+  t: { after(fn: () => void): void; mock: { method: typeof test.mock.method } },
+  intervalMs = 15_000,
+  idleFactor?: number,
+) {
   const warn = t.mock.method(console, 'warn', () => {});
   const failing = new Map<QueryName, number>(); // query -> HTTP status of its error answer
   const names = new Map(Object.entries(buildQueries()).map(([name, q]) => [q, name as QueryName]));
@@ -37,7 +41,8 @@ async function setup(t: { after(fn: () => void): void; mock: { method: typeof te
   let now = 1_000_000;
   const adapter = createPrometheusAdapter({
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
-    intervalMs: 15_000,
+    intervalMs,
+    idleFactor,
     now: () => now,
   });
   const lines: string[] = [];
@@ -60,6 +65,18 @@ for (const status of [429, 500, 503])
     assert.ok(late.has('host'), 'the other presets carry on');
     s.failing.clear();
     assert.ok((await s.kinds()).has('probe'), 'back');
+  });
+
+for (const intervalMs of [30_000, 60_000])
+  test(`prometheus: idle polls of a ${intervalMs / 1000} s source keep an answer across one failure, not two`, async (t) => {
+    const s = await setup(t, intervalMs, 10);
+    const gap = intervalMs * 10 + 50; // the poller's idle delay, plus the time a poll takes
+    await s.kinds();
+    s.failing.set('probes', 503);
+    s.advance(gap);
+    assert.ok((await s.kinds()).has('probe'), 'kept across one failed poll');
+    s.advance(gap);
+    assert.ok(!(await s.kinds()).has('probe'), 'not kept forever');
   });
 
 test('prometheus: a rejected expression (400, 422) still drops only its preset, at once', async (t) => {
