@@ -295,3 +295,28 @@ test('komodo: a known update that turns null for a poll is not announced again',
   assert.deepEqual(poll([null, { ...a, update_available: false }]), []);
   assert.deepEqual(poll([a]), ['web: update available for a'], 'updated in between, so this one is new');
 });
+
+test('komodo: an update hidden by a null on the first poll is old news once it can be read', async (t) => {
+  let services: Array<object | null> = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const { type } = JSON.parse(init.body as string) as { type: string };
+    return new Response(JSON.stringify(type === 'ListStacks' ? [{ id: '1', name: 'web', info: { services } }] : []));
+  });
+  const run = async (...polls: Array<Array<object | null>>) => {
+    const a = komodoAdapter({ url: 'http://komodo.test', apiKey: 'k', apiSecret: 's', hosts: '', intervalMs: 1 });
+    const lines: string[] = [];
+    a.start?.((e) => lines.push(e.text.replace('web: update available for ', '')));
+    const perPoll: string[][] = [];
+    for (services of polls) {
+      await a.poll(new AbortController().signal);
+      perPoll.push(lines.splice(0));
+    }
+    return perPoll;
+  };
+  const up = (service: string) => ({ service, update_available: true });
+  const ok = (service: string) => ({ service, update_available: false });
+  assert.deepEqual(await run([null], [up('a')]), [[], []]);
+  assert.deepEqual(await run([null], [null], [up('a')]), [[], [], []], 'still unread after a second null');
+  assert.deepEqual(await run([null], [ok('a')], [up('a')]), [[], [], ['a']], 'read once, so this update is new');
+  assert.deepEqual(await run([null, ok('b')], [null, up('b')], [up('a'), up('b')]), [[], ['b'], []], 'b was read');
+});

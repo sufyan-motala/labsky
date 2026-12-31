@@ -298,20 +298,29 @@ export function updateEvents(
   return { events: inOrder(events), seen: next };
 }
 
-/** Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. */
+/** Stacks whose first poll had null service entries, and no full answer since -> the services read so far. */
+export type UnreadStacks = Map<string, Set<string>>;
+
+/**
+ * Lines for stack/service image updates that just appeared. `prev` undefined = first poll: say nothing. A service that
+ * was null on the first poll (`unread`) stays silent the first time it is read.
+ */
 export function updateAvailableEvents(
   prev: Set<string> | undefined,
   stacks: KomodoStackItem[],
-): { events: NewEvent[]; keys: Set<string> } {
+  unread?: UnreadStacks,
+): { events: NewEvent[]; keys: Set<string>; unread: UnreadStacks } {
   const keys = new Set<string>();
+  const nextUnread: UnreadStacks = new Map();
   const events: NewEvent[] = [];
   for (const s of stacks) {
     const services = s.info?.services ?? [];
+    const read = prev ? unread?.get(s.name) : new Set<string>();
     const hit = services.filter((x) => x?.update_available).map((x) => x?.service ?? 'service');
     for (const svc of hit) {
       const k = `${s.name}/${svc}`;
       keys.add(k);
-      if (prev && !prev.has(k))
+      if (prev && !prev.has(k) && (!read || read.has(svc)))
         events.push({
           source: 'komodo',
           level: 'info',
@@ -320,12 +329,14 @@ export function updateAvailableEvents(
         });
     }
     // A null entry may be any service this answer does not name: keep what was known, or its line repeats next time.
-    if (prev && services.includes(null)) {
-      const named = new Set(services.map((x) => x && `${s.name}/${x.service ?? 'service'}`));
-      for (const k of prev) if (k.startsWith(`${s.name}/`) && !named.has(k)) keys.add(k);
+    if (services.includes(null)) {
+      const named = services.flatMap((x) => (x ? [x.service ?? 'service'] : []));
+      const namedKeys = new Set(named.map((n) => `${s.name}/${n}`));
+      for (const k of prev ?? []) if (k.startsWith(`${s.name}/`) && !namedKeys.has(k)) keys.add(k);
+      if (read) nextUnread.set(s.name, new Set([...read, ...named]));
     }
   }
-  return { events, keys };
+  return { events, keys, unread: nextUnread };
 }
 
 const ALERT_LEVEL: Record<string, Level> = { WARNING: 'warn', CRITICAL: 'crit' };
