@@ -12,7 +12,8 @@ export interface KomodoStackItem {
     state?: string;
     status?: string;
     project_missing?: boolean;
-    services?: Array<{ service?: string; update_available?: boolean }>;
+    /** An entry can be null: it says nothing about an update, and must not cost the stack its state or lines. */
+    services?: Array<{ service?: string; update_available?: boolean } | null>;
   };
 }
 
@@ -79,7 +80,7 @@ export function mapStacks(stacks: KomodoStackItem[]): Entity[] {
   return stacks.map((s) => {
     const info = s.info ?? {};
     const state = info.state ?? 'unknown';
-    const updates = (info.services ?? []).filter((x) => x.update_available).length;
+    const updates = (info.services ?? []).filter((x) => x?.update_available).length;
     let status = stackStatus(state);
     if (status === 'ok' && info.project_missing) status = 'warn';
     let detail = info.status && info.status !== state ? `${state} · ${info.status}` : state;
@@ -305,7 +306,7 @@ export function updateAvailableEvents(
   const keys = new Set<string>();
   const events: NewEvent[] = [];
   for (const s of stacks) {
-    const hit = (s.info?.services ?? []).filter((x) => x.update_available).map((x) => x.service ?? 'service');
+    const hit = (s.info?.services ?? []).filter((x) => x?.update_available).map((x) => x?.service ?? 'service');
     for (const svc of hit) {
       const k = `${s.name}/${svc}`;
       keys.add(k);
