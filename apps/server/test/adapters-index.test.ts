@@ -3,10 +3,13 @@
 // so a reshuffle silently changes which label/id a stitched entity gets. Constructing adapters does no I/O.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import type { Config } from '../src/config.ts';
 import { AgentRegistry, parseAgents } from '../src/adapters/agents.ts';
 import { buildAdapters } from '../src/adapters/index.ts';
+import { buildQueries } from '../src/adapters/prometheus-map.ts';
 
 const SRC = new URL('../src/config.ts', import.meta.url);
 const KNOWN = [...new Set([...readFileSync(SRC, 'utf8').matchAll(/\b(?:env|e)\.([A-Z][A-Z0-9_]+)/g)].map((m) => m[1]))];
@@ -211,4 +214,40 @@ test('the list is rebuilt per call: no adapter instance is shared between two bu
     b.map((x) => x.id),
   );
   for (let i = 0; i < a.length; i++) assert.notEqual(a[i], b[i]);
+});
+
+test('prometheus is told LABSKY_IDLE_FACTOR: one failed idle poll keeps the last answer', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const fixture = JSON.parse(readFileSync(new URL('./fixtures/prom-poll.json', import.meta.url), 'utf8'));
+  const names = new Map(Object.entries(buildQueries()).map(([name, q]) => [q, name]));
+  let failing = false;
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    const name = names.get(new URLSearchParams(body).get('query') ?? '')!;
+    const fail = failing && name === 'probes';
+    res.statusCode = fail ? 503 : 200;
+    res.end(
+      JSON.stringify(
+        fail
+          ? { status: 'error', error: 'busy' }
+          : { status: 'success', data: { resultType: 'vector', result: fixture[name] ?? [] } },
+      ),
+    );
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => void server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const c = await load({ PROMETHEUS_URL: url, LABSKY_IDLE_FACTOR: '100' });
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const [a] = buildAdapters(c); // takes Date.now as its clock when built
+  const probes = async () =>
+    (await a.poll(AbortSignal.timeout(30_000))).entities.filter((e) => e.kind === 'probe').length;
+  const before = await probes();
+  assert.ok(before > 0);
+  failing = true;
+  now += a.intervalMs * 100; // one idle delay, well past the 5 minutes of a watched source
+  assert.ok(a.intervalMs * 100 > 5 * 60_000);
+  assert.equal(await probes(), before);
 });

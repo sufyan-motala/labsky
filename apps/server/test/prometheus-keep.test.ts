@@ -19,7 +19,9 @@ async function setup(
   const warn = t.mock.method(console, 'warn', () => {});
   const failing = new Map<QueryName, number>(); // query -> HTTP status of its error answer
   const names = new Map(Object.entries(buildQueries()).map(([name, q]) => [q, name as QueryName]));
+  const net = { down: false }; // true: Prometheus cannot be reached
   const server = createServer((req, res) => {
+    if (net.down) return void req.socket.destroy();
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
@@ -49,7 +51,7 @@ async function setup(
   adapter.start?.((e) => lines.push(e.text));
   const poll = async () => (await adapter.poll(AbortSignal.timeout(30_000))).entities;
   const kinds = async () => new Set((await poll()).map((e) => e.kind));
-  return { failing, kinds, poll, lines, warn, advance: (ms: number) => (now += ms) };
+  return { net, failing, kinds, poll, lines, warn, advance: (ms: number) => (now += ms) };
 }
 
 for (const status of [429, 500, 503])
@@ -89,6 +91,27 @@ test('prometheus: while watched, a slow source still drops a failing query after
   }
   s.advance(60_000);
   assert.ok(!(await s.kinds()).has('probe'), 'dropped at 5 min');
+});
+
+test('prometheus: after polls that failed as a whole, a failing query gets no longer limit', async (t) => {
+  const s = await setup(t, 60_000, 10);
+  const outage = async (name: QueryName) => {
+    s.net.down = false;
+    s.failing.clear();
+    assert.ok((await s.kinds()).has('probe'));
+    s.net.down = true;
+    for (let i = 0; i < 3; i++) {
+      s.advance(3 * 60_000);
+      await assert.rejects(s.poll());
+    }
+    s.net.down = false;
+    s.failing.set(name, 503);
+    s.advance(60_000); // 10 min old: within two idle polls, but not the first failure
+  };
+  await outage('probes');
+  assert.ok(!(await s.kinds()).has('probe'), 'dropped');
+  await outage('down');
+  await assert.rejects(s.poll(), /no answer on which targets are down/);
 });
 
 test('prometheus: a rejected expression (400, 422) still drops only its preset, at once', async (t) => {
