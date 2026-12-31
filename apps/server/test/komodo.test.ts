@@ -273,3 +273,25 @@ test('komodo: a null service entry does not lose an already-read event line', as
   assert.equal(entities[0].status, 'crit', 'the stack still shows its outage');
   assert.equal(entities[0].metrics?.updates, 1);
 });
+
+test('komodo: a known update that turns null for a poll is not announced again', () => {
+  const web = (services: Array<{ service: string; update_available: boolean } | null>) => [
+    { id: '1', name: 'web', info: { services } },
+    { id: '2', name: 'web2', info: { services: [] } },
+  ];
+  const a = { service: 'a', update_available: true };
+  let keys = updateAvailableEvents(undefined, web([])).keys;
+  const poll = (services: Parameters<typeof web>[0]) => {
+    const r = updateAvailableEvents(keys, web(services));
+    keys = r.keys;
+    return r.events.map((e) => e.text);
+  };
+  assert.deepEqual(poll([a]), ['web: update available for a']);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(poll([null]), []);
+    assert.deepEqual(poll([null]), [], 'still known after a second null');
+    assert.deepEqual(poll([a]), []);
+  }
+  assert.deepEqual(poll([null, { ...a, update_available: false }]), []);
+  assert.deepEqual(poll([a]), ['web: update available for a'], 'updated in between, so this one is new');
+});

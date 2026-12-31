@@ -306,7 +306,8 @@ export function updateAvailableEvents(
   const keys = new Set<string>();
   const events: NewEvent[] = [];
   for (const s of stacks) {
-    const hit = (s.info?.services ?? []).filter((x) => x?.update_available).map((x) => x?.service ?? 'service');
+    const services = s.info?.services ?? [];
+    const hit = services.filter((x) => x?.update_available).map((x) => x?.service ?? 'service');
     for (const svc of hit) {
       const k = `${s.name}/${svc}`;
       keys.add(k);
@@ -317,6 +318,11 @@ export function updateAvailableEvents(
           text: `${s.name}: update available for ${svc}`,
           target: stackId(s.name),
         });
+    }
+    // A null entry may be any service this answer does not name: keep what was known, or its line repeats next time.
+    if (prev && services.includes(null)) {
+      const named = new Set(services.map((x) => x && `${s.name}/${x.service ?? 'service'}`));
+      for (const k of prev) if (k.startsWith(`${s.name}/`) && !named.has(k)) keys.add(k);
     }
   }
   return { events, keys };
