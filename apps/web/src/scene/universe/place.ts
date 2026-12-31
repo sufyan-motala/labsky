@@ -7,6 +7,7 @@ import type { Body, UniverseState } from './types.ts';
 import { GOLDEN, MESH_MOON, MESH_NONE, MESH_PLANET, TAU } from '../palette.ts';
 import { gauss, hash, rng } from '../util.ts';
 import { KNOWN, group } from '../math.ts';
+import { wholeTurns } from '../materials.ts';
 import { hostOf } from './focus.ts';
 
 /** Orbit parameters being decided for one body. */
@@ -98,7 +99,7 @@ function orbitInHost(
   const gr = g.radius;
   if (kind === 'disk') {
     o.rad = gr * 1.12;
-    o.omega = g.spin * 0.7;
+    o.omega = wholeTurns(g.spin * 0.7); // on the shader clock, like its belt
   } else if (kind === 'agent') {
     // The agent circles the galaxy's rim, clear of the bright bulge, so it reads on its own.
     o.rad = gr * 0.98;

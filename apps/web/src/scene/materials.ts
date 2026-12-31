@@ -5,10 +5,15 @@ import type { Texture } from 'three';
 
 /**
  * The shaders' clock starts over every 18 h: the GPU gets it as a 32-bit float, which after weeks on a wall can no
- * longer tell one frame from the next. Each wrap is a one-off shift of the shader motion.
+ * longer tell one frame from the next. So that nothing jumps then, every rate multiplied by this clock must complete
+ * whole cycles in that time: round it with `wholeCycles` (cycles/s) or `wholeTurns` (rad/s).
  */
 const TIME_WRAP_S = 65536;
 export const shaderTime = (t: number): number => t % TIME_WRAP_S;
+export const wholeCycles = (hz: number): number => Math.round(hz * TIME_WRAP_S) / TIME_WRAP_S;
+export const wholeTurns = (radPerS: number): number => wholeCycles(radPerS / (Math.PI * 2)) * Math.PI * 2;
+/** `wholeTurns` as a GLSL literal. */
+const turns = (radPerS: number): string => wholeTurns(radPerS).toFixed(9);
 
 /** Shared by every material; written once per frame / on resize. */
 export const U = {
@@ -168,7 +173,9 @@ export function wanMaterial(): ShaderMaterial {
         bool outb = aMisc.y > 0.5;
         float rate = outb ? uTx : uRx;
         float sp = 0.035 + 0.05 * rate;
-        float t = fract(aMisc.x + uTime * sp * (0.8 + 0.4 * aMisc.z));
+        // wholeCycles(), here because the rate follows the live traffic.
+        float hz = floor(sp * (0.8 + 0.4 * aMisc.z) * ${TIME_WRAP_S.toFixed(1)} + 0.5) / ${TIME_WRAP_S.toFixed(1)};
+        float t = fract(aMisc.x + uTime * hz);
         float u = outb ? t : 1.0 - t;            // 1 = gateway, 0 = core
         vec3 p = mix(mix(vec3(0.0), uB, u), mix(uB, uA, u), u);
         // Lanes pinch to a point at both ends: the stream visibly pours out of the gateway.
@@ -257,7 +264,7 @@ export function bodyMaterial(): ShaderMaterial {
         c += vC * pow(1.0 - ndv, 3.0) * 1.3;                            // rim hands off to the halo sprite
         if (vI.z > 0.5) {
           // Agent: slow iridescent swirl through a near-white core.
-          float sw = sin(o.y * 7.0 + atan(o.z, o.x) * 2.0 - uTime * 0.9 + nz * 3.0);
+          float sw = sin(o.y * 7.0 + atan(o.z, o.x) * 2.0 - uTime * ${turns(0.9)} + nz * 3.0);
           c += mix(vec3(0.55, 0.45, 1.0), vec3(0.45, 0.95, 1.0), 0.5 + 0.5 * sw) * 0.22 * core;
         }
         gl_FragColor = vec4(c, 1.0);
@@ -388,7 +395,9 @@ export function sunMaterial(): ShaderMaterial {
         float limb = exp(-pow((r - uCore) / 0.035, 2.0));
         float corona = exp(-x * 10.0) * 0.85 + exp(-x * 3.6) * 0.22;
         // Rays: a few slowly drifting angular harmonics, sharpened into streaks of uneven length.
-        float s = 0.5 * sin(a * 9.0 + uTime * 0.05) + 0.3 * sin(a * 23.0 - uTime * 0.08 + 2.0) + 0.2 * sin(a * 5.0 + uTime * 0.03 + 4.0);
+        float s = 0.5 * sin(a * 9.0 + uTime * ${turns(0.05)})
+          + 0.3 * sin(a * 23.0 - uTime * ${turns(0.08)} + 2.0)
+          + 0.2 * sin(a * 5.0 + uTime * ${turns(0.03)} + 4.0);
         float ray = pow(clamp(0.5 + 0.5 * s, 0.0, 1.0), 5.0) * exp(-x * (2.6 - 0.8 * uPulse));
         vec3 warm = vec3(1.0, 0.72, 0.42);
         vec3 hot = vec3(1.0, 0.9, 0.75);

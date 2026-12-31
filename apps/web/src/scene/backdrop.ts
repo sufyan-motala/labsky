@@ -13,7 +13,7 @@ import {
   type Vector3,
 } from 'three';
 import type { ShaderMaterial } from 'three';
-import { skyMaterial, starMaterial, wanMaterial } from './materials.ts';
+import { skyMaterial, starMaterial, wanMaterial, wholeTurns } from './materials.ts';
 import { clamp, gauss, rng } from './util.ts';
 import { GAIN_REF, gainFor } from '../quality.ts';
 
@@ -153,7 +153,7 @@ export class Backdrop {
       pos[i * 3 + 2] = Math.sin(th) * s * R;
       const big = r();
       misc[i * 3] = hero ? 3.2 + r() * 1.6 : layer ? 0.7 + big * 0.7 : 0.9 + big * big * big * 2.6;
-      misc[i * 3 + 1] = 0.3 + r() * 2;
+      misc[i * 3 + 1] = wholeTurns(0.3 + r() * 2);
       misc[i * 3 + 2] = r() * TAU;
       c.set(temps[Math.floor(r() * temps.length)]).multiplyScalar(
         hero ? 0.9 + r() * 0.3 : layer ? 0.16 + r() * 0.22 : 0.3 + r() * r() * 0.75,
