@@ -11,7 +11,7 @@ import {
 } from 'three';
 import type { Quality, UniverseState } from './types.ts';
 import { GAIN_REF, gainFor } from '../../quality.ts';
-import { orbitDustMaterial } from '../materials.ts';
+import { orbitDustMaterial, wholeTurns } from '../materials.ts';
 import { gauss, rng } from '../util.ts';
 import { MAX_TRAILS, MESH_PLANET, ORANGE, ORBIT_C, TAU, WARM, WHITE } from '../palette.ts';
 
@@ -114,7 +114,7 @@ export function buildCoreDust(uni: UniverseState, q: Quality, R: number): void {
     pos[i * 3] = rr;
     pos[i * 3 + 1] = r() * TAU;
     pos[i * 3 + 2] = y;
-    misc[i * 3] = om;
+    misc[i * 3] = wholeTurns(om);
     misc[i * 3 + 1] = sz;
     misc[i * 3 + 2] = i < nC ? 1 : 0;
     col[i * 3] = tmpCol.r * gain;

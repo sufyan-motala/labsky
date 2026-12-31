@@ -2,7 +2,7 @@
 import { BufferAttribute, BufferGeometry, Color, Matrix4, Points } from 'three';
 import type { Galaxy, Quality, UniverseState } from './types.ts';
 import { BELT_CAP, gainFor } from '../../quality.ts';
-import { orbitDustMaterial } from '../materials.ts';
+import { orbitDustMaterial, wholeTurns } from '../materials.ts';
 import { GALAXY, gauss, hash, rng } from '../util.ts';
 import { PINK, TAU, WARM, WHITE } from '../palette.ts';
 import { isUnder } from './focus.ts';
@@ -61,7 +61,7 @@ function fillDust(
         .multiplyScalar(0.12 + r() * 0.2);
       sz = 0.08 + r() * 0.16;
       bulge = 1;
-      om = g.spin * 1.8;
+      om = wholeTurns(g.spin * 1.8);
     } else if (u < 0.92) {
       const t = Math.pow(r(), 0.85);
       rr = R * (0.08 + 0.92 * t);

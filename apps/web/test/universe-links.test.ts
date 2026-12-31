@@ -63,7 +63,7 @@ test('an edge that gets busier or calmer changes its packets and dash speed', ()
   assert.ok(x.speed('h1', 'h2') > before);
   x.edges([E1(0), E2]);
   assert.equal(x.packets('h1', 'h2'), 3);
-  assert.ok(Math.abs(x.speed('h1', 'h2') - 0.4) < 1e-6);
+  assert.ok(Math.abs(x.speed('h1', 'h2') - 0.4) < 1e-5); // rounded to whole cycles per clock wrap
 });
 
 test("a host's uplink follows the host's own traffic", () => {

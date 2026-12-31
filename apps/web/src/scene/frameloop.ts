@@ -9,7 +9,7 @@ import type { DebugOverlay } from './debug.ts';
 import type { RenderRig } from './governor.ts';
 import { qualityOf } from './governor.ts';
 import type { Labels } from './labels.ts';
-import { U } from './materials.ts';
+import { U, shaderTime } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
 import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
@@ -164,7 +164,7 @@ export class FrameLoop {
   private advance(dt: number): void {
     const { ctx, dir, motion } = this.p;
     this.clock += dt * motion;
-    U.uTime.value = this.clock;
+    U.uTime.value = shaderTime(this.clock);
     // Spotlight focus: everything else dims a little so the subject reads at a glance.
     this.focus = focusStep(this.focus, dir.phase === 'spot', dir.phaseT, dt);
     if (dir.dimmed && dir.phase !== 'spot' && this.focus < 0.01) {

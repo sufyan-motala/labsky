@@ -6,18 +6,19 @@
 // (print run() and paste); a refactor must never need to. Re-recorded once for subagent-tinted comets and beams
 // (events, settled, spot, wpp, refresh); layout, idle, belt and dust are unchanged.
 // Re-recorded for one speed per moon shell (moon omega): layout and everything after it moved; belt, dust did not.
+// Re-recorded for whole turns per shader-clock wrap: disk omega moved by < 0.00005 rad/s, and only the disks with it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from './universe-golden.ts';
 
 const GOLDEN: Record<string, string> = {
-  layout: '588821c7d9cc',
-  idle: '4ea3e1487a01',
-  events: 'b3e09b71e5e2',
-  settled: 'a725cfc2ff1d',
-  spot: '2691f097e600',
-  wpp: 'bac65bf532c7',
-  refresh: '6ae22dd5007c',
+  layout: 'a01938bb2447',
+  idle: '9a2fadb9028f',
+  events: 'bb120593f1e3',
+  settled: '4b93e62ad68d',
+  spot: '715438f417a3',
+  wpp: 'dd4ccf843bb1',
+  refresh: '515bcbf6efb0',
   belt: 'a964d29039d0',
   dust: 'e09e15d56aff',
 };
@@ -30,11 +31,11 @@ test('universe: deterministic script reproduces the recorded buffer digests', ()
 // reproduce the digests recorded BEFORE afterglow existed, byte for byte, events included.
 const PRE_AFTERGLOW: Record<string, string> = {
   ...GOLDEN,
-  events: 'fabdca109505',
-  settled: '2c3263a17661',
-  spot: 'e9a904f47e84',
-  wpp: '597d6c5592af',
-  refresh: 'df19f921470d',
+  events: '4fe2d3582b64',
+  settled: 'ee2022f25740',
+  spot: '066044dee140',
+  wpp: '0f8d5cde2fa9',
+  refresh: 'edb86235ff38',
 };
 
 test('afterglow: zero heat is byte-identical to the pre-afterglow output', () => {

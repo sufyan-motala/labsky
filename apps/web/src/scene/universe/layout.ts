@@ -8,6 +8,7 @@ import type { Quality, UniverseState } from './types.ts';
 import { MESH_NONE, TAU } from '../palette.ts';
 import { GALAXY, clamp, gauss, hash, rng } from '../util.ts';
 import { group } from '../math.ts';
+import { wholeTurns } from '../materials.ts';
 import { MAX_DEPTH } from './tuning.ts';
 import { addBody, placeChild } from './place.ts';
 import { buildMeshes } from './meshes.ts';
@@ -87,7 +88,7 @@ function placeHosts(uni: UniverseState, plan: Plan): void {
     uni.galaxies.push({
       body: idx,
       radius: gR[i],
-      spin: 0.016 + r() * 0.01,
+      spin: wholeTurns(0.016 + r() * 0.01),
       points: null as unknown as Points,
       mat: null as unknown as ShaderMaterial,
       colors: null as unknown as BufferAttribute,

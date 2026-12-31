@@ -4,6 +4,7 @@ import { thinkFloor } from './agent-state.ts';
 import type { Body, UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
 import { isMoon } from '../math.ts';
+import { shaderTime } from '../materials.ts';
 
 /** Next orbit angle for a free-running body: busier bodies (moons excepted) orbit up to 1.55x faster (0.75 idle .. 1.55 flat out). */
 export function orbitStep(theta: number, omega: number, busy: number, mdt: number): number {
@@ -31,7 +32,7 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
     const p = B[b.parent];
     // Moons share their shell's circle, so their own load must not change their speed (they would run into each other).
     const busy = isMoon(b.kind, p.kind) ? 0 : b.busy;
-    const ang = b.fixed ? b.theta + t * b.omega : (b.theta = orbitStep(b.theta, b.omega, busy, mdt));
+    const ang = b.fixed ? b.theta + shaderTime(t) * b.omega : (b.theta = orbitStep(b.theta, b.omega, busy, mdt));
     b.ang = ang;
     const r = b.r;
     const c = Math.cos(ang) * r;

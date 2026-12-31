@@ -5,7 +5,7 @@ import type { EdgeRec, UniverseState } from './types.ts';
 import { settle } from './orbits.ts';
 import { LINK_C, TETHER_C } from '../palette.ts';
 import { clamp, rng } from '../util.ts';
-import { U, edgeMaterial } from '../materials.ts';
+import { U, edgeMaterial, wholeCycles } from '../materials.ts';
 import { MAX_EDGES } from './tuning.ts';
 
 const FLOW_C = new Color('#b39bff');
@@ -70,8 +70,8 @@ function linkLoad(uni: UniverseState, ed: EdgeRec): number {
 /** Packets proportional to (log) rate. */
 const packetsFor = (load: number): number => clamp(3 + 3 * load, 3, 16);
 
-/** Dash speed grows with (log) throughput: an idle link crawls, a busy one streams. Rounded to what the GPU gets. */
-const speedFor = (load: number): number => Math.fround(0.4 + 0.5 * clamp(load, 0, 4));
+/** Dash speed grows with (log) throughput: an idle link crawls, a busy one streams. Exact in the GPU's 32 bits. */
+const speedFor = (load: number): number => wholeCycles(0.4 + 0.5 * clamp(load, 0, 4));
 
 /** Spreads the fixed packet pool over the links. A link keeps the packets it had, so none of them jumps. */
 function dealPackets(uni: UniverseState): void {

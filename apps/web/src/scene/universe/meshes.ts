@@ -13,7 +13,7 @@ import {
   SphereGeometry,
 } from 'three';
 import type { UniverseState } from './types.ts';
-import { bodyMaterial, haloMaterial, sunMaterial } from '../materials.ts';
+import { bodyMaterial, haloMaterial, sunMaterial, wholeTurns } from '../materials.ts';
 import { hash, rng } from '../util.ts';
 import { AGENT_C, CORONA, MESH_NONE, MESH_PLANET, MESH_MOON, SUN_R } from '../palette.ts';
 
@@ -42,7 +42,9 @@ export function buildMeshes(uni: UniverseState): void {
     if (b.mesh === MESH_NONE) continue;
     const a = (b.mesh === MESH_PLANET ? uni.planets : uni.moons).geometry.getAttribute('aInfo') as BufferAttribute;
     const r = rng(hash(b.id) ^ 0x51ed);
-    a.setXYZW(b.inst, r(), 0.4, b.kind === 'agent' ? 1 : 0, (0.06 + r() * 0.12) * (r() < 0.3 ? -1 : 1));
+    const seed = r();
+    const spin = wholeTurns((0.06 + r() * 0.12) * (r() < 0.3 ? -1 : 1));
+    a.setXYZW(b.inst, seed, 0.4, b.kind === 'agent' ? 1 : 0, spin);
   }
   uni.disposables.push(mat, pg, mg, uni.planets, uni.moons);
 
