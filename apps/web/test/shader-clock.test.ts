@@ -2,10 +2,10 @@
 // A wall screen runs for weeks without a reload, and the GPU gets the shaders' clock as a 32-bit float.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { BufferGeometry, ShaderMaterial } from 'three';
+import { Vector2, type BufferGeometry, type ShaderMaterial } from 'three';
 import { Backdrop } from '../src/scene/backdrop.ts';
 import type { LoopParts } from '../src/scene/frameloop.ts';
-import { U } from '../src/scene/materials.ts';
+import { U, paceWan } from '../src/scene/materials.ts';
 import { TAU } from '../src/scene/palette.ts';
 import { Universe } from '../src/scene/universe.ts';
 import { lab, QUALITY } from './universe-golden.ts';
@@ -104,7 +104,7 @@ function glsl(src: string, first: string, last = first): (v: Vars) => number {
   const from = src.indexOf(`float ${first} =`);
   const to = src.indexOf(';', src.indexOf(`float ${last} =`));
   assert.ok(from >= 0 && to > from, `${first}..${last} not found`);
-  const code = src.slice(from, to).replaceAll('float ', 'let ');
+  const code = src.slice(from, to).replace(/\b(?:float|vec2) /g, 'let ');
   return new Function(
     'v',
     `const { sin, floor } = Math, atan = Math.atan2, fract = (x) => x - floor(x); with (v) { ${code}; return ${last}; }`,
@@ -128,7 +128,7 @@ function backdrop() {
   const ctx: unknown = new Proxy(() => {}, { get: () => ctx, set: () => true, apply: () => ctx });
   g.document = { createElement: () => ({ getContext: () => ctx }) };
   try {
-    return new Backdrop(300) as unknown as {
+    return new Backdrop(300) as unknown as Pick<Backdrop, 'setWan'> & {
       stars: BufferGeometry;
       starMat: ShaderMaterial;
       wanGeo: BufferGeometry;
@@ -138,6 +138,88 @@ function backdrop() {
     delete g.document;
   }
 }
+
+/** How far along its path each packet of the WAN stream is (0..1), from the shader's own code and live uniforms. */
+function wanPackets(sky: ReturnType<typeof backdrop>): () => number[] {
+  const at = glsl(sky.wan.vertexShader, 'rate', 't');
+  const vars = items(sky.wanGeo, 'aMisc').map((aMisc) => ({ aMisc, outb: aMisc.y > 0.5 }));
+  return () => {
+    const u = Object.fromEntries(Object.entries(sky.wan.uniforms).map(([k, v]) => [k, v.value]));
+    return vars.map((v) => at({ ...u, ...v, uTime: Math.fround(U.uTime.value) }));
+  };
+}
+
+/** The longest way any packet went between two looks; the path is a loop. */
+const farthest = (a: number[], b: number[]): number =>
+  a.reduce((m, x, i) => Math.max(m, Math.min(Math.abs(x - b[i]), 1 - Math.abs(x - b[i]))), 0);
+
+test('packets of the WAN stream stay where they are when the traffic changes, however long the page has run', () => {
+  const sky = backdrop();
+  const packets = wanPackets(sky);
+  for (const t of [60, 3600, WRAP - 1]) {
+    U.uTime.value = t;
+    sky.setWan(2e6, 3e5);
+    // Each step is a new reading at the same moment; the last ones are no reading, and far more traffic.
+    for (const [rx, tx] of [
+      [2.2e6, 3e5],
+      [2.2e6, 2.5e5],
+      [undefined, undefined],
+      [1e9, 1e9],
+    ]) {
+      const before = packets();
+      sky.setWan(rx, tx);
+      const moved = farthest(before, packets());
+      assert.ok(moved < 0.002, `after ${t} s, ${rx}/${tx} B/s: a packet jumped ${moved.toFixed(3)} of the path`);
+    }
+  }
+  U.uTime.value = 0;
+});
+
+test('WAN packets do not jump when the shader clock starts over after the traffic has changed', () => {
+  const sky = backdrop();
+  const packets = wanPackets(sky);
+  U.uTime.value = 1234;
+  sky.setWan(2e6, 3e5);
+  U.uTime.value = 40000;
+  sky.setWan(7e7, 1e4);
+  U.uTime.value = WRAP - 0.01;
+  const before = packets();
+  U.uTime.value = 0.01;
+  const moved = farthest(before, packets());
+  U.uTime.value = 0;
+  assert.ok(moved < 0.004, `a packet jumped ${moved.toFixed(3)} of the path`);
+});
+
+test('a negative traffic reading does not stop the WAN stream for good', () => {
+  const sky = backdrop();
+  sky.setWan(-5, -5);
+  sky.setWan(2e6, 3e5);
+  assert.ok(wanPackets(sky)().every(Number.isFinite));
+});
+
+test('more traffic makes the WAN stream faster, each direction on its own', () => {
+  const sky = backdrop();
+  const packets = wanPackets(sky);
+  const out = items(sky.wanGeo, 'aMisc').map((m) => m.y > 0.5);
+  const inOneSecond = (rx: number, tx: number) => {
+    sky.setWan(rx, tx);
+    U.uTime.value = 1000;
+    const a = packets();
+    U.uTime.value = 1001;
+    const b = packets();
+    U.uTime.value = 0;
+    const way = (o: boolean) => {
+      const d = a.flatMap((x, i) => (out[i] === o ? [(b[i] - x + 1) % 1] : []));
+      return d.reduce((m, x) => m + x, 0) / d.length;
+    };
+    return { rx: way(false), tx: way(true) };
+  };
+  const quiet = inOneSecond(1e3, 1e3);
+  const busy = inOneSecond(1e9, 1e3);
+  assert.ok(Math.abs(quiet.rx - 0.0375) < 0.001, `quiet: ${quiet.rx}`);
+  assert.ok(Math.abs(busy.rx - 0.085) < 0.001, `busy: ${busy.rx}`);
+  assert.ok(Math.abs(busy.tx - quiet.tx) < 1e-6);
+});
 
 test('no shader motion jumps when the shader clock starts over', () => {
   const x = running(WRAP - 0.1);
@@ -157,9 +239,13 @@ test('no shader motion jumps when the shader clock starts over', () => {
     ['stars', glsl(sky.starMat.vertexShader, 'tw'), ONCE, items(sky.stars, 'aMisc').map((aMisc) => ({ aMisc }))],
     [
       'wan',
-      glsl(sky.wan.vertexShader, 'sp', 't'),
+      glsl(sky.wan.vertexShader, 'pace', 't'),
       1,
-      [0.05, 0.18, 0.637, 1].flatMap((rate) => items(sky.wanGeo, 'aMisc').map((aMisc) => ({ aMisc, rate }))),
+      [0.05, 0.18, 0.637, 1].flatMap((rate) => {
+        const run = new Vector2();
+        paceWan(run, rate);
+        return items(sky.wanGeo, 'aMisc').map((aMisc) => ({ aMisc, run }));
+      }),
     ],
     [
       'body spin',

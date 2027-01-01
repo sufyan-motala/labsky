@@ -122,7 +122,7 @@ test('starMaterial: fixed pixel size attribute, additive', () => {
 
 test('wanMaterial: gateway/colour uniforms with the documented defaults', () => {
   const m = wanMaterial();
-  assert.deepEqual(keys(m), [...SHARED, 'uA', 'uB', 'uGain', 'uRx', 'uTx', 'uRxC', 'uTxC'].sort());
+  assert.deepEqual(keys(m), [...SHARED, 'uA', 'uB', 'uGain', 'uRx', 'uTx', 'uRxRun', 'uTxRun', 'uRxC', 'uTxC'].sort());
   additive(m);
   assert.match(m.vertexShader, /attribute vec3 aLane/);
   assert.equal(m.uniforms.uGain.value, 1);
