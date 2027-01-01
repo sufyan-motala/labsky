@@ -114,7 +114,11 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
   let read: number | undefined; // newest completion time read so far
-  const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
+  const history = new NewestRows<SabHistorySlot>(
+    (s) => s.nzo_id,
+    // A retried job may keep its id, and one that is still being unpacked has yet to print.
+    (s) => (FINAL[s.status ?? ''] && s.completed ? `${s.nzo_id}@${s.completed} ${s.status}` : undefined),
+  );
   let gate: HourlyGate | undefined; // from the first good poll: the digest needs an hour of them
   const hour = new LastHour<SabHistorySlot>(
     (s) => s.nzo_id,

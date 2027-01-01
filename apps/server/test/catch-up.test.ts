@@ -188,6 +188,10 @@ function setup(t: TestContext, s: Source) {
     drop: (keep: (r: Row) => boolean) => {
       rows = rows.filter(keep);
     },
+    /** Row `n` is listed again with a later date. */
+    redate: (n: number, at: number) => {
+      rows = rows.map((r) => (r.n === n ? { n, t: T0 + at } : r));
+    },
     refuse: (f: (size: number) => boolean) => {
       refuse = f;
     },
@@ -221,7 +225,9 @@ for (const [name, s] of Object.entries(SOURCES)) {
   test(`${name}: everything that happened in a long gap prints once, in order, and nothing from before`, async (t) => {
     const w = setup(t, s);
     await w.poll(0);
-    assert.deepEqual(w.sizes, [s.short], 'the first poll reads one short page');
+    // Where ids do not rise with time, the first poll also has to learn which rows lie under its page.
+    const looksBelow = ['bazarr', 'sabnzbd', 'tautulli'].includes(name);
+    assert.deepEqual(w.sizes, looksBelow ? [s.short, CATCH_UP_ROWS] : [s.short]);
     w.add(45, 60 * MIN);
     assert.deepEqual(await w.poll(60 * MIN), range(151, 195));
     assert.deepEqual(w.sizes, [s.short, CATCH_UP_ROWS]);
@@ -395,6 +401,112 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli'])
       w.drop((r) => r.n <= 150 + burst - removed); // Sonarr and Radarr clear what they imported
       assert.deepEqual(await w.poll(64 * MIN), []);
     });
+
+for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
+  const s = SOURCES[name];
+  const below = CATCH_UP_ROWS - s.short; // rows under the short page that the first poll remembers
+
+  for (const removed of [3, s.short, below])
+    test(`${name}: the newest ${removed} rows deleted: the older ones that move up are not new`, async (t) => {
+      const w = setup(t, s);
+      await w.poll(0);
+      w.drop((r) => r.n <= 150 - removed);
+      assert.deepEqual(await w.poll(2 * MIN), []);
+      assert.deepEqual(w.sizes, [s.short], 'no extra request after the first poll');
+      w.add(1, 4 * MIN, MIN);
+      assert.deepEqual(await w.poll(4 * MIN), [151]);
+      assert.deepEqual(await w.poll(6 * MIN), []);
+    });
+
+  test(`${name}: deletions little by little, with new rows in between: only the new rows print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    for (let i = 1; i <= 7; i++) {
+      w.drop((r) => r.n <= 150 - i * 10);
+      w.add(2, i * 2 * MIN, MIN);
+      assert.deepEqual(await w.poll(i * 2 * MIN), [149 + 2 * i, 150 + 2 * i]);
+    }
+  });
+
+  test(`${name}: a new row dated among the old ones that moved up still prints`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.drop((r) => r.n <= 150 - s.short);
+    w.add(1, -(s.short + 2) * MIN, MIN); // older than everything on the page last read
+    assert.deepEqual(await w.poll(2 * MIN), [151]);
+  });
+
+  test(`${name}: more deleted than is remembered: new rows still print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.drop((r) => r.n <= 20);
+    w.add(1, 2 * MIN, MIN);
+    assert.ok((await w.poll(2 * MIN)).includes(151));
+  });
+
+  test(`${name}: an old row that comes back with a new date prints`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    // a retried download, a season with a new episode: same id, listed below the first page until now
+    w.redate(100, 2 * MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [100]);
+  });
+
+  test(`${name}: deletions while the long page fails: old rows stay old, new ones print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.refuse((size) => size > s.short);
+    w.add(s.short, 2 * MIN, MIN);
+    assert.deepEqual(await w.poll(2 * MIN), []);
+    w.drop((r) => r.n > 150 && r.n <= 153); // the rest was read already, and is held
+    w.drop((r) => r.n <= 130 || r.n > 150);
+    // sorted: Tautulli's lines carry no time, and what was held comes last
+    assert.deepEqual((await w.poll(4 * MIN)).sort(), range(151, 150 + s.short));
+    assert.deepEqual(await w.poll(6 * MIN), []);
+  });
+
+  test(`${name}: a first poll that cannot get the long page does with the short one`, async (t) => {
+    const w = setup(t, s);
+    w.refuse((size) => size > s.short);
+    await w.poll(0);
+    w.add(2, 2 * MIN, MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [151, 152]);
+    assert.deepEqual(w.sizes, [s.short]);
+  });
+
+  test(`${name}: a row added between the first poll's two requests prints on the next poll`, async (t) => {
+    const w = setup(t, s);
+    w.refuse((size) => {
+      if (size > s.short) w.add(1, MIN, MIN);
+      return false;
+    });
+    await w.poll(0);
+    w.refuse(() => false);
+    assert.deepEqual(await w.poll(2 * MIN), [151]);
+  });
+}
+
+test('tautulli: after an empty first answer, what lies below the page is not taken for old', async (t) => {
+  const w = setup(t, SOURCES.tautulli);
+  w.blank(() => true);
+  await w.poll(0);
+  w.blank(() => false);
+  w.add(30, 2 * MIN, MIN); // more than the page, and all of it new
+  assert.deepEqual(await w.poll(2 * MIN), range(171, 180));
+  w.drop((r) => r.n <= 170);
+  assert.deepEqual(await w.poll(4 * MIN), range(161, 170));
+});
+
+test('sabnzbd: a first poll that fails after its history was read is done again in full', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  w.failOther(true);
+  await assert.rejects(w.poll(0));
+  w.failOther(false);
+  w.add(5, 2 * MIN, MIN);
+  await w.poll(2 * MIN);
+  w.drop((r) => r.n <= 130);
+  assert.deepEqual(await w.poll(4 * MIN), []);
+});
 
 test('tautulli: an item dated in the future does not hide what is added after it', async (t) => {
   const w = setup(t, SOURCES.tautulli);

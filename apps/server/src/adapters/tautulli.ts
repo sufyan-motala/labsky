@@ -392,7 +392,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let seen: Set<string> | undefined;
   let recentAt = 0;
   let emptyAt: number | undefined; // when a first answer was empty
-  const recent = new NewestRows<RecentItem>((r) => String(r.rating_key));
+  const recent = new NewestRows<RecentItem>(
+    (r) => String(r.rating_key),
+    // A show or season may be listed again under the same key, with a new date, when it gets a new episode.
+    (r) => (r.rating_key && Number(r.added_at) ? `${r.rating_key}@${r.added_at}` : undefined),
+  );
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
   let playsDay = ''; // the local day `plays` counts
