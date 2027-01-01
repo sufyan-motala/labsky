@@ -214,7 +214,8 @@ export class Backdrop {
 
   /** rx/tx in bytes/s -> 0..1 on a log scale (1 KB/s .. 1 GB/s). */
   setWan(rx: number | undefined, tx: number | undefined): void {
-    const f = (v: number | undefined) => (v == null ? 0.18 : clamp((Math.log10(v + 1) - 3) / 6, 0.05, 1));
+    // No logarithm of a negative reading: paceWan builds on its last value, so one NaN would stay.
+    const f = (v: number | undefined) => (v == null ? 0.18 : clamp((Math.log10(Math.max(v, 0) + 1) - 3) / 6, 0.05, 1));
     const u = this.wan.uniforms;
     u.uRx.value = f(rx);
     u.uTx.value = f(tx);

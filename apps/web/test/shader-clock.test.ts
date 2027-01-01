@@ -175,6 +175,28 @@ test('packets of the WAN stream stay where they are when the traffic changes, ho
   U.uTime.value = 0;
 });
 
+test('WAN packets do not jump when the shader clock starts over after the traffic has changed', () => {
+  const sky = backdrop();
+  const packets = wanPackets(sky);
+  U.uTime.value = 1234;
+  sky.setWan(2e6, 3e5);
+  U.uTime.value = 40000;
+  sky.setWan(7e7, 1e4);
+  U.uTime.value = WRAP - 0.01;
+  const before = packets();
+  U.uTime.value = 0.01;
+  const moved = farthest(before, packets());
+  U.uTime.value = 0;
+  assert.ok(moved < 0.004, `a packet jumped ${moved.toFixed(3)} of the path`);
+});
+
+test('a negative traffic reading does not stop the WAN stream for good', () => {
+  const sky = backdrop();
+  sky.setWan(-5, -5);
+  sky.setWan(2e6, 3e5);
+  assert.ok(wanPackets(sky)().every(Number.isFinite));
+});
+
 test('more traffic makes the WAN stream faster, each direction on its own', () => {
   const sky = backdrop();
   const packets = wanPackets(sky);
