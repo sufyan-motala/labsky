@@ -67,6 +67,8 @@ export function addBody(
     novaColor: new Color(),
     deploy: 0,
     phase: 0,
+    breath: 0,
+    gpuBreath: 0,
     busy: 0,
     fixed: false,
     tint: 0,

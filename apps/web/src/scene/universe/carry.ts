@@ -1,5 +1,6 @@
 // A rebuild lays the universe out from scratch, with every body back at its starting angle. Bodies that were already
-// there keep the angle they had, so the sky does not jump whenever a client or a container comes or goes.
+// there keep the angle they had (and the core and hosts their breathing), so the sky does not jump whenever a client or a
+// container comes or goes.
 import { isMoon } from '../math.ts';
 import { TAU } from '../palette.ts';
 import { settle } from './orbits.ts';
@@ -36,12 +37,21 @@ function sharesCircle(b: Body, parent: Body): boolean {
   return isMoon(b.kind, parent.kind);
 }
 
-/** Continue the orbits of `old` in the freshly built `uni`. */
+/** Continue the orbits and the breathing of `old` in the freshly built `uni`. */
 export function carryOrbits(uni: Bodies, old: Bodies): void {
   const circles = new Map<number, Body[]>(); // the bodies already in place, per parent
   const homeless: Body[] = []; // new on a shared circle: the layout's angle may be taken by a body that kept its own
   for (const b of uni.bodies) {
-    if (b.parent < 0 || b.fixed) continue; // fixed bodies follow the clock, not `theta`
+    if (b.parent < 0) {
+      // The core is matched by place, not id (see below).
+      const o = b === uni.bodies[0] ? old.bodies[0] : old.bodies[old.byId.get(b.id) ?? -1];
+      if (o) {
+        b.breath = o.breath;
+        b.gpuBreath = o.gpuBreath;
+      }
+      continue;
+    }
+    if (b.fixed) continue; // fixed bodies follow the clock, not `theta`
     const parent = uni.bodies[b.parent];
     const shared = sharesCircle(b, parent);
     const o = old.bodies[old.byId.get(b.id) ?? -1];

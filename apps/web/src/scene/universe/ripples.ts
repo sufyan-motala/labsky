@@ -52,7 +52,7 @@ export function updateRipples(uni: UniverseState, t: number): void {
     const hb = B[g.body];
     const gpu = hb.e.metrics?.gpu;
     if (gpu == null || gpu < GPU_IDLE || hb.e.status === 'down') continue;
-    const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
+    const pulse = 0.5 + 0.5 * Math.sin(hb.gpuBreath + 1.7);
     put(
       uni,
       hb.pos,
