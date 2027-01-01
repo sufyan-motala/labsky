@@ -1,6 +1,15 @@
 // Shader materials. Motion that can live on the GPU (galaxy rotation, WAN stream, twinkle) does,
 // so the CPU only touches the few hundred bodies that actually move independently.
-import { AdditiveBlending, BackSide, Color, DoubleSide, MeshBasicMaterial, ShaderMaterial, Vector3 } from 'three';
+import {
+  AdditiveBlending,
+  BackSide,
+  Color,
+  DoubleSide,
+  MeshBasicMaterial,
+  ShaderMaterial,
+  Vector2,
+  Vector3,
+} from 'three';
 import type { Texture } from 'three';
 
 /**
@@ -146,6 +155,19 @@ export function starMaterial(): ShaderMaterial {
   });
 }
 
+/** WAN packets differ in pace by factors that are multiples of 1/PACES, so a run taken modulo PACES moves none of them. */
+const PACES = 64;
+
+/**
+ * Sets the pace of one direction of the WAN stream for a rate of 0..1. `run` = (start, speed): the shader has the stream
+ * at `start + uTime * speed`, so `start` moves along with the speed and the packets go on from where they are now.
+ */
+export function paceWan(run: Vector2, rate: number): void {
+  const speed = wholeCycles((0.035 + 0.05 * rate) / PACES) * PACES; // whole cycles for every factor
+  const start = run.x + U.uTime.value * (run.y - speed);
+  run.set(start - Math.floor(start / PACES) * PACES, speed);
+}
+
 /**
  * WAN stream: packets on a quadratic bezier from deep space (uA) through uB into the core (origin).
  * aMisc = (phase, lane, seed); aLane = perpendicular offset. Inbound and outbound share one draw.
@@ -160,11 +182,14 @@ export function wanMaterial(): ShaderMaterial {
       uGain: { value: 1 },
       uRx: { value: 0.2 },
       uTx: { value: 0.1 },
+      uRxRun: { value: new Vector2() }, // see paceWan
+      uTxRun: { value: new Vector2() },
       uRxC: { value: new Color('#5fd8ff') },
       uTxC: { value: new Color('#ffb36b') },
     },
     vertexShader: /* glsl */ `
       uniform float uTime, uScale, uRx, uTx, uGain;
+      uniform vec2 uRxRun, uTxRun;
       uniform vec3 uA, uB, uRxC, uTxC;
       attribute vec3 aMisc;
       attribute vec3 aLane;
@@ -172,10 +197,9 @@ export function wanMaterial(): ShaderMaterial {
       void main() {
         bool outb = aMisc.y > 0.5;
         float rate = outb ? uTx : uRx;
-        float sp = 0.035 + 0.05 * rate;
-        // wholeCycles(), here because the rate follows the live traffic.
-        float hz = floor(sp * (0.8 + 0.4 * aMisc.z) * ${TIME_WRAP_S.toFixed(1)} + 0.5) / ${TIME_WRAP_S.toFixed(1)};
-        float t = fract(aMisc.x + uTime * hz);
+        vec2 run = outb ? uTxRun : uRxRun;
+        float pace = floor((0.8 + 0.4 * aMisc.z) * ${PACES.toFixed(1)} + 0.5) / ${PACES.toFixed(1)};
+        float t = fract(aMisc.x + (run.x + uTime * run.y) * pace);
         float u = outb ? t : 1.0 - t;            // 1 = gateway, 0 = core
         vec3 p = mix(mix(vec3(0.0), uB, u), mix(uB, uA, u), u);
         // Lanes pinch to a point at both ends: the stream visibly pours out of the gateway.

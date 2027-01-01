@@ -13,7 +13,7 @@ import {
   type Vector3,
 } from 'three';
 import type { ShaderMaterial } from 'three';
-import { skyMaterial, starMaterial, wanMaterial, wholeTurns } from './materials.ts';
+import { paceWan, skyMaterial, starMaterial, wanMaterial, wholeTurns } from './materials.ts';
 import { clamp, gauss, rng } from './util.ts';
 import { GAIN_REF, gainFor } from '../quality.ts';
 
@@ -215,8 +215,11 @@ export class Backdrop {
   /** rx/tx in bytes/s -> 0..1 on a log scale (1 KB/s .. 1 GB/s). */
   setWan(rx: number | undefined, tx: number | undefined): void {
     const f = (v: number | undefined) => (v == null ? 0.18 : clamp((Math.log10(v + 1) - 3) / 6, 0.05, 1));
-    this.wan.uniforms.uRx.value = f(rx);
-    this.wan.uniforms.uTx.value = f(tx);
+    const u = this.wan.uniforms;
+    u.uRx.value = f(rx);
+    u.uTx.value = f(tx);
+    paceWan(u.uRxRun.value, u.uRx.value);
+    paceWan(u.uTxRun.value, u.uTx.value);
   }
 
   setStars(f: number): void {
