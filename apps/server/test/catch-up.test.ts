@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
-import { CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
+import { BELOW_WAIT_MS, CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
 import { RECENT_SEEN_MAX, recentEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
@@ -30,6 +30,7 @@ const arr = (name: string): Adapter =>
 interface Row {
   n: number; // rises with time; the name in every line
   t: number;
+  listedAt?: number; // its place in the list, when that is not by `t`
 }
 const p2 = (n: number) => String(n).padStart(2, '0');
 const bazarrTime = (ms: number) => {
@@ -172,7 +173,7 @@ function setup(t: TestContext, s: Source) {
       return new Promise<Response>((_, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
     if (noBody) return Response.json({});
     if (blank()) return Response.json(s.body([]));
-    return Response.json(s.body(rows.toSorted((a, b) => b.t - a.t).slice(0, size)));
+    return Response.json(s.body(rows.toSorted((a, b) => (b.listedAt ?? b.t) - (a.listedAt ?? a.t)).slice(0, size)));
   });
   const a = s.make();
   const events: NewEvent[] = [];
@@ -191,6 +192,10 @@ function setup(t: TestContext, s: Source) {
     /** Row `n` is listed again with a later date. */
     redate: (n: number, at: number) => {
       rows = rows.map((r) => (r.n === n ? { n, t: T0 + at } : r));
+    },
+    /** Row `n` moves up the list, its date unchanged. */
+    relist: (n: number, at: number) => {
+      rows = rows.map((r) => (r.n === n ? { ...r, listedAt: T0 + at } : r));
     },
     refuse: (f: (size: number) => boolean) => {
       refuse = f;
@@ -447,7 +452,7 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
   test(`${name}: an old row that comes back with a new date prints`, async (t) => {
     const w = setup(t, s);
     await w.poll(0);
-    // a retried download, a season with a new episode: same id, listed below the first page until now
+    // a retried download: same id, listed below the first page until now
     w.redate(100, 2 * MIN);
     assert.deepEqual(await w.poll(2 * MIN), [100]);
   });
@@ -485,6 +490,50 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
     assert.deepEqual(await w.poll(2 * MIN), [151]);
   });
 }
+
+for (const type of ['show', 'season', 'artist', 'album'])
+  test(`tautulli: an old ${type} listed again for something new in it prints, also with its old date`, async (t) => {
+    const s = SOURCES.tautulli;
+    const body = (rows: Row[]) => ({
+      response: {
+        result: 'success',
+        data: {
+          recently_added: rows.map((r) => ({
+            rating_key: `${r.n}`,
+            media_type: r.n === 100 ? type : 'movie',
+            title: `#${r.n}`,
+            added_at: `${Math.round(r.t / 1000)}`,
+          })),
+        },
+      },
+    });
+    const w = setup(t, { ...s, body });
+    await w.poll(0);
+    w.relist(100, 2 * MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [100]);
+    assert.deepEqual(await w.poll(4 * MIN), []);
+  });
+
+test('NewestRows: a first poll does not wait long for the rows under its page', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = new NewestRows<number>((n) => n, String);
+  let rows: number[] | undefined;
+  const reading = h.read(
+    (n) => (n === 2 ? Promise.resolve([9, 8]) : new Promise(() => {})),
+    2,
+    undefined,
+    new AbortController().signal,
+  );
+  void reading.then((r) => {
+    rows = r?.rows;
+  });
+  const settle = () => new Promise((done) => setImmediate(done));
+  await settle(); // the long page has been asked for
+  assert.equal(rows, undefined);
+  t.mock.timers.tick(BELOW_WAIT_MS);
+  await settle();
+  assert.deepEqual(rows, [9, 8]);
+});
 
 test('tautulli: after an empty first answer, what lies below the page is not taken for old', async (t) => {
   const w = setup(t, SOURCES.tautulli);

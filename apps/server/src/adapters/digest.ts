@@ -21,6 +21,9 @@ export const CATCH_UP_ROWS = 100;
 /** Polls that may fail to get the long page before the short one has to do. */
 const CATCH_UP_TRIES = 3;
 
+/** How long a first poll waits for the rows under its page. Everything else it read waits along, for all apps of a source. */
+export const BELOW_WAIT_MS = 2000;
+
 /** One reading of a history. Call `commit` once the rest of the poll is in: until then the next poll offers it again. */
 export interface Reading<T> {
   rows: T[];
@@ -47,8 +50,7 @@ export class NewestRows<T> {
   private version: ((row: T) => string | undefined) | undefined;
 
   /**
-   * `version` tells a row from a later one with the same key (a retried download, a show with a new episode): that one
-   * is new. undefined = cannot tell, so the row is not remembered.
+   * `version` tells a row from a later one with the same key (a retried download): that one is new. undefined = cannot tell, so the row is not remembered.
    */
   constructor(key: (row: T) => unknown, version?: (row: T) => string | undefined) {
     this.key = key;
@@ -103,10 +105,16 @@ export class NewestRows<T> {
     // After an empty first answer, what is listed now may have been added since.
     if (!this.version || this.blank || rows.length < size) return below;
     let long: T[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((done) => {
+      timer = setTimeout(done, BELOW_WAIT_MS, undefined);
+    });
     try {
-      long = (await page(CATCH_UP_ROWS)) ?? [];
+      long = (await Promise.race([page(CATCH_UP_ROWS), late])) ?? [];
     } catch (err) {
       if (signal.aborted) throw err;
+    } finally {
+      clearTimeout(timer);
     }
     // Only what is listed under the page's oldest row: rows on top of it may have been added between the two requests.
     const last = this.key(rows[rows.length - 1]);

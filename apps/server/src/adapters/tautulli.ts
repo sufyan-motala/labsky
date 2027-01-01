@@ -340,6 +340,9 @@ const MEDIA_WORD: Record<string, string> = {
   track: 'track',
 };
 
+/** Items that others are added to. */
+const GROUPS = new Set(['show', 'season', 'artist', 'album']);
+
 /** Library keys remembered between polls (the API window is 10, or CATCH_UP_ROWS after a gap; the rest is margin for items that scroll back in). */
 export const RECENT_SEEN_MAX = 200;
 
@@ -394,8 +397,11 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let emptyAt: number | undefined; // when a first answer was empty
   const recent = new NewestRows<RecentItem>(
     (r) => String(r.rating_key),
-    // A show or season may be listed again under the same key, with a new date, when it gets a new episode.
-    (r) => (r.rating_key && Number(r.added_at) ? `${r.rating_key}@${r.added_at}` : undefined),
+    // A show, season, artist or album can be listed again for a new episode or track, and its date may stay the same.
+    (r) =>
+      r.rating_key && Number(r.added_at) && !GROUPS.has(r.media_type ?? '')
+        ? `${r.rating_key}@${r.added_at}`
+        : undefined,
   );
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
