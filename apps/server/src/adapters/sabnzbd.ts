@@ -10,6 +10,7 @@ import {
   HourlyGate,
   LastHour,
   NewestRows,
+  belowUntil,
   digestEvent,
   digestText,
   newestOf,
@@ -114,7 +115,11 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
   let emit: ((e: NewEvent) => void) | null = null;
   let seen: Set<string> | undefined;
   let read: number | undefined; // newest completion time read so far
-  const history = new NewestRows<SabHistorySlot>((s) => s.nzo_id);
+  const history = new NewestRows<SabHistorySlot>(
+    (s) => s.nzo_id,
+    // A retried job may keep its id, and one that is still being unpacked has yet to print.
+    (s) => (FINAL[s.status ?? ''] && s.completed ? `${s.nzo_id}@${s.completed} ${s.status}` : undefined),
+  );
   let gate: HourlyGate | undefined; // from the first good poll: the digest needs an hour of them
   const hour = new LastHour<SabHistorySlot>(
     (s) => s.nzo_id,
@@ -131,6 +136,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       const soft = softSignal(signal, cfg.intervalMs);
+      const until = belowUntil(cfg.intervalMs);
       const known = seen;
       const mark = read;
       const [q, h] = await Promise.all([
@@ -149,6 +155,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
           // An unfinished job says nothing about the ones listed after it.
           known && ((s) => FINAL[s.status ?? ''] && (known.has(s.nzo_id) || notAfter(toMs(s.completed, 's'), mark))),
           signal,
+          until,
         ),
       ]);
       const queue = check(q).queue;

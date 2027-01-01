@@ -9,6 +9,7 @@ import {
   HourlyGate,
   LastHour,
   NewestRows,
+  belowUntil,
   digestEvent,
   digestText,
   newestTime,
@@ -30,6 +31,7 @@ import {
   bazarrEvents,
   bazarrKey,
   bazarrTs,
+  bazarrVersion,
   historyCounts,
   historyEvents,
   mapBazarr,
@@ -79,7 +81,10 @@ export function createArrAdapter(c: Cfg): Adapter {
       (r) => toMs(r.date),
     ),
   };
-  const bazarrLists = { movies: new NewestRows(bazarrKey), episodes: new NewestRows(bazarrKey) };
+  const bazarrLists = {
+    movies: new NewestRows(bazarrKey, bazarrVersion),
+    episodes: new NewestRows(bazarrKey, bazarrVersion),
+  };
   const last = new Map<ArrApp, Entity>();
   const gates = new Map<ArrApp, HourlyGate>(); // one digest line per app per hour, only with something to say
 
@@ -148,6 +153,7 @@ export function createArrAdapter(c: Cfg): Adapter {
             10,
             seen && ((r) => seen.has(bazarrKey(r)) || notAfter(bazarrTs(r), read)),
             cut,
+            belowUntil(c.intervalMs),
           );
         };
         const [badges, mh, eh] = await Promise.all([

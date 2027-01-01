@@ -206,6 +206,10 @@ export function bazarrTs(r: BazarrHistoryRow): number | undefined {
   return Number.isFinite(t) ? t : undefined;
 }
 
+/** What makes a row this one and no later one. The titles are for rows without a subtitle id. */
+export const bazarrVersion = (r: BazarrHistoryRow): string | undefined =>
+  r.parsed_timestamp ? JSON.stringify([bazarrKey(r), r.action, r.title, r.seriesTitle]) : undefined;
+
 /** Bazarr history keys remembered between polls: two catch-up pages, and as many again as margin. */
 const BAZARR_SEEN_MAX = 4 * CATCH_UP_ROWS;
 

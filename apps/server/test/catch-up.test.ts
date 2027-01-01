@@ -4,7 +4,7 @@ import { type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createArrAdapter } from '../src/adapters/arr.ts';
 import { bazarrEvents } from '../src/adapters/arr-map.ts';
-import { CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
+import { BELOW_WAIT_MS, CATCH_UP_ROWS, LastHour, NewestRows } from '../src/adapters/digest.ts';
 import { sabnzbdAdapter } from '../src/adapters/sabnzbd.ts';
 import { RECENT_SEEN_MAX, recentEvents, tautulliAdapter } from '../src/adapters/tautulli.ts';
 import type { Adapter } from '../src/adapters/types.ts';
@@ -15,7 +15,7 @@ const MIN = 60_000;
 const T0 = new Date(2026, 5, 10, 12, 0, 0).getTime(); // local noon: Bazarr times are local
 const app = { url: 'http://app.test', apiKey: 'k' };
 const blank = { url: '', apiKey: '' };
-const arr = (name: string): Adapter =>
+const arr = (name: string, intervalMs = config.arr.intervalMs): Adapter =>
   createArrAdapter({
     ...config.arr,
     radarr: blank,
@@ -24,12 +24,14 @@ const arr = (name: string): Adapter =>
     bazarr: blank,
     seerr: blank,
     showTitles: true,
+    intervalMs,
     [name]: app,
   });
 
 interface Row {
   n: number; // rises with time; the name in every line
   t: number;
+  listedAt?: number; // its place in the list, when that is not by `t`
 }
 const p2 = (n: number) => String(n).padStart(2, '0');
 const bazarrTime = (ms: number) => {
@@ -38,7 +40,7 @@ const bazarrTime = (ms: number) => {
 };
 
 interface Source {
-  make: () => Adapter;
+  make: (intervalMs?: number) => Adapter;
   size: string; // the query parameter that sets the page size
   history: (u: URL) => boolean;
   body: (rows: Row[]) => unknown;
@@ -82,7 +84,7 @@ const SOURCES: Record<string, Source> = {
     short: 20,
   },
   bazarr: {
-    make: () => arr('bazarr'),
+    make: (ms) => arr('bazarr', ms),
     size: 'length',
     history: (u) => u.pathname === '/api/movies/history',
     body: (rows) => ({
@@ -109,7 +111,7 @@ const SOURCES: Record<string, Source> = {
     short: 10,
   },
   sabnzbd: {
-    make: () => sabnzbdAdapter({ ...app, showNames: true, intervalMs: 1 }),
+    make: (intervalMs = 10_000) => sabnzbdAdapter({ ...app, showNames: true, intervalMs }),
     size: 'limit',
     history: (u) => u.searchParams.get('mode') === 'history',
     body: (rows) => ({
@@ -127,7 +129,7 @@ const SOURCES: Record<string, Source> = {
     short: 20,
   },
   tautulli: {
-    make: () => tautulliAdapter({ ...app, showTitles: true, container: '', host: '', intervalMs: 15_000 }),
+    make: (intervalMs = 15_000) => tautulliAdapter({ ...app, showTitles: true, container: '', host: '', intervalMs }),
     size: 'count',
     history: (u) => u.searchParams.get('cmd') === 'get_recently_added',
     body: (rows) => ({
@@ -172,7 +174,7 @@ function setup(t: TestContext, s: Source) {
       return new Promise<Response>((_, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
     if (noBody) return Response.json({});
     if (blank()) return Response.json(s.body([]));
-    return Response.json(s.body(rows.toSorted((a, b) => b.t - a.t).slice(0, size)));
+    return Response.json(s.body(rows.toSorted((a, b) => (b.listedAt ?? b.t) - (a.listedAt ?? a.t)).slice(0, size)));
   });
   const a = s.make();
   const events: NewEvent[] = [];
@@ -187,6 +189,14 @@ function setup(t: TestContext, s: Source) {
     },
     drop: (keep: (r: Row) => boolean) => {
       rows = rows.filter(keep);
+    },
+    /** Row `n` is listed again with a later date. */
+    redate: (n: number, at: number) => {
+      rows = rows.map((r) => (r.n === n ? { n, t: T0 + at } : r));
+    },
+    /** Row `n` moves up the list, its date unchanged. */
+    relist: (n: number, at: number) => {
+      rows = rows.map((r) => (r.n === n ? { ...r, listedAt: T0 + at } : r));
     },
     refuse: (f: (size: number) => boolean) => {
       refuse = f;
@@ -221,7 +231,9 @@ for (const [name, s] of Object.entries(SOURCES)) {
   test(`${name}: everything that happened in a long gap prints once, in order, and nothing from before`, async (t) => {
     const w = setup(t, s);
     await w.poll(0);
-    assert.deepEqual(w.sizes, [s.short], 'the first poll reads one short page');
+    // Where ids do not rise with time, the first poll also has to learn which rows lie under its page.
+    const looksBelow = ['bazarr', 'sabnzbd', 'tautulli'].includes(name);
+    assert.deepEqual(w.sizes, looksBelow ? [s.short, CATCH_UP_ROWS] : [s.short]);
     w.add(45, 60 * MIN);
     assert.deepEqual(await w.poll(60 * MIN), range(151, 195));
     assert.deepEqual(w.sizes, [s.short, CATCH_UP_ROWS]);
@@ -395,6 +407,195 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli'])
       w.drop((r) => r.n <= 150 + burst - removed); // Sonarr and Radarr clear what they imported
       assert.deepEqual(await w.poll(64 * MIN), []);
     });
+
+for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
+  const s = SOURCES[name];
+  const below = CATCH_UP_ROWS - s.short; // rows under the short page that the first poll remembers
+
+  for (const removed of [3, s.short, below])
+    test(`${name}: the newest ${removed} rows deleted: the older ones that move up are not new`, async (t) => {
+      const w = setup(t, s);
+      await w.poll(0);
+      w.drop((r) => r.n <= 150 - removed);
+      assert.deepEqual(await w.poll(2 * MIN), []);
+      assert.deepEqual(w.sizes, [s.short], 'no extra request after the first poll');
+      w.add(1, 4 * MIN, MIN);
+      assert.deepEqual(await w.poll(4 * MIN), [151]);
+      assert.deepEqual(await w.poll(6 * MIN), []);
+    });
+
+  test(`${name}: deletions little by little, with new rows in between: only the new rows print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    for (let i = 1; i <= 7; i++) {
+      w.drop((r) => r.n <= 150 - i * 10);
+      w.add(2, i * 2 * MIN, MIN);
+      assert.deepEqual(await w.poll(i * 2 * MIN), [149 + 2 * i, 150 + 2 * i]);
+    }
+  });
+
+  test(`${name}: a new row dated among the old ones that moved up still prints`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.drop((r) => r.n <= 150 - s.short);
+    w.add(1, -(s.short + 2) * MIN, MIN); // older than everything on the page last read
+    assert.deepEqual(await w.poll(2 * MIN), [151]);
+  });
+
+  test(`${name}: more deleted than is remembered: new rows still print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.drop((r) => r.n <= 20);
+    w.add(1, 2 * MIN, MIN);
+    assert.ok((await w.poll(2 * MIN)).includes(151));
+  });
+
+  test(`${name}: an old row that comes back with a new date prints`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    // a retried download: same id, listed below the first page until now
+    w.redate(100, 2 * MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [100]);
+  });
+
+  test(`${name}: deletions while the long page fails: old rows stay old, new ones print`, async (t) => {
+    const w = setup(t, s);
+    await w.poll(0);
+    w.refuse((size) => size > s.short);
+    w.add(s.short, 2 * MIN, MIN);
+    assert.deepEqual(await w.poll(2 * MIN), []);
+    w.drop((r) => r.n > 150 && r.n <= 153); // the rest was read already, and is held
+    w.drop((r) => r.n <= 130 || r.n > 150);
+    // sorted: Tautulli's lines carry no time, and what was held comes last
+    assert.deepEqual((await w.poll(4 * MIN)).sort(), range(151, 150 + s.short));
+    assert.deepEqual(await w.poll(6 * MIN), []);
+  });
+
+  test(`${name}: a first poll that cannot get the long page does with the short one`, async (t) => {
+    const w = setup(t, s);
+    w.refuse((size) => size > s.short);
+    await w.poll(0);
+    w.add(2, 2 * MIN, MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [151, 152]);
+    assert.deepEqual(w.sizes, [s.short]);
+  });
+
+  for (const [what, spoil] of Object.entries({
+    'a null row': (rows: unknown[]) => rows.with(-1, null),
+    'no list': (rows: unknown[]) => ({ ...rows }),
+  }))
+    test(`${name}: a first poll whose long page has ${what} does with the short one`, async (t) => {
+      let bad = true;
+      const body = (rows: Row[]) =>
+        JSON.parse(JSON.stringify(s.body(rows)), (_, v) =>
+          bad && Array.isArray(v) && v.length === CATCH_UP_ROWS ? spoil(v) : v,
+        );
+      const w = setup(t, { ...s, body });
+      await w.poll(0);
+      assert.deepEqual(w.sizes, [s.short, CATCH_UP_ROWS]);
+      bad = false;
+      w.add(2, 2 * MIN, MIN);
+      assert.deepEqual(await w.poll(2 * MIN), [151, 152]);
+      assert.deepEqual(w.sizes, [s.short]);
+    });
+
+  // 'late': the short page alone takes longer than the poll can wait for the long one.
+  for (const [what, shortMs] of Object.entries({ prompt: 0, slow: 200, late: 420 }))
+    test(`${name}: short interval, ${what} short page, hanging long one: the first poll is in before its cut-off`, async (t) => {
+      const rows = range(1, 150).map((n) => ({ n, t: Date.now() - n * MIN }));
+      t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const u = new URL(url);
+        if (!s.history(u)) return Response.json(s.other(u));
+        const size = Number(u.searchParams.get(s.size));
+        if (size > s.short)
+          return new Promise<Response>((_, no) =>
+            init.signal?.addEventListener('abort', () => no(new Error('aborted'))),
+          );
+        await new Promise((done) => setTimeout(done, shortMs));
+        return Response.json(s.body(rows.slice(0, size)));
+      });
+      // the poller allows a poll one interval
+      const { entities } = await s.make(500).poll(AbortSignal.timeout(500));
+      assert.ok(entities?.length);
+    });
+
+  test(`${name}: a row added between the first poll's two requests prints on the next poll`, async (t) => {
+    const w = setup(t, s);
+    w.refuse((size) => {
+      if (size > s.short) w.add(1, MIN, MIN);
+      return false;
+    });
+    await w.poll(0);
+    w.refuse(() => false);
+    assert.deepEqual(await w.poll(2 * MIN), [151]);
+  });
+}
+
+for (const type of ['show', 'season', 'artist', 'album'])
+  test(`tautulli: an old ${type} listed again for something new in it prints, also with its old date`, async (t) => {
+    const s = SOURCES.tautulli;
+    const body = (rows: Row[]) => ({
+      response: {
+        result: 'success',
+        data: {
+          recently_added: rows.map((r) => ({
+            rating_key: `${r.n}`,
+            media_type: r.n === 100 ? type : 'movie',
+            title: `#${r.n}`,
+            added_at: `${Math.round(r.t / 1000)}`,
+          })),
+        },
+      },
+    });
+    const w = setup(t, { ...s, body });
+    await w.poll(0);
+    w.relist(100, 2 * MIN);
+    assert.deepEqual(await w.poll(2 * MIN), [100]);
+    assert.deepEqual(await w.poll(4 * MIN), []);
+  });
+
+test('NewestRows: a first poll does not wait long for the rows under its page', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = new NewestRows<number>((n) => n, String);
+  let rows: number[] | undefined;
+  const reading = h.read(
+    (n) => (n === 2 ? Promise.resolve([9, 8]) : new Promise(() => {})),
+    2,
+    undefined,
+    new AbortController().signal,
+  );
+  void reading.then((r) => {
+    rows = r?.rows;
+  });
+  const settle = () => new Promise((done) => setImmediate(done));
+  await settle(); // the long page has been asked for
+  assert.equal(rows, undefined);
+  t.mock.timers.tick(BELOW_WAIT_MS);
+  await settle();
+  assert.deepEqual(rows, [9, 8]);
+});
+
+test('tautulli: after an empty first answer, what lies below the page is not taken for old', async (t) => {
+  const w = setup(t, SOURCES.tautulli);
+  w.blank(() => true);
+  await w.poll(0);
+  w.blank(() => false);
+  w.add(30, 2 * MIN, MIN); // more than the page, and all of it new
+  assert.deepEqual(await w.poll(2 * MIN), range(171, 180));
+  w.drop((r) => r.n <= 170);
+  assert.deepEqual(await w.poll(4 * MIN), range(161, 170));
+});
+
+test('sabnzbd: a first poll that fails after its history was read is done again in full', async (t) => {
+  const w = setup(t, SOURCES.sabnzbd);
+  w.failOther(true);
+  await assert.rejects(w.poll(0));
+  w.failOther(false);
+  w.add(5, 2 * MIN, MIN);
+  await w.poll(2 * MIN);
+  w.drop((r) => r.n <= 130);
+  assert.deepEqual(await w.poll(4 * MIN), []);
+});
 
 test('tautulli: an item dated in the future does not hide what is added after it', async (t) => {
   const w = setup(t, SOURCES.tautulli);

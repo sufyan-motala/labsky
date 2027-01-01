@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { NewestRows, ROW_WAIT_MS, newestOf, newestTime, notAfter, toMs } from './digest.ts';
+import { NewestRows, ROW_WAIT_MS, belowUntil, newestOf, newestTime, notAfter, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -340,6 +340,9 @@ const MEDIA_WORD: Record<string, string> = {
   track: 'track',
 };
 
+/** Items that others are added to. */
+const GROUPS = new Set(['show', 'season', 'artist', 'album']);
+
 /** Library keys remembered between polls (the API window is 10, or CATCH_UP_ROWS after a gap; the rest is margin for items that scroll back in). */
 export const RECENT_SEEN_MAX = 200;
 
@@ -392,7 +395,14 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
   let seen: Set<string> | undefined;
   let recentAt = 0;
   let emptyAt: number | undefined; // when a first answer was empty
-  const recent = new NewestRows<RecentItem>((r) => String(r.rating_key));
+  const recent = new NewestRows<RecentItem>(
+    (r) => String(r.rating_key),
+    // A show, season, artist or album can be listed again for a new episode or track, and its date may stay the same.
+    (r) =>
+      r.rating_key && Number(r.added_at) && !GROUPS.has(r.media_type ?? '')
+        ? `${r.rating_key}@${r.added_at}`
+        : undefined,
+  );
   let recentRead: number | undefined; // newest added_at read so far
   let playsDue = 0;
   let playsDay = ''; // the local day `plays` counts
@@ -410,6 +420,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       const soft = softSignal(signal, cfg.intervalMs);
+      const until = belowUntil(cfg.intervalMs);
       const r = (await getJson<Envelope>(api('get_activity'), signal, 'tautulli')).response;
       if (r?.result !== 'success' || !r.data)
         throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
@@ -464,6 +475,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
               10,
               known && ((r) => known.has(String(r.rating_key)) || notAfter(addedMs(r), mark)),
               signal,
+              until,
             )
           : undefined,
         ended.length

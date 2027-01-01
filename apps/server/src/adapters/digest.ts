@@ -21,6 +21,15 @@ export const CATCH_UP_ROWS = 100;
 /** Polls that may fail to get the long page before the short one has to do. */
 const CATCH_UP_TRIES = 3;
 
+/** How long a first poll waits for the rows under its page. Everything else it read waits along, for all apps of a source. */
+export const BELOW_WAIT_MS = 2000;
+
+/**
+ * When a poll that starts now has to stop waiting for them (performance.now() time): well before the poller cuts it off
+ * after one interval, or with a short interval and a slow long page no first poll would ever finish.
+ */
+export const belowUntil = (intervalMs: number): number => performance.now() + intervalMs * 0.75;
+
 /** One reading of a history. Call `commit` once the rest of the poll is in: until then the next poll offers it again. */
 export interface Reading<T> {
   rows: T[];
@@ -32,37 +41,51 @@ export interface Reading<T> {
  * Reads the newest rows of one history that is listed newest first; one instance per history. Normally one short page.
  * When that page is full and even its oldest row is not `known`, more may have happened since the last poll than fits
  * on it (polls slow down while nobody watches, a source can be away for hours): ask for CATCH_UP_ROWS as well.
+ *
+ * With `version`, the first poll asks for them too, and remembers the rows below its page: they were there before labsky
+ * was, so they are not new when rows above them are deleted and they move up. Only the first poll can tell: a row seen
+ * below the page for the first time later on may be a new one. For histories whose ids do not rise with time.
  */
 export class NewestRows<T> {
   private failed = 0; // polls in a row that needed the long page and did not get it
   // What polls have read but not printed: its rows may have moved off the page, or been deleted, since. Newest first.
   private held: T[] = [];
   private blank = false; // the first poll found nothing, and nothing has been listed since
+  private below = new Set<string>(); // versions of the rows under the first poll's page; fewer than CATCH_UP_ROWS
   private key: (row: T) => unknown;
+  private version: ((row: T) => string | undefined) | undefined;
 
-  constructor(key: (row: T) => unknown) {
+  /**
+   * `version` tells a row from a later one with the same key (a retried download): that one is new. undefined = cannot tell, so the row is not remembered.
+   */
+  constructor(key: (row: T) => unknown, version?: (row: T) => string | undefined) {
     this.key = key;
+    this.version = version;
   }
 
   /**
-   * `known` undefined = first poll: the caller only seeds, so the short page is enough. `rows` is the page. `fresh` is
-   * what may be new: a long page reaches back past what the first poll saw, so beyond the short page's length a row
-   * that is merely unseen is not new, and `known` must hold unless it is certain to be (see notAfter).
+   * `known` undefined = first poll: the caller only seeds, from the short page; the long one is asked for only to
+   * learn what lies under it (see readBelow). `rows` is the page. `fresh` is what may be new: a long page reaches back
+   * past what the first poll saw, so beyond the short page's length a row that is merely unseen is not new, and `known`
+   * must hold unless it is certain to be (see notAfter).
    *
    * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
+   *
+   * `until`: see belowUntil. Only a history with a `version` needs it.
    */
   async read(
     page: (rows: number) => Promise<T[] | undefined>,
     size: number,
     known: ((row: T) => boolean) | undefined,
     signal: AbortSignal,
+    until = Infinity,
   ): Promise<Reading<T> | undefined> {
     const rows = await page(size);
     if (!rows) return undefined;
+    if (!known) return this.done(rows, rows, await this.readBelow(page, rows, size, signal, until));
     // The oldest row decides, not any row: one known item can stay on top for good (Plex dates some in the future).
     // After an empty first answer a full page is as likely an old history that was not ready yet: no reaching further back.
-    if (!known || this.blank || rows.length < size || known(rows[rows.length - 1]))
-      return this.done(rows, rows, !known);
+    if (this.blank || rows.length < size || known(rows[rows.length - 1])) return this.done(rows, rows);
     let long: T[] | undefined;
     try {
       long = await page(CATCH_UP_ROWS);
@@ -81,14 +104,62 @@ export class NewestRows<T> {
     return undefined;
   }
 
-  private done(rows: T[], fresh: T[], first = false): Reading<T> {
-    const res = { rows: this.withHeld(rows), fresh: this.withHeld(fresh) };
+  /**
+   * The first poll's look under its page. No answer, or an unusable one, does not fail the poll: rows that move up then
+   * print as new.
+   */
+  private async readBelow(
+    page: (rows: number) => Promise<T[] | undefined>,
+    rows: T[],
+    size: number,
+    signal: AbortSignal,
+    until: number,
+  ): Promise<Set<string>> {
+    const below = new Set<string>();
+    // After an empty first answer, what is listed now may have been added since.
+    if (!this.version || this.blank || rows.length < size) return below;
+    const wait = Math.min(BELOW_WAIT_MS, until - performance.now());
+    if (wait <= 0) return below;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((done) => {
+      timer = setTimeout(done, wait, undefined);
+    });
+    try {
+      const long = (await Promise.race([page(CATCH_UP_ROWS), late])) ?? [];
+      // Only what is listed under the page's oldest row: rows on top of it may have been added between the two requests.
+      const last = this.key(rows[rows.length - 1]);
+      const end = long.findIndex((r) => this.key(r) === last);
+      if (end < 0) return below;
+      for (const r of long.slice(end + 1)) {
+        const v = this.version(r);
+        if (v !== undefined) below.add(v);
+      }
+      return below;
+    } catch (err) {
+      // Also a body that is no list of rows: a page that is wrong in one place is not used at all.
+      if (signal.aborted) throw err;
+      return new Set();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private movedUp(row: T): boolean {
+    const v = this.below.size ? this.version?.(row) : undefined;
+    return v !== undefined && this.below.has(v);
+  }
+
+  /** `below` is given by a first poll only: the rows under its page. */
+  private done(rows: T[], fresh: T[], below?: Set<string>): Reading<T> {
+    const first = below !== undefined;
+    const res = { rows: this.withHeld(rows), fresh: this.withHeld(fresh).filter((r) => !this.movedUp(r)) };
     if (!first) this.hold(res.fresh); // a first poll only seeds: if it fails, the next one is the first
     return {
       ...res,
       commit: () => {
         this.failed = 0;
         this.held = [];
+        if (below) this.below = below;
         this.blank = !rows.length && (first || this.blank);
       },
     };
