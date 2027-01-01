@@ -64,9 +64,10 @@ export class NewestRows<T> {
   }
 
   /**
-   * `known` undefined = first poll: the caller only seeds, so the short page is enough. `rows` is the page. `fresh` is
-   * what may be new: a long page reaches back past what the first poll saw, so beyond the short page's length a row
-   * that is merely unseen is not new, and `known` must hold unless it is certain to be (see notAfter).
+   * `known` undefined = first poll: the caller only seeds, from the short page; the long one is asked for only to
+   * learn what lies under it (see readBelow). `rows` is the page. `fresh` is what may be new: a long page reaches back
+   * past what the first poll saw, so beyond the short page's length a row that is merely unseen is not new, and `known`
+   * must hold unless it is certain to be (see notAfter).
    *
    * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
    *
@@ -103,7 +104,10 @@ export class NewestRows<T> {
     return undefined;
   }
 
-  /** The first poll's look under its page. No answer does not fail the poll: rows that move up then print as new. */
+  /**
+   * The first poll's look under its page. No answer, or an unusable one, does not fail the poll: rows that move up then
+   * print as new.
+   */
   private async readBelow(
     page: (rows: number) => Promise<T[] | undefined>,
     rows: T[],
@@ -116,27 +120,28 @@ export class NewestRows<T> {
     if (!this.version || this.blank || rows.length < size) return below;
     const wait = Math.min(BELOW_WAIT_MS, until - performance.now());
     if (wait <= 0) return below;
-    let long: T[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<undefined>((done) => {
       timer = setTimeout(done, wait, undefined);
     });
     try {
-      long = (await Promise.race([page(CATCH_UP_ROWS), late])) ?? [];
+      const long = (await Promise.race([page(CATCH_UP_ROWS), late])) ?? [];
+      // Only what is listed under the page's oldest row: rows on top of it may have been added between the two requests.
+      const last = this.key(rows[rows.length - 1]);
+      const end = long.findIndex((r) => this.key(r) === last);
+      if (end < 0) return below;
+      for (const r of long.slice(end + 1)) {
+        const v = this.version(r);
+        if (v !== undefined) below.add(v);
+      }
+      return below;
     } catch (err) {
+      // Also a body that is no list of rows: a page that is wrong in one place is not used at all.
       if (signal.aborted) throw err;
+      return new Set();
     } finally {
       clearTimeout(timer);
     }
-    // Only what is listed under the page's oldest row: rows on top of it may have been added between the two requests.
-    const last = this.key(rows[rows.length - 1]);
-    const end = long.findIndex((r) => this.key(r) === last);
-    if (end < 0) return below;
-    for (const r of long.slice(end + 1)) {
-      const v = this.version(r);
-      if (v !== undefined) below.add(v);
-    }
-    return below;
   }
 
   private movedUp(row: T): boolean {

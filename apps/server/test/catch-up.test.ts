@@ -480,6 +480,25 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
     assert.deepEqual(w.sizes, [s.short]);
   });
 
+  for (const [what, spoil] of Object.entries({
+    'a null row': (rows: unknown[]) => rows.with(-1, null),
+    'no list': (rows: unknown[]) => ({ ...rows }),
+  }))
+    test(`${name}: a first poll whose long page has ${what} does with the short one`, async (t) => {
+      let bad = true;
+      const body = (rows: Row[]) =>
+        JSON.parse(JSON.stringify(s.body(rows)), (_, v) =>
+          bad && Array.isArray(v) && v.length === CATCH_UP_ROWS ? spoil(v) : v,
+        );
+      const w = setup(t, { ...s, body });
+      await w.poll(0);
+      assert.deepEqual(w.sizes, [s.short, CATCH_UP_ROWS]);
+      bad = false;
+      w.add(2, 2 * MIN, MIN);
+      assert.deepEqual(await w.poll(2 * MIN), [151, 152]);
+      assert.deepEqual(w.sizes, [s.short]);
+    });
+
   // 'late': the short page alone takes longer than the poll can wait for the long one.
   for (const [what, shortMs] of Object.entries({ prompt: 0, slow: 200, late: 420 }))
     test(`${name}: short interval, ${what} short page, hanging long one: the first poll is in before its cut-off`, async (t) => {
