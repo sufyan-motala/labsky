@@ -150,7 +150,7 @@ export function run(): Record<string, string> {
     ]);
     let t = 0;
     const frame = (dt: number, motion = 1, focus = 0): void => {
-      t += dt;
+      t += dt * motion; // as the frame loop's clock does
       u.update(t, dt, motion, focus);
     };
     for (let i = 0; i < 120; i++) frame(1 / 60);
