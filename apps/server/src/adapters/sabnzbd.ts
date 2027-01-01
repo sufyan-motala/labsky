@@ -10,6 +10,7 @@ import {
   HourlyGate,
   LastHour,
   NewestRows,
+  belowUntil,
   digestEvent,
   digestText,
   newestOf,
@@ -135,6 +136,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       const soft = softSignal(signal, cfg.intervalMs);
+      const until = belowUntil(cfg.intervalMs);
       const known = seen;
       const mark = read;
       const [q, h] = await Promise.all([
@@ -153,6 +155,7 @@ export function sabnzbdAdapter(cfg: Config['sabnzbd']): Adapter {
           // An unfinished job says nothing about the ones listed after it.
           known && ((s) => FINAL[s.status ?? ''] && (known.has(s.nzo_id) || notAfter(toMs(s.completed, 's'), mark))),
           signal,
+          until,
         ),
       ]);
       const queue = check(q).queue;

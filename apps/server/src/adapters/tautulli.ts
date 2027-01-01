@@ -6,7 +6,7 @@ import type { NewEvent } from '../store.ts';
 import type { Adapter } from './types.ts';
 import { hostKey } from './keys.ts';
 import { baseUrl, getJson, objects, softSignal } from './util.ts';
-import { NewestRows, ROW_WAIT_MS, newestOf, newestTime, notAfter, toMs } from './digest.ts';
+import { NewestRows, ROW_WAIT_MS, belowUntil, newestOf, newestTime, notAfter, toMs } from './digest.ts';
 
 export interface TautulliSession {
   session_key?: string;
@@ -420,6 +420,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
     intervalMs: cfg.intervalMs,
     async poll(signal) {
       const soft = softSignal(signal, cfg.intervalMs);
+      const until = belowUntil(cfg.intervalMs);
       const r = (await getJson<Envelope>(api('get_activity'), signal, 'tautulli')).response;
       if (r?.result !== 'success' || !r.data)
         throw new Error(`tautulli: ${(r?.message ?? 'bad response').slice(0, 80)}`);
@@ -474,6 +475,7 @@ export function tautulliAdapter(cfg: Config['tautulli']): Adapter {
               10,
               known && ((r) => known.has(String(r.rating_key)) || notAfter(addedMs(r), mark)),
               signal,
+              until,
             )
           : undefined,
         ended.length

@@ -24,6 +24,12 @@ const CATCH_UP_TRIES = 3;
 /** How long a first poll waits for the rows under its page. Everything else it read waits along, for all apps of a source. */
 export const BELOW_WAIT_MS = 2000;
 
+/**
+ * When a poll that starts now has to stop waiting for them (performance.now() time): well before the poller cuts it off
+ * after one interval, or with a short interval and a slow long page no first poll would ever finish.
+ */
+export const belowUntil = (intervalMs: number): number => performance.now() + intervalMs * 0.75;
+
 /** One reading of a history. Call `commit` once the rest of the poll is in: until then the next poll offers it again. */
 export interface Reading<T> {
   rows: T[];
@@ -63,16 +69,19 @@ export class NewestRows<T> {
    * that is merely unseen is not new, and `known` must hold unless it is certain to be (see notAfter).
    *
    * undefined = nothing to go by this time; the caller leaves its markers alone, and the next poll tries again.
+   *
+   * `until`: see belowUntil. Only a history with a `version` needs it.
    */
   async read(
     page: (rows: number) => Promise<T[] | undefined>,
     size: number,
     known: ((row: T) => boolean) | undefined,
     signal: AbortSignal,
+    until = Infinity,
   ): Promise<Reading<T> | undefined> {
     const rows = await page(size);
     if (!rows) return undefined;
-    if (!known) return this.done(rows, rows, await this.readBelow(page, rows, size, signal));
+    if (!known) return this.done(rows, rows, await this.readBelow(page, rows, size, signal, until));
     // The oldest row decides, not any row: one known item can stay on top for good (Plex dates some in the future).
     // After an empty first answer a full page is as likely an old history that was not ready yet: no reaching further back.
     if (this.blank || rows.length < size || known(rows[rows.length - 1])) return this.done(rows, rows);
@@ -100,14 +109,17 @@ export class NewestRows<T> {
     rows: T[],
     size: number,
     signal: AbortSignal,
+    until: number,
   ): Promise<Set<string>> {
     const below = new Set<string>();
     // After an empty first answer, what is listed now may have been added since.
     if (!this.version || this.blank || rows.length < size) return below;
+    const wait = Math.min(BELOW_WAIT_MS, until - performance.now());
+    if (wait <= 0) return below;
     let long: T[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<undefined>((done) => {
-      timer = setTimeout(done, BELOW_WAIT_MS, undefined);
+      timer = setTimeout(done, wait, undefined);
     });
     try {
       long = (await Promise.race([page(CATCH_UP_ROWS), late])) ?? [];

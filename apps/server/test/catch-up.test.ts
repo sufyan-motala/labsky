@@ -15,7 +15,7 @@ const MIN = 60_000;
 const T0 = new Date(2026, 5, 10, 12, 0, 0).getTime(); // local noon: Bazarr times are local
 const app = { url: 'http://app.test', apiKey: 'k' };
 const blank = { url: '', apiKey: '' };
-const arr = (name: string): Adapter =>
+const arr = (name: string, intervalMs = config.arr.intervalMs): Adapter =>
   createArrAdapter({
     ...config.arr,
     radarr: blank,
@@ -24,6 +24,7 @@ const arr = (name: string): Adapter =>
     bazarr: blank,
     seerr: blank,
     showTitles: true,
+    intervalMs,
     [name]: app,
   });
 
@@ -39,7 +40,7 @@ const bazarrTime = (ms: number) => {
 };
 
 interface Source {
-  make: () => Adapter;
+  make: (intervalMs?: number) => Adapter;
   size: string; // the query parameter that sets the page size
   history: (u: URL) => boolean;
   body: (rows: Row[]) => unknown;
@@ -83,7 +84,7 @@ const SOURCES: Record<string, Source> = {
     short: 20,
   },
   bazarr: {
-    make: () => arr('bazarr'),
+    make: (ms) => arr('bazarr', ms),
     size: 'length',
     history: (u) => u.pathname === '/api/movies/history',
     body: (rows) => ({
@@ -110,7 +111,7 @@ const SOURCES: Record<string, Source> = {
     short: 10,
   },
   sabnzbd: {
-    make: () => sabnzbdAdapter({ ...app, showNames: true, intervalMs: 1 }),
+    make: (intervalMs = 10_000) => sabnzbdAdapter({ ...app, showNames: true, intervalMs }),
     size: 'limit',
     history: (u) => u.searchParams.get('mode') === 'history',
     body: (rows) => ({
@@ -128,7 +129,7 @@ const SOURCES: Record<string, Source> = {
     short: 20,
   },
   tautulli: {
-    make: () => tautulliAdapter({ ...app, showTitles: true, container: '', host: '', intervalMs: 15_000 }),
+    make: (intervalMs = 15_000) => tautulliAdapter({ ...app, showTitles: true, container: '', host: '', intervalMs }),
     size: 'count',
     history: (u) => u.searchParams.get('cmd') === 'get_recently_added',
     body: (rows) => ({
@@ -478,6 +479,26 @@ for (const name of ['bazarr', 'sabnzbd', 'tautulli']) {
     assert.deepEqual(await w.poll(2 * MIN), [151, 152]);
     assert.deepEqual(w.sizes, [s.short]);
   });
+
+  // 'late': the short page alone takes longer than the poll can wait for the long one.
+  for (const [what, shortMs] of Object.entries({ prompt: 0, slow: 200, late: 420 }))
+    test(`${name}: short interval, ${what} short page, hanging long one: the first poll is in before its cut-off`, async (t) => {
+      const rows = range(1, 150).map((n) => ({ n, t: Date.now() - n * MIN }));
+      t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+        const u = new URL(url);
+        if (!s.history(u)) return Response.json(s.other(u));
+        const size = Number(u.searchParams.get(s.size));
+        if (size > s.short)
+          return new Promise<Response>((_, no) =>
+            init.signal?.addEventListener('abort', () => no(new Error('aborted'))),
+          );
+        await new Promise((done) => setTimeout(done, shortMs));
+        return Response.json(s.body(rows.slice(0, size)));
+      });
+      // the poller allows a poll one interval
+      const { entities } = await s.make(500).poll(AbortSignal.timeout(500));
+      assert.ok(entities?.length);
+    });
 
   test(`${name}: a row added between the first poll's two requests prints on the next poll`, async (t) => {
     const w = setup(t, s);

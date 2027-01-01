@@ -9,6 +9,7 @@ import {
   HourlyGate,
   LastHour,
   NewestRows,
+  belowUntil,
   digestEvent,
   digestText,
   newestTime,
@@ -152,6 +153,7 @@ export function createArrAdapter(c: Cfg): Adapter {
             10,
             seen && ((r) => seen.has(bazarrKey(r)) || notAfter(bazarrTs(r), read)),
             cut,
+            belowUntil(c.intervalMs),
           );
         };
         const [badges, mh, eh] = await Promise.all([
