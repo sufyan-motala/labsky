@@ -64,7 +64,8 @@ function drawn(uni: UniverseState, i: number): EdgeRec | undefined {
 function linkLoad(uni: UniverseState, ed: EdgeRec): number {
   const m = uni.bodies[ed.b].e.metrics;
   const rate = ed.rate >= 0 ? ed.rate : m ? (m.rx || 0) + (m.tx || 0) : 0;
-  return Math.log10(1 + rate / 1000);
+  // No logarithm of a negative reading: the dash phase builds on its last value, so one NaN would stay.
+  return Math.log10(1 + Math.max(rate, 0) / 1000);
 }
 
 /** Packets proportional to (log) rate. */
