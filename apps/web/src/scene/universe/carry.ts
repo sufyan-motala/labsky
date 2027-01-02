@@ -37,14 +37,25 @@ function sharesCircle(b: Body, parent: Body): boolean {
   return isMoon(b.kind, parent.kind);
 }
 
-/** Continue the orbits and the breathing of `old` in the freshly built `uni`. */
+/** What an event's impact, or acting, left on a body and has not faded yet. */
+function carryImpact(b: Body, o: Body): void {
+  b.flash = o.flash;
+  b.flashColor.copy(o.flashColor);
+  b.nova = o.nova;
+  b.novaColor.copy(o.novaColor);
+  b.deploy = o.deploy;
+  b.think = o.think;
+}
+
+/** Continue the orbits, the breathing and the impacts of `old` in the freshly built `uni`. */
 export function carryOrbits(uni: Bodies, old: Bodies): void {
   const circles = new Map<number, Body[]>(); // the bodies already in place, per parent
   const homeless: Body[] = []; // new on a shared circle: the layout's angle may be taken by a body that kept its own
   for (const b of uni.bodies) {
+    // The core is matched by place, not id (see below).
+    const o = b === uni.bodies[0] ? old.bodies[0] : old.bodies[old.byId.get(b.id) ?? -1];
+    if (o) carryImpact(b, o);
     if (b.parent < 0) {
-      // The core is matched by place, not id (see below).
-      const o = b === uni.bodies[0] ? old.bodies[0] : old.bodies[old.byId.get(b.id) ?? -1];
       if (o) {
         b.breath = o.breath;
         b.gpuBreath = o.gpuBreath;
@@ -54,7 +65,6 @@ export function carryOrbits(uni: Bodies, old: Bodies): void {
     if (b.fixed) continue; // fixed bodies follow the clock, not `theta`
     const parent = uni.bodies[b.parent];
     const shared = sharesCircle(b, parent);
-    const o = old.bodies[old.byId.get(b.id) ?? -1];
     // The belt's radius follows the size of the lab; a moon's changes only when it moves to another shell.
     const same =
       o !== undefined &&
@@ -81,10 +91,11 @@ export function carryOrbits(uni: Bodies, old: Bodies): void {
   settle(uni.bodies); // an event drawn before the next frame measures its path between these positions
 }
 
-/** Empties the sky of comets and beams: on a replay's rewind, those in the air belong to the future. */
+/** Empties the sky of comets, beams and impacts: on a replay's rewind, they belong to the future. */
 export function dropFlights(uni: UniverseState): void {
   for (const c of uni.comets) c.on = false;
   for (const b of uni.beams) b.on = false;
+  for (const b of uni.bodies) b.flash = b.nova = b.deploy = b.think = 0;
 }
 
 /**
