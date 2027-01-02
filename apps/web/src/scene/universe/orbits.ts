@@ -40,6 +40,12 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
     const b = B[i];
     if (b.think > 0) b.think = Math.max(0, b.think - dt * 0.55);
     if (b.kind === 'agent') b.think = Math.max(b.think, thinkFloor(b.e.metrics?.state, t));
+    if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 0.9);
+    if (b.nova > 0) {
+      b.nova = Math.max(0, b.nova - dt / NOVA_S);
+      if (b.nova > 0.45) b.flash = Math.max(b.flash, (b.nova - 0.45) / 0.55); // the core stays white-hot for the first half
+    }
+    if (b.deploy > 0) b.deploy = Math.max(0, b.deploy - dt / DEPLOY_S);
     if (b.parent < 0) {
       stepBreath(b, mdt);
       continue; // core and hosts are fixed
@@ -61,11 +67,5 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
     );
     if (b.kind === 'agent') stepMoon(uni, b, dt); // a subagent splits off its parent agent / rejoins
     b.size += (b.targetSize - b.size) * Math.min(1, dt * 2);
-    if (b.flash > 0) b.flash = Math.max(0, b.flash - dt * 0.9);
-    if (b.nova > 0) {
-      b.nova = Math.max(0, b.nova - dt / NOVA_S);
-      if (b.nova > 0.45) b.flash = Math.max(b.flash, (b.nova - 0.45) / 0.55); // the core stays white-hot for the first half
-    }
-    if (b.deploy > 0) b.deploy = Math.max(0, b.deploy - dt / DEPLOY_S);
   }
 }

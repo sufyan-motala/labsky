@@ -7,6 +7,7 @@
 // (events, settled, spot, wpp, refresh); layout, idle, belt and dust are unchanged.
 // Re-recorded for one speed per moon shell (moon omega): layout and everything after it moved; belt, dust did not.
 // Re-recorded for whole turns per shader-clock wrap: disk omega moved by < 0.00005 rad/s, and only the disks with it.
+// Re-recorded for impacts on the core and hosts, which now fade (settled and after moved).
 // Re-recorded for the script's clock, which ran at full speed through its half-motion phase (settled and after moved).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,10 +17,10 @@ const GOLDEN: Record<string, string> = {
   layout: 'a01938bb2447',
   idle: '9a2fadb9028f',
   events: 'bb120593f1e3',
-  settled: '0de313517c0e',
-  spot: 'd1904dbdb210',
-  wpp: 'b2d6c08b9353',
-  refresh: 'a68f9975ba7d',
+  settled: 'e590e6376410',
+  spot: 'e451eb0620a5',
+  wpp: 'cf9310ad64e4',
+  refresh: '4fbc4feac10e',
   belt: 'a964d29039d0',
   dust: 'e09e15d56aff',
 };
@@ -33,10 +34,10 @@ test('universe: deterministic script reproduces the recorded buffer digests', ()
 const PRE_AFTERGLOW: Record<string, string> = {
   ...GOLDEN,
   events: '4fe2d3582b64',
-  settled: '3d15cfc9c2f0',
-  spot: 'd45f24c43417',
-  wpp: '20d3ee70a89b',
-  refresh: '0fbb70de8c34',
+  settled: '60151a3be362',
+  spot: '47a1deaee9e0',
+  wpp: '1c049caf180d',
+  refresh: '5f2c95841e0e',
 };
 
 test('afterglow: zero heat is byte-identical to the pre-afterglow output', () => {
