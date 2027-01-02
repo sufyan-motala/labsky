@@ -96,6 +96,7 @@ export function dropFlights(uni: UniverseState): void {
   for (const c of uni.comets) c.on = false;
   for (const b of uni.beams) b.on = false;
   for (const b of uni.bodies) b.flash = b.nova = b.deploy = b.think = 0;
+  uni.activity = uni.pulse = 0;
 }
 
 /**

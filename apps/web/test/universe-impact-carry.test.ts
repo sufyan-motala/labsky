@@ -127,6 +127,16 @@ test('an impact on the core stays when the virtual one replaces a removed real c
   assert.deepEqual(impact(x, virtual), was);
 });
 
+test("the core's event glow carries over a rebuild", () => {
+  const x = lab();
+  x.ctx.uni.event({ ...EVENT, actor: 'bot', target: 'web' });
+  x.step(30);
+  const { activity, pulse } = x.ctx.uni;
+  assert.ok(activity > 0 && pulse > 0);
+  x.delta({ remove: ['filler'] });
+  assert.deepEqual([x.ctx.uni.activity, x.ctx.uni.pulse], [activity, pulse]);
+});
+
 test("a replay's rewind drops impacts, before and after the rebuild", () => {
   const x = lab();
   hit(x, { level: 'crit', target: 'web' });
@@ -140,8 +150,14 @@ test("a replay's rewind drops impacts, before and after the rebuild", () => {
     serverTime: 0,
   });
   const quiet = { flash: 0, nova: 0, deploy: 0, think: 0 };
-  for (const id of ['web', 'bot']) {
-    const { flashColor: _f, novaColor: _n, ...now } = impact(x, id);
-    assert.deepEqual(now, quiet, id);
-  }
+  const check = () => {
+    for (const id of ['web', 'bot']) {
+      const { flashColor: _f, novaColor: _n, ...now } = impact(x, id);
+      assert.deepEqual(now, quiet, id);
+    }
+    assert.deepEqual([x.ctx.uni.activity, x.ctx.uni.pulse], [0, 0]);
+  };
+  check();
+  x.delta({ remove: ['filler'] });
+  check();
 });

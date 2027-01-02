@@ -87,6 +87,8 @@ export class FrameLoop {
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
     ctx.uni.wpp = old.wpp;
+    ctx.uni.activity = old.activity;
+    ctx.uni.pulse = old.pulse;
     scene.add(ctx.uni.group);
     old.dispose();
     rig.applyDust();
