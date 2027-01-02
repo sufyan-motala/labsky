@@ -74,6 +74,17 @@ test("a host's uplink follows the host's own traffic", () => {
   assert.ok(x.speed('core', 'h1') > 1.5);
 });
 
+test('a negative net reading counts as no traffic, and the link picks up again afterwards', () => {
+  const x = setup();
+  x.metrics('h1', { rx: -5000, tx: 0 });
+  assert.equal(x.packets('core', 'h1'), 3);
+  assert.ok(Math.abs(x.speed('core', 'h1') - 0.4) < 1e-5);
+  assert.ok(Number.isFinite(x.dash('core', 'h1')));
+  x.metrics('h1', { rx: 1e6, tx: 0 });
+  assert.equal(x.packets('core', 'h1'), 12);
+  assert.ok(Number.isFinite(x.dash('core', 'h1')));
+});
+
 test('added and removed edges appear and disappear without a topology change', () => {
   const x = setup();
   const n = x.uni.edges.length;
