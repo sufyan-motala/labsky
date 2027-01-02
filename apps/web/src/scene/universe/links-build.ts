@@ -198,6 +198,35 @@ export function refreshLinks(uni: UniverseState): void {
   retune(uni);
 }
 
+/** A carried link keeps its dash count unless the new layout asks for one this much larger or smaller. */
+const SAME_RHYTHM = 1.34;
+
+/**
+ * Continue the links of `old` in the freshly built `uni`: their packets, dashes and surge go on from where they were, so
+ * the traffic does not jump whenever a client or a container comes or goes.
+ */
+export function carryLinks(uni: UniverseState, old: UniverseState): void {
+  // The core is matched by place, as its id changes when a real one replaces the virtual one.
+  const was = (i: number): number => (i === 0 ? 0 : (old.byId.get(uni.bodies[i].id) ?? -1));
+  const spd = uni.lineGeo.getAttribute('aSpd') as BufferAttribute;
+  uni.pktRng = old.pktRng; // starting over would give new links the packets that others already have
+  for (let i = 0; i < uni.edges.length; i++) {
+    const ed = uni.edges[i];
+    const a = was(ed.a);
+    const b = was(ed.b);
+    const o = a < 0 || b < 0 ? undefined : old.linkOf.get(pairKey(old, a, b));
+    if (o && o.a === a && o.b === b && o.color === ed.color) {
+      const { heat, warp, speed, dash, packets, own } = o;
+      Object.assign(ed, { heat, warp, speed, dash, packets, own });
+      if (Math.max(ed.dashes / o.dashes, o.dashes / ed.dashes) < SAME_RHYTHM) ed.dashes = o.dashes;
+      writeDashes(uni, spd.array as Float32Array, i);
+    } else ed.own = []; // drawn again from the carried source
+  }
+  spd.needsUpdate = true;
+  dealPackets(uni);
+  retune(uni); // the traffic may have changed along with the topology
+}
+
 export function buildEdges(uni: UniverseState): void {
   // Initial positions (parents first), so link lengths are known before the first frame.
   settle(uni.bodies);

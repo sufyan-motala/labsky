@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { Scene } from 'three';
 import type { Entity } from '@labsky/model';
 import type { LoopParts } from '../src/scene/frameloop.ts';
+import { U } from '../src/scene/materials.ts';
 import { widestGap } from '../src/scene/universe/carry.ts';
 import { Store } from '../src/state.ts';
 import { lab, QUALITY } from './universe-golden.ts';
@@ -168,4 +169,82 @@ test('widestGap', () => {
   assert.ok(Math.abs(widestGap([0]) - Math.PI) < 1e-9);
   assert.ok(Math.abs(widestGap([0, Math.PI / 2]) - 1.25 * Math.PI) < 1e-9);
   assert.ok(Math.abs(widestGap([7 * Math.PI, Math.PI / 2, -Math.PI / 2]) - 0) < 1e-9, 'angles are taken modulo a turn');
+});
+
+/** Every link by the ids it joins: where its dashes stand at its source (0..1 dash), its packets and its surge. */
+function links(uni: InstanceType<typeof Universe>) {
+  const spd = uni.lineGeo.getAttribute('aSpd');
+  return new Map(
+    uni.edges.map((e, i) => {
+      const o = i * (spd.count / uni.edges.length); // vertices per link differ between render tiers
+      const v = spd.getZ(o) - U.uTime.value * spd.getX(o);
+      const packets = uni.pkts.filter((p) => p.edge === i).map((p) => [p.phase, p.speed, p.rev]);
+      const surge = [e.heat, e.warp];
+      return [
+        `${uni.bodies[e.a].id}>${uni.bodies[e.b].id}`,
+        { dash: v - Math.floor(v), count: spd.getY(o), packets, surge },
+      ];
+    }),
+  );
+}
+
+/** A lab whose links have been through a change of traffic and an event, so none is as the layout made it. */
+function busyLinks() {
+  const store = lab();
+  const x = running(store, 5);
+  U.uTime.value = 1234.5;
+  store.applyDelta({
+    rev: store.rev + 1,
+    edges: store.edges.map((e) => ({ ...e, rate: 3e5 })),
+    patch: [{ id: 'h1', metrics: { rx: 2e6, tx: 1e5 } }],
+  });
+  x.ctx.uni.refresh();
+  for (const e of x.ctx.uni.edges) Object.assign(e, { heat: 0.5, warp: 2 });
+  return { ...x, store };
+}
+
+const sameLinks = (after: ReturnType<typeof links>, before: ReturnType<typeof links>) => {
+  for (const [id, b] of before) {
+    const a = after.get(id);
+    assert.ok(a, id);
+    const d = Math.abs(a.dash - b.dash);
+    assert.ok(Math.min(d, 1 - d) < 1e-3, `${id}: dashes at ${a.dash}, were at ${b.dash}`);
+    assert.deepEqual([a.count, a.packets, a.surge], [b.count, b.packets, b.surge], id);
+  }
+};
+
+test('a rebuild moves no dash and no packet of the links that stay, whatever comes before them', (t) => {
+  t.after(() => void (U.uTime.value = 0));
+  const x = busyLinks();
+  const before = links(x.ctx.uni);
+  // A host sorts among the others, so bodies and links get other numbers.
+  upsert(x.store, E('a-client', 'client', 'core'), E('h1-new', 'service', 'h1'));
+  x.store.applyDelta({
+    rev: x.store.rev + 1,
+    edges: [{ id: 'n', from: 'h1-new', to: 'h2', kind: 'net', rate: 1e6 }, ...x.store.edges],
+  });
+  x.loop.rebuild();
+  const after = links(x.ctx.uni);
+  sameLinks(after, before);
+  const fresh = after.get('h1-new>h2');
+  assert.ok(fresh && fresh.packets.length > 3);
+  const taken = new Set([...before.values()].flatMap((l) => l.packets.map((p) => p[0])));
+  assert.ok(
+    fresh.packets.every((p) => !taken.has(p[0])),
+    'a new link does not repeat the packets of another',
+  );
+});
+
+test('traffic that changed along with the topology reaches the links that stay, without a jump', (t) => {
+  t.after(() => void (U.uTime.value = 0));
+  const x = busyLinks();
+  const before = links(x.ctx.uni).get('h1>h2')!;
+  upsert(x.store, E('a-client', 'client', 'core'));
+  x.store.applyDelta({ rev: x.store.rev + 1, edges: x.store.edges.map((e) => ({ ...e, rate: 1e8 })) });
+  x.loop.rebuild();
+  const after = links(x.ctx.uni).get('h1>h2')!;
+  const d = Math.abs(after.dash - before.dash);
+  assert.ok(Math.min(d, 1 - d) < 1e-3);
+  assert.equal(after.packets.length, 16);
+  assert.deepEqual(after.packets.slice(0, before.packets.length), before.packets);
 });

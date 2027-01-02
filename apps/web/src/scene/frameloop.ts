@@ -15,6 +15,7 @@ import { Universe } from './universe.ts';
 import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
 import { carryOrbits } from './universe/carry.ts';
 import { dropRuns } from './universe/constellation.ts';
+import { carryLinks } from './universe/links-build.ts';
 import { dropMoons } from './universe/pulses.ts';
 
 const REPLAY = 6; // events from the first snapshot replayed as beams once the scene is up
@@ -73,12 +74,13 @@ export class FrameLoop {
     });
   }
 
-  /** A new universe for the current tier; the gateway, the orbits and the spotlight subject carry over. */
+  /** A new universe for the current tier; the gateway, the orbits, the links and the spotlight subject carry over. */
   rebuild(): void {
     const { ctx, scene, store, rig, dir } = this.p;
     const old = ctx.uni;
     ctx.uni = new Universe(store, qualityOf(rig.tier));
     carryOrbits(ctx.uni, old);
+    carryLinks(ctx.uni, old);
     carryEmbers(ctx.uni, old, performance.now());
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
