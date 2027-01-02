@@ -85,6 +85,18 @@ test('a negative net reading counts as no traffic, and the link picks up again a
   assert.ok(Number.isFinite(x.dash('core', 'h1')));
 });
 
+test('a negative net reading does not stop the body that reports it from orbiting', () => {
+  const x = setup();
+  const body = () => x.uni.bodies[x.uni.byId.get('h1-st0')!];
+  x.metrics('h1-st0', { rx: -5000, tx: 0 });
+  x.uni.update(1, 1 / 60, 1);
+  x.metrics('h1-st0', { rx: 1e6, tx: 0 });
+  const theta = body().theta;
+  x.uni.update(1.02, 1 / 60, 1);
+  assert.ok(body().theta > theta);
+  assert.ok(Number.isFinite(body().pos.x));
+});
+
 test('added and removed edges appear and disappear without a topology change', () => {
   const x = setup();
   const n = x.uni.edges.length;

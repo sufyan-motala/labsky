@@ -32,7 +32,8 @@ export function refreshUniverse(uni: UniverseState): void {
     const dim = down.has(e.source);
     b.glow = bodyColor(e, b.color, dim);
     const cpu = m.cpu ?? 0;
-    const net = (m.rx || 0) + (m.tx || 0);
+    // No logarithm of a negative reading: `busy` moves the orbit angle, which builds on its last value.
+    const net = Math.max((m.rx || 0) + (m.tx || 0), 0);
     b.busy = clamp(Math.max(cpu, Math.log10(1 + net) / 8), 0, 1);
     // Planet size from memory, compressed: a 3 GB stack must not read as a second sun.
     if (b.kind === 'stack') b.targetSize = logSize(m.memBytes, 32 * 2 ** 20, 0.32, 0.075, 8) || 0.45;
