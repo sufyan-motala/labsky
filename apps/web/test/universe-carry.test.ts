@@ -248,3 +248,42 @@ test('traffic that changed along with the topology reaches the links that stay, 
   assert.equal(after.packets.length, 16);
   assert.deepEqual(after.packets.slice(0, before.packets.length), before.packets);
 });
+
+test('a new link does not repeat the packets of one that was added between rebuilds', () => {
+  const store = lab();
+  const x = running(store, 1);
+  const base = store.edges;
+  const link = (from: string) => ({ id: from, from, to: 'h2', kind: 'net', rate: 1e4 }) as const;
+  // Each link that comes and goes takes packets from the random source, so it is well past its start.
+  for (const from of ['h1-st0', 'h1-st1', 'h1-st0']) {
+    store.applyDelta({ rev: store.rev + 1, edges: [...base, link(from)] });
+    x.ctx.uni.refresh();
+  }
+  upsert(store, E('new', 'service', 'h1'));
+  store.applyDelta({ rev: store.rev + 1, edges: [...store.edges, link('new')] });
+  x.loop.rebuild();
+  const phases = x.ctx.uni.edges.flatMap((e) => e.own.map((p) => p.phase));
+  assert.equal(new Set(phases).size, phases.length);
+});
+
+test('a core that becomes an ordinary body does not share its links with the new core', () => {
+  const store = new Store();
+  const at = (...entities: Entity[]) =>
+    store.applySnapshot({
+      v: 1,
+      rev: store.rev + 1,
+      site: 't',
+      entities,
+      edges: [{ id: 'e', from: 'x', to: 'h', kind: 'net', rate: 1e6 }],
+      sources: [],
+      events: [],
+    } as unknown as Parameters<Store['applySnapshot']>[0]);
+  at(E('x', 'core'), E('h', 'host'));
+  const x = running(store, 1);
+  at(E('c', 'core'), E('x', 'device', 'c'), E('h', 'host'));
+  x.loop.rebuild();
+  const { edges, pkts } = x.ctx.uni;
+  assert.ok(edges.length >= 2);
+  assert.equal(new Set(edges.map((e) => e.own)).size, edges.length);
+  edges.forEach((e, i) => assert.equal(pkts.filter((p) => p.edge === i).length, e.packets));
+});

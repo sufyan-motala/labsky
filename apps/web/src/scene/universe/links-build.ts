@@ -198,7 +198,7 @@ export function refreshLinks(uni: UniverseState): void {
   retune(uni);
 }
 
-/** A carried link keeps its dash count unless the new layout asks for one this much larger or smaller. */
+/** A carried link keeps its dash count unless the new layout asks for one this much larger or smaller (3 and 4, the shortest, count as the same). */
 const SAME_RHYTHM = 1.34;
 
 /**
@@ -206,8 +206,9 @@ const SAME_RHYTHM = 1.34;
  * the traffic does not jump whenever a client or a container comes or goes.
  */
 export function carryLinks(uni: UniverseState, old: UniverseState): void {
-  // The core is matched by place, as its id changes when a real one replaces the virtual one.
-  const was = (i: number): number => (i === 0 ? 0 : (old.byId.get(uni.bodies[i].id) ?? -1));
+  // The core is matched by place, as its id changes when a real one replaces the virtual one; so no other body may
+  // match the old core (0), or two links would share its packets.
+  const was = (i: number): number => (i === 0 ? 0 : old.byId.get(uni.bodies[i].id) || -1);
   const spd = uni.lineGeo.getAttribute('aSpd') as BufferAttribute;
   uni.pktRng = old.pktRng; // starting over would give new links the packets that others already have
   for (let i = 0; i < uni.edges.length; i++) {
