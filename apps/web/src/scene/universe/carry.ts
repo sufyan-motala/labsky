@@ -4,7 +4,7 @@
 import { isMoon } from '../math.ts';
 import { TAU } from '../palette.ts';
 import { settle } from './orbits.ts';
-import type { Body } from './types.ts';
+import type { Body, UniverseState } from './types.ts';
 
 interface Bodies {
   bodies: Body[];
@@ -79,4 +79,31 @@ export function carryOrbits(uni: Bodies, old: Bodies): void {
     c.push(b);
   }
   settle(uni.bodies); // an event drawn before the next frame measures its path between these positions
+}
+
+/** Empties the sky of comets and beams: on a replay's rewind, those in the air belong to the future. */
+export function dropFlights(uni: UniverseState): void {
+  for (const c of uni.comets) c.on = false;
+  for (const b of uni.beams) b.on = false;
+}
+
+/**
+ * Comets and beams in the air finish their flight in the freshly built `uni`, between the same two bodies; one whose
+ * source or target is gone is dropped. Takes over `old`'s pools, which are the same size in every universe.
+ */
+export function carryFlights(uni: UniverseState, old: UniverseState): void {
+  // The core is matched by place, as for links: its id changes when a real one replaces the virtual one.
+  const now = (i: number): number => (i === 0 ? 0 : (uni.byId.get(old.bodies[i].id) ?? -1));
+  for (const pool of [old.comets, old.beams]) {
+    for (const f of pool) {
+      const from = f.on ? now(f.from) : -1;
+      const to = f.on ? now(f.to) : -1;
+      f.on = from >= 0 && to >= 0;
+      // A free slot must still index a body: writeComets reads its ends too.
+      f.from = f.on ? from : 0;
+      f.to = f.on ? to : 0;
+    }
+  }
+  uni.comets = old.comets;
+  uni.beams = old.beams;
 }
