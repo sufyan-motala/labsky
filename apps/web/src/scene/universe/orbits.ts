@@ -5,10 +5,22 @@ import type { Body, UniverseState } from './types.ts';
 import { DEPLOY_S, NOVA_S } from '../palette.ts';
 import { isMoon } from '../math.ts';
 import { shaderTime } from '../materials.ts';
+import { IDLE_CPU } from './tuning.ts';
 
 /** Next orbit angle for a free-running body: busier bodies (moons excepted) orbit up to 1.55x faster (0.75 idle .. 1.55 flat out). */
 export function orbitStep(theta: number, omega: number, busy: number, mdt: number): number {
   return theta + mdt * omega * (0.75 + busy * 0.8);
+}
+
+/**
+ * Moves the breathing of the core or a host on by one frame, faster under load. Added up per frame: as `t * pace`, each
+ * new reading would move it by uptime x the change in pace, to a random point.
+ */
+function stepBreath(b: Body, mdt: number): void {
+  const m = b.e.metrics;
+  const cpu = m?.cpu ?? IDLE_CPU;
+  b.breath += mdt * (b.kind === 'core' ? 0.5 + cpu : 0.8 + cpu * 2.5);
+  b.gpuBreath += mdt * (0.6 + (m?.gpu ?? 0) * 2.2);
 }
 
 /** Positions at the current angles without moving anything, for what is measured before the first frame. */
@@ -28,7 +40,10 @@ export function stepBodies(uni: UniverseState, t: number, dt: number, mdt: numbe
     const b = B[i];
     if (b.think > 0) b.think = Math.max(0, b.think - dt * 0.55);
     if (b.kind === 'agent') b.think = Math.max(b.think, thinkFloor(b.e.metrics?.state, t));
-    if (b.parent < 0) continue; // core and hosts are fixed
+    if (b.parent < 0) {
+      stepBreath(b, mdt);
+      continue; // core and hosts are fixed
+    }
     const p = B[b.parent];
     // Moons share their shell's circle, so their own load must not change their speed (they would run into each other).
     const busy = isMoon(b.kind, p.kind) ? 0 : b.busy;

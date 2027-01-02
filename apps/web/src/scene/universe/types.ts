@@ -32,6 +32,9 @@ export interface Body {
   novaColor: Color;
   deploy: number;
   phase: number;
+  /** Core and hosts: how far the cpu and gpu breathing have got (radians). Their pace follows live load, see orbits.ts. */
+  breath: number;
+  gpuBreath: number;
   busy: number; // 0..1 activity, for spotlight picking and orbit speed
   fixed: boolean; // absolute-time orbit (disks: must stay in phase with the belt shader)
   tint: number; // galaxy palette index (hosts)

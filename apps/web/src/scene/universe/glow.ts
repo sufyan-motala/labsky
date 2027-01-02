@@ -62,7 +62,7 @@ export function writeBodyGlow(uni: UniverseState, t: number, sp: number): number
       case 'host': {
         const m = b.e.metrics;
         const cpu = m?.cpu ?? IDLE_CPU;
-        size = uni.galaxies[b.galaxy].radius * (0.3 + 0.07 * Math.sin(t * (0.8 + cpu * 2.5)) * (0.3 + cpu));
+        size = uni.galaxies[b.galaxy].radius * (0.3 + 0.07 * Math.sin(b.breath) * (0.3 + cpu));
         inten = 0.22 * b.glow;
         cc = tmpCol.copy(WARM);
         if (m?.temp != null) cc.lerp(m.temp > 50 ? HOT : COOL, clamp(Math.abs(m.temp - 50) / 30, 0, 1) * 0.5);
@@ -135,7 +135,7 @@ export function writeSunAndGpuGlow(uni: UniverseState, t: number, k: number): nu
       gs[k++] = 0;
       continue;
     }
-    const pulse = 0.5 + 0.5 * Math.sin(t * (0.6 + gpu * 2.2) + 1.7);
+    const pulse = 0.5 + 0.5 * Math.sin(hb.gpuBreath + 1.7);
     const inten = 0.28 * gpu * (0.55 + 0.45 * pulse) * dimOf(uni, g.body);
     setGlow(
       uni,

@@ -63,17 +63,18 @@ export function writeInstances(uni: UniverseState, t: number, dt: number): void 
 export function updateGalaxyUniforms(uni: UniverseState, t: number, sp: number, sh: number, focus: number): void {
   const B = uni.bodies;
   for (const g of uni.galaxies) {
-    const cpu = uni.bodies[g.body].e.metrics?.cpu ?? IDLE_CPU;
+    const hb = B[g.body];
+    const cpu = hb.e.metrics?.cpu ?? IDLE_CPU;
     const base = g.mat.userData.bright ?? 1;
     const f = sp < 0 ? 0 : focus;
     // Close-ups on small bodies dim their own galaxy's dust hard: the subject, not the haze, is the story.
     const own = sp === sh ? 1 : 1 - (B[sp].size < SMALL_BODY ? 0.8 : 0.62) * f;
     g.mat.uniforms.uBright.value = base * (g.body === sh ? own : 1 - 0.65 * f);
-    g.mat.uniforms.uCore.value = 0.85 + cpu * 0.9 + Math.sin(t * (0.8 + cpu * 2.5)) * 0.18 * (0.3 + cpu);
+    g.mat.uniforms.uCore.value = 0.85 + cpu * 0.9 + Math.sin(hb.breath) * 0.18 * (0.3 + cpu);
   }
   const coreCpu = B[0].e.metrics?.cpu ?? IDLE_CPU;
   uni.sun.scale.setScalar(1 + Math.sin(t * 1.3) * 0.03 * (1 + coreCpu));
   const cu = (uni.corona.material as ShaderMaterial).uniforms;
   cu.uBright.value = dimOf(uni, 0) * (B[0].e.status === 'down' ? DOWN_DIM : 1);
-  cu.uPulse.value = 0.5 + 0.5 * Math.sin(t * (0.5 + coreCpu));
+  cu.uPulse.value = 0.5 + 0.5 * Math.sin(B[0].breath);
 }
