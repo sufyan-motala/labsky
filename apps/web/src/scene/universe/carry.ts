@@ -81,6 +81,12 @@ export function carryOrbits(uni: Bodies, old: Bodies): void {
   settle(uni.bodies); // an event drawn before the next frame measures its path between these positions
 }
 
+/** Empties the sky of comets and beams: on a replay's rewind, those in the air belong to the future. */
+export function dropFlights(uni: UniverseState): void {
+  for (const c of uni.comets) c.on = false;
+  for (const b of uni.beams) b.on = false;
+}
+
 /**
  * Comets and beams in the air finish their flight in the freshly built `uni`, between the same two bodies; one whose
  * source or target is gone is dropped. Takes over `old`'s pools, which are the same size in every universe.

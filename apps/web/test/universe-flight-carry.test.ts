@@ -37,13 +37,13 @@ const EVENT: LabEvent = {
 };
 
 /** The real FrameLoop.rebuild() around a real universe with one deploy comet and its beam half a second into flight. */
-function flying() {
+function flying(realCore = true) {
   const store = new Store();
   store.applySnapshot({
     rev: 1,
     // `filler` sits before both ends, so removing it moves their body indices.
     entities: [
-      E('core', 'core'),
+      ...(realCore ? [E('core', 'core')] : []),
       E('filler', 'client', 'core'),
       E('host', 'host', 'core'),
       E('stack', 'stack', 'host'),
@@ -77,7 +77,7 @@ function flying() {
     loop.rebuild();
     ctx.uni.nextAmbient = Infinity;
   };
-  return { ctx, step, delta };
+  return { store, ctx, step, delta };
 }
 
 const ids = (u: InstanceType<typeof Universe>, f: { from: number; to: number }) => [
@@ -124,4 +124,28 @@ test('a rebuild after the pools went quiet survives a much smaller universe', ()
   x.delta({ remove: ['filler', 'host', 'stack', 'web', 'bot'] });
   x.step(2);
   assert.deepEqual(inFlight(x.ctx.uni), { comets: [], beams: [] });
+});
+
+test("a replay's rewind drops what is in the air", () => {
+  const x = flying();
+  x.store.replaying = true;
+  x.store.applySnapshot({
+    rev: 1,
+    entities: [...x.store.entities.values()],
+    edges: [],
+    events: [],
+    sources: [],
+    serverTime: 0,
+  });
+  assert.deepEqual(inFlight(x.ctx.uni), { comets: [], beams: [] });
+});
+
+test('a flight from the core stays when a real core replaces the virtual one', () => {
+  const x = flying(false);
+  x.ctx.uni.event({ ...EVENT, id: 'e2', actor: undefined });
+  const virtual = x.ctx.uni.bodies[0].id;
+  x.delta({ upsert: [E('gateway', 'core')] });
+  assert.notEqual(x.ctx.uni.bodies[0].id, virtual);
+  const { comets } = inFlight(x.ctx.uni);
+  assert.ok(comets.some((c) => ids(x.ctx.uni, c).join() === 'gateway,web'));
 });

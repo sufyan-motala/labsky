@@ -13,7 +13,7 @@ import { U, shaderTime } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
 import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
-import { carryFlights, carryOrbits } from './universe/carry.ts';
+import { carryFlights, carryOrbits, dropFlights } from './universe/carry.ts';
 import { dropRuns } from './universe/constellation.ts';
 import { carryLinks } from './universe/links-build.ts';
 import { dropMoons } from './universe/pulses.ts';
@@ -64,6 +64,7 @@ export class FrameLoop {
         dropEmbers(p.ctx.uni);
         dropRuns(p.ctx.uni.cn.tr);
         dropMoons(p.ctx.uni);
+        dropFlights(p.ctx.uni);
         this.queued.length = 0;
         this.replay.length = 0;
       }
