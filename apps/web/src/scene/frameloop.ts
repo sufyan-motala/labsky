@@ -13,7 +13,7 @@ import { U, shaderTime } from './materials.ts';
 import { createLossGuard, readLastReload, writeLastReload, type LossAction } from './contextloss.ts';
 import { Universe } from './universe.ts';
 import { carryEmbers, dropEmbers } from './universe/afterglow.ts';
-import { carryOrbits } from './universe/carry.ts';
+import { carryFlights, carryOrbits } from './universe/carry.ts';
 import { dropRuns } from './universe/constellation.ts';
 import { carryLinks } from './universe/links-build.ts';
 import { dropMoons } from './universe/pulses.ts';
@@ -74,13 +74,14 @@ export class FrameLoop {
     });
   }
 
-  /** A new universe for the current tier; the gateway, the orbits, the links and the spotlight subject carry over. */
+  /** A new universe for the current tier; the gateway, the orbits, the links, the flights and the spotlight subject carry over. */
   rebuild(): void {
     const { ctx, scene, store, rig, dir } = this.p;
     const old = ctx.uni;
     ctx.uni = new Universe(store, qualityOf(rig.tier));
     carryOrbits(ctx.uni, old);
     carryLinks(ctx.uni, old);
+    carryFlights(ctx.uni, old);
     carryEmbers(ctx.uni, old, performance.now());
     ctx.uni.gateway.copy(old.gateway);
     ctx.uni.gwSize = old.gwSize;
